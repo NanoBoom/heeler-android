@@ -73,9 +73,13 @@ tap() {
   adb shell input tap $(find_node "$1")
 }
 
-# type_text TEXT: types into the focused field (spaces as %s, as `input text` wants).
+# type_text TEXT: types into the focused field. `input text` wants spaces as
+# %s, and the device's shell must not see & > ; or quotes, so the text goes in
+# single quotes.
 type_text() {
-  adb shell input text "$(printf '%s' "$1" | sed -e 's/ /%s/g' -e "s/'/\\\\'/g")"
+  local text
+  text=$(printf '%s' "$1" | sed -e 's/ /%s/g' -e "s/'/'\\\\''/g")
+  adb shell "input text '$text'"
 }
 
 # fill TAG TEXT: focuses the field tagged TAG and types TEXT into it.
