@@ -1,11 +1,14 @@
 #!/usr/bin/python3
-"""A stand-in for Claude Code in a tmux pane, for the Android bridge tests.
+"""A stand-in for Claude Code in a tmux or herdr pane, for the Android bridge
+tests.
 
 Heeler finds Claude Code the way it does on a real Host: a process whose name
 is `claude` leading the pane, `~/.claude/sessions/<pid>.json` naming its
 session, and the transcript at `~/.claude/projects/<cwd key>/<session>.jsonl`
-(the entrypoint copies a captured one there). Status goes to the pane option
-`@heeler-status`, as Heeler's Claude Code hook writes it.
+(the entrypoint copies a captured one there). In tmux, status goes to the pane
+option `@heeler-status`, as Heeler's Claude Code hook writes it. In herdr, the
+session goes to herdr as its Claude Code integration's SessionStart hook
+reports it, and herdr reads the status off the screen.
 
 The screen copies Claude Code 2.1.291's: the input box between two rules, and
 a Bash permission dialog. A message sent with bracketed paste and Enter is
@@ -55,6 +58,14 @@ def register():
     entry = {"pid": os.getpid(), "sessionId": SESSION, "procStart": process_start(), "cwd": CWD}
     with open(os.path.join(sessions, f"{os.getpid()}.json"), "w") as f:
         json.dump(entry, f)
+
+
+def report_session():
+    pane = os.environ.get("HERDR_PANE_ID")
+    if os.environ.get("HERDR_ENV") == "1" and pane:
+        subprocess.run(["herdr", "pane", "report-agent-session", "--source", "herdr:claude", "--agent", "claude",
+                        "--agent-session-id", SESSION, "--agent-session-path", TRANSCRIPT, pane],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
 def report(status):
@@ -238,6 +249,7 @@ def handle(data):
 def main():
     state["parent"] = last_uuid()
     register()
+    report_session()
     report("idle")
     signal.signal(signal.SIGWINCH, lambda *_: draw())
     old = termios.tcgetattr(0)

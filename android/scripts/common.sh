@@ -21,6 +21,14 @@ ANDROID_JAR="$WORK/android-sdk/platforms/android-35/android.jar"
 JDK="${HEELER_JDK:-/opt/homebrew/opt/openjdk@17}"
 mkdir -p "$WORK/logs"
 
+# The container test-host.sh runs for a backend (tmux or herdr).
+test_host_container() {
+  case "$1" in
+    tmux) echo heeler-android-host ;;
+    *) echo "heeler-android-$1" ;;
+  esac
+}
+
 # Clang module caches record absolute paths. After the work directory, the NDK
 # or the toolchain moves, a stale cache fails the build with "module ... is
 # defined in both". Each build directory remembers the paths it was built

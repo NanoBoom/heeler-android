@@ -302,30 +302,41 @@ Bonjour and the banner sound stay unavailable, as README describes.
 
 ## Test host
 
-`android/scripts/test-host.sh start` builds (first run) and starts a Debian 13
-container with OpenSSH and tmux 3.5a.
+`android/scripts/test-host.sh start [tmux|herdr]` builds (first run) and
+starts a Debian 13 container with OpenSSH and one backend: tmux 3.5a
+(`tmux`, the default) or Herdr TUI 0.9.5 (`herdr`), herdr's official Linux
+binary checked against the SHA-256 GitHub lists for the release asset.
 
-| | |
-| --- | --- |
-| From the Mac | `ssh heeler@localhost -p 2222` (`HEELER_TEST_HOST_PORT` changes the port). The port listens on 127.0.0.1 only. |
-| From an emulator | `10.0.2.2` (the Mac's localhost), port 2222, or `adb reverse tcp:2222 tcp:2222` and `localhost` |
-| From a phone over USB | `adb reverse tcp:2222 tcp:2222`, then `localhost`, port 2222 |
-| From other containers | `heeler-android-host`, port 22, on the docker network `heeler-android` |
-| Login | user `heeler`, password `heeler-pass`; or the device key, once its line is in `/home/heeler/.ssh/authorized_keys` |
-| Host key | ed25519, made once per image, so it stays the same across restarts |
+| | tmux | herdr |
+| --- | --- | --- |
+| From the Mac | `ssh heeler@localhost -p 2222` | `ssh heeler@localhost -p 2224` |
+| From an emulator | `10.0.2.2` (the Mac's localhost), port 2222, or `adb reverse tcp:2222 tcp:2222` and `localhost` | the same with port 2224 |
+| From a phone over USB | `adb reverse tcp:2222 tcp:2222`, then `localhost`, port 2222 | the same with port 2224 |
+| From other containers | `heeler-android-host`, port 22, on the docker network `heeler-android` | `heeler-android-herdr`, port 22, on the same network |
+| Login | user `heeler`, password `heeler-pass`; or the device key, once its line is in `/home/heeler/.ssh/authorized_keys` | the same |
+| Host key | ed25519, made once per image, so it stays the same across restarts | its own, made the same way |
 
-The tmux session `main` has two windows:
+The Mac's ports listen on 127.0.0.1 only; `HEELER_TEST_HOST_PORT` changes
+the one being started. Both hosts can run at once.
 
-- Window 0 runs `android/testhost/claude`, a stand-in for Claude Code that Heeler
-  detects as a `claude` agent. Its Chat starts with the captured transcript
-  `Tests/HeelerTests/ChatFixtures/claude/probe1-transcript.jsonl`. A message
-  sent to it gets an echo reply. A message that starts with `run ` (for example
-  `run touch x`) blocks on a Bash permission dialog. Option 1 runs the command,
-  and option 4 or Esc declines it. It sets `@heeler-status` as Heeler's hook does.
-- Window 1 is a plain bash shell.
+The agent and the shell sit side by side, in the tmux session `main` (windows
+0 and 1) or in herdr's workspace `main` (tabs 1 and 2, panes `w1:p1` and
+`w1:p2`), run by a headless `herdr server`:
 
-`test-host.sh stop` removes the container. Each start begins from the same
-state: the transcript, the panes and the status counts are fresh.
+- The first runs `android/testhost/claude`, a stand-in for Claude Code that
+  Heeler detects as a `claude` agent. Its Chat starts with the captured
+  transcript `Tests/HeelerTests/ChatFixtures/claude/probe1-transcript.jsonl`.
+  A message sent to it gets an echo reply. A message that starts with `run `
+  (for example `run touch x`) blocks on a Bash permission dialog. Option 1
+  runs the command, and option 4 or Esc declines it. On tmux it sets
+  `@heeler-status` as Heeler's hook does. On herdr it reports its session as
+  herdr's Claude Code integration does, and herdr reads its status off the
+  screen.
+- The second is a plain bash shell.
+
+`test-host.sh stop [tmux|herdr]` removes the container. Each start begins
+from the same state: the transcript, the panes and the status counts are
+fresh.
 
 ## Tests
 
