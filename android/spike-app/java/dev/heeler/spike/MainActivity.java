@@ -12,6 +12,8 @@ public class MainActivity extends Activity {
         System.loadLibrary("heelerjni");
     }
 
+    private static native int attachMainQueue();
+
     private static native String runSmoke(String host, int port, String user, String password, String socket, String httpURL);
 
     private String extra(String name, String fallback) {
@@ -27,6 +29,10 @@ public class MainActivity extends Activity {
         view.setPadding(40, 120, 40, 40);
         view.setText("Heeler SSH via Swift + JNI\nrunning…");
         setContentView(view);
+        // Without this, @MainActor work never runs; "looper" = "off" shows that.
+        if (!"off".equals(extra("looper", "on"))) {
+            Log.i("HeelerSpike", "attachMainQueue: " + attachMainQueue());
+        }
         String host = extra("host", "localhost");
         int port = Integer.parseInt(extra("port", "2222"));
         String user = extra("user", "heeler");

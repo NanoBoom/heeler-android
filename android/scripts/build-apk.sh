@@ -26,7 +26,7 @@ src = src.replace("    products: [\n", """    products: [
         .library(name: "heelerjni", type: .dynamic, targets: ["HeelerJNI"]),
 """, 1)
 src = src.replace("    targets: [\n", """    targets: [
-        .target(name: "CJNI"),
+        .target(name: "CJNI", linkerSettings: [.linkedLibrary("android")]),
         .target(
             name: "HeelerJNI",
             dependencies: ["CJNI", "HeelerChatCore", "HeelerDomain", .product(name: "HeelerSSH", package: "HeelerSSH")],

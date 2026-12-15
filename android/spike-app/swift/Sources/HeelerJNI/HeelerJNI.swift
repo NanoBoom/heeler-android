@@ -6,6 +6,12 @@ import HeelerChatCore
 import HeelerDomain
 import HeelerSSH
 
+// Java: static native int attachMainQueue(), called on the main thread.
+@_cdecl("Java_dev_heeler_spike_MainActivity_attachMainQueue")
+public func attachMainQueue(_ env: UnsafeMutablePointer<JNIEnv?>, _ type: jclass?) -> jint {
+    jint(heeler_attach_main_queue_to_looper())
+}
+
 // Java: static native String runSmoke(String host, int port, String user, String password, String socket)
 @_cdecl("Java_dev_heeler_spike_MainActivity_runSmoke")
 public func runSmoke(
@@ -18,6 +24,8 @@ public func runSmoke(
     let httpURL = string(env, httpURL)
     let report = blocking {
         var lines: [String] = []
+        // HeelerDomain's stores are @MainActor: their work must reach the UI thread.
+        lines.append(await mainActorProbe())
         // Chat's Markdown, which runs on swift-cmark off Apple platforms.
         let blocks = ChatMarkdown.blocks(from: "# Heeler\n\n- one\n- **two**\n\n```swift\nlet x = 1\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
         lines.append("markdown: " + blocks.map { "\($0.kind)" }.joined(separator: ", "))
@@ -66,4 +74,30 @@ private func blocking(_ work: @escaping @Sendable () async throws -> String) -> 
     }
     done.wait()
     return box.result
+}
+
+/// Whether a MainActor job runs, and on which thread, within five seconds.
+/// A detached wait, so a main queue nobody drains cannot hang the caller.
+private func mainActorProbe() async -> String {
+    final class Once: @unchecked Sendable {
+        let lock = NSLock()
+        var continuation: CheckedContinuation<String, Never>?
+        func finish(_ value: String) {
+            let pending = lock.withLock { () -> CheckedContinuation<String, Never>? in
+                defer { continuation = nil }
+                return continuation
+            }
+            pending?.resume(returning: value)
+        }
+    }
+    let once = Once()
+    return await withCheckedContinuation { continuation in
+        once.lock.withLock { once.continuation = continuation }
+        Task { @MainActor in
+            once.finish(Thread.isMainThread ? "mainactor: ran on the UI thread" : "mainactor: ran off the UI thread")
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+            once.finish("mainactor: no answer in 5 s")
+        }
+    }
 }

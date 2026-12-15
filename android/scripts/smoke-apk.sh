@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the spike APK on the connected phone, launches it, and checks that
-# Heeler's Swift core works inside an app process: Chat's Markdown parser,
+# Heeler's Swift core works inside an app process: @MainActor work on the UI
+# thread (the main-queue Looper hook), Chat's Markdown parser,
 # the smoke-linux.sh SSH steps and a URLSession request, reported to logcat
 # (tag HeelerSpike) and on screen.
 # Uninstalls the app afterwards.
@@ -34,4 +35,5 @@ echo "screenshot: $SHOT"
 adb logcat -d | grep -q 'HeelerSpike: PASS' &&
   adb logcat -d | grep -q 'streamlocal: {"echo":{"id":1,"method":"ping"}}' &&
   adb logcat -d | grep -q 'urlsession 200: heeler-http-ok' &&
-  adb logcat -d | grep -q 'markdown: heading(level: 1), listItem' && echo PASS || { echo FAIL; exit 1; }
+  adb logcat -d | grep -q 'markdown: heading(level: 1), listItem' &&
+  adb logcat -d | grep -q 'mainactor: ran on the UI thread' && echo PASS || { echo FAIL; exit 1; }
