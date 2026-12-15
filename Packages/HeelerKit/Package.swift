@@ -218,6 +218,18 @@ let package = Package(
             swiftSettings: heelerSwiftSettings
         ),
         .testTarget(
+            name: "HeelerAndroidTests",
+            dependencies: nonAppleShims + [
+                "HeelerExtensionCore",
+                "HeelerCore",
+                "HeelerChatCore",
+                "HeelerTransport",
+                "HeelerDomain",
+                "HeelerAndroid",
+            ],
+            swiftSettings: heelerSwiftSettings
+        ),
+        .testTarget(
             name: "HeelerDomainE2ETests",
             dependencies: nonAppleShims + [
                 "HeelerExtensionCore",

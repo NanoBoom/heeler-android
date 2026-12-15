@@ -1,0 +1,300 @@
+import Foundation
+import Testing
+@testable import HeelerAndroid
+
+/// The bridge against the real test host (android/scripts/test-host.sh), in
+/// the order the Android app uses it: add a Host, see its agents, attach
+/// terminals, read and answer Chat. One bridge per process, as on a phone, so
+/// one test walks every step; each step needs the one before.
+@Suite(.serialized)
+@MainActor
+struct BridgeEndToEndTests {
+    typealias JSON = [String: Any]
+
+    @Test(.enabled(if: TestHost.current != nil, "needs the test host (android/scripts/test-bridge.sh)"))
+    func hostsConsoleTerminalsAndChat() async throws {
+        let host = try #require(TestHost.current)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-e2e-\(UUID().uuidString)")
+        let bridge = BridgeHarness(directory: directory)
+
+        let ready = try await bridge.latest("ready")
+        #expect(ready["protocol"] as? Int == 1)
+        let devicePublicKey = try #require(ready["devicePublicKey"] as? String)
+        #expect(devicePublicKey.hasPrefix("ssh-ed25519 "))
+        #expect(try await bridge.call("device.publicKey")["publicKey"] as? String == devicePublicKey)
+        try await malformedCommandsGetErrors(bridge)
+
+        try await declinedKeySavesNothing(bridge, host)
+        let hostID = try await addHost(bridge, host)
+        let agentPane = try await consoleListsTheAgent(bridge, hostID: hostID)
+        let shellPane = try await consoleListsTheShell(bridge, hostID: hostID)
+        try await shellTerminalRoundTrips(bridge, hostID: hostID, paneID: shellPane)
+        try await deviceKeyLogsIn(bridge, host, hostID: hostID, shellPane: shellPane, key: devicePublicKey)
+        try await agentTerminalShowsTheAgent(bridge, hostID: hostID, paneID: agentPane)
+        try await newTerminalOpensAWindow(bridge, hostID: hostID)
+        try await chatReadsSendsAndAnswers(bridge, hostID: hostID, paneID: agentPane)
+        try await reconnectsAfterTheLinkDrops(bridge, hostID: hostID, shellPane: shellPane)
+        try await editAndRemove(bridge, host, hostID: hostID)
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Each failure a command can have, by the code Kotlin branches on.
+    private func malformedCommandsGetErrors(_ bridge: BridgeHarness) async throws {
+        #expect(try await bridge.reply("no.such.command")[path: "error", "code"] as? String == "unknownCommand")
+        #expect(try await bridge.reply("host.remove")[path: "error", "code"] as? String == "badArguments")
+        #expect(try await bridge.reply("terminal.open", ["hostId": "x", "paneId": 3])[path: "error", "code"] as? String == "badArguments")
+        bridge.sendRaw(#"{"id": 9000, "command": "typo"}"#)
+        let typo = try await bridge.latest("reply") { $0["id"] as? Int == 9000 }
+        #expect(typo[path: "error", "code"] as? String == "badJSON")
+        // No id, no reply: the next reply is the next command's.
+        bridge.sendRaw(#"{"cmd": "no.such.command"}"#)
+        #expect(try await bridge.reply("state.resync")["ok"] as? Bool == true)
+    }
+
+    // MARK: a. Hosts
+
+    /// Declining the host key ends Add Host with nothing saved or pinned.
+    private func declinedKeySavesNothing(_ bridge: BridgeHarness, _ host: TestHost) async throws {
+        try await bridge.call("onboarding.start", start(host))
+        let trust = try await bridge.latest("onboarding") { $0["step"] as? String == "trust" }
+        #expect(trust[path: "fingerprint", "display"] as? String == host.hostKey)
+        try await bridge.call("onboarding.trust", ["accept": false])
+        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "declined" }
+        try await bridge.call("onboarding.cancel")
+        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "closed" }
+        let finish = try await bridge.reply("onboarding.finish")
+        #expect(finish["ok"] as? Bool == false)
+        #expect(try await bridge.latest("hosts").objects("hosts").isEmpty)
+    }
+
+    /// Add Host with a password: the key is shown, trusted, the tmux server
+    /// found, and the saved Host connects.
+    private func addHost(_ bridge: BridgeHarness, _ host: TestHost) async throws -> String {
+        try await bridge.call("onboarding.start", start(host))
+        let trust = try await bridge.latest("onboarding") { $0["step"] as? String == "trust" }
+        #expect(trust[path: "fingerprint", "display"] as? String == host.hostKey)
+        try await bridge.call("onboarding.trust", ["accept": true])
+        let servers = try await bridge.latest("onboarding") { $0["step"] as? String == "servers" }
+        let tmux = try #require(servers.objects("servers").first { $0["kind"] as? String == "tmux" })
+        #expect(tmux["running"] as? Bool == true)
+        #expect(tmux["checked"] as? Bool == true)
+        let saved = try await bridge.call("onboarding.finish")
+        let hostID = try #require(saved["hostId"] as? String)
+        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "saved" && $0["hostId"] as? String == hostID }
+
+        let hosts = try await bridge.latest("hosts") { snapshot in
+            snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0[path: "status", "state"] as? String == "connected" }
+        }
+        let record = try #require(hosts.objects("hosts").first { $0["hostId"] as? String == hostID })
+        #expect(record["kind"] as? String == "tmux")
+        #expect(record["auth"] as? String == "password")
+        #expect(record["address"] as? String == host.address)
+        #expect(record["port"] as? Int == host.port)
+        return hostID
+    }
+
+    /// The device key replaces the password: its line goes into
+    /// authorized_keys (typed through the bridge's own terminal), the Host
+    /// switches to it, and reconnects with it.
+    private func deviceKeyLogsIn(
+        _ bridge: BridgeHarness, _ host: TestHost, hostID: String, shellPane: String, key: String
+    ) async throws {
+        let opened = try await bridge.call(
+            "terminal.open", ["hostId": hostID, "paneId": shellPane, "columns": 120, "rows": 30])
+        let terminal = try #require(opened["terminal"] as? Int)
+        _ = try await bridge.latest("terminal") { $0["terminal"] as? Int == terminal && $0["status"] as? String == "live" }
+        bridge.input(terminal, "mkdir -p ~/.ssh && echo '\(key)' > ~/.ssh/authorized_keys && echo key-$((40+2))\r")
+        try await bridge.output(terminal, containing: "key-42")
+        try await bridge.call("terminal.close", ["terminal": terminal])
+
+        try await bridge.call("host.update", ["hostId": hostID, "auth": "deviceKey"])
+        _ = try await bridge.latest("hosts") { snapshot in
+            snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0["auth"] as? String == "deviceKey" }
+        }
+        let start = bridge.eventCount
+        try await bridge.call("host.retry", ["hostId": hostID])
+        _ = try await bridge.any("hosts", since: start) { snapshot in
+            snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0[path: "status", "state"] as? String == "connected" }
+        }
+        // Still connected a moment later: the key, not a stale session, logs in.
+        try await Task.sleep(for: .seconds(2))
+        let hosts = try await bridge.latest("hosts")
+        #expect(hosts.objects("hosts").first { $0["hostId"] as? String == hostID }?[path: "status", "state"] as? String == "connected")
+    }
+
+    /// Rename the Host, then remove it: the catalog empties and its key is
+    /// forgotten, so adding it again asks about the key again.
+    private func editAndRemove(_ bridge: BridgeHarness, _ host: TestHost, hostID: String) async throws {
+        try await bridge.call("host.update", ["hostId": hostID, "name": "Test box"])
+        _ = try await bridge.latest("hosts") { snapshot in
+            snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0["displayName"] as? String == "Test box" }
+        }
+        let missing = try await bridge.reply("host.update", ["hostId": UUID().uuidString, "name": "x"])
+        #expect(missing[path: "error", "code"] as? String == "notFound")
+
+        try await bridge.call("host.remove", ["hostId": hostID])
+        _ = try await bridge.latest("hosts") { $0.objects("hosts").isEmpty }
+        _ = try await bridge.latest("console") { $0.objects("hosts").isEmpty }
+
+        try await bridge.call("onboarding.start", start(host))
+        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "trust" }
+        try await bridge.call("onboarding.cancel")
+    }
+
+    private func start(_ host: TestHost) -> JSON {
+        ["address": host.address, "port": host.port, "username": host.username, "auth": "password", "password": host.password]
+    }
+
+    // MARK: b. Console
+
+    /// The fake Claude Code in window 0 shows as a claude agent with Chat,
+    /// its status read from `@heeler-status`.
+    private func consoleListsTheAgent(_ bridge: BridgeHarness, hostID: String) async throws -> String {
+        let console = try await bridge.latest("console") { snapshot in
+            agents(snapshot, hostID).contains { $0["kind"] as? String == "claude" }
+        }
+        let agent = try #require(agents(console, hostID).first { $0["kind"] as? String == "claude" })
+        #expect(agent["chat"] as? Bool == true)
+        #expect(agent["workspace"] as? String == "main")
+        #expect(agent["cwd"] as? String == "/private/tmp/heeler-tmp-chat/probe-claude")
+        #expect(["idle", "done"].contains(agent["status"] as? String))
+        return try #require(agent["paneId"] as? String)
+    }
+
+    private func consoleListsTheShell(_ bridge: BridgeHarness, hostID: String) async throws -> String {
+        let console = try await bridge.latest("console") { snapshot in
+            terminals(snapshot, hostID).contains { $0["title"] as? String == "bash" }
+        }
+        let shell = try #require(terminals(console, hostID).first { $0["title"] as? String == "bash" })
+        #expect(shell["workspace"] as? String == "main")
+        return try #require(shell["paneId"] as? String)
+    }
+
+    /// Kill the host's SSH sessions from inside: an open terminal comes back
+    /// live on its own, and the Console follows the server again (a window
+    /// made after the drop shows up).
+    private func reconnectsAfterTheLinkDrops(_ bridge: BridgeHarness, hostID: String, shellPane: String) async throws {
+        let opened = try await bridge.call(
+            "terminal.open", ["hostId": hostID, "paneId": shellPane, "columns": 100, "rows": 30])
+        let terminal = try #require(opened["terminal"] as? Int)
+        _ = try await bridge.latest("terminal") { $0["terminal"] as? Int == terminal && $0["status"] as? String == "live" }
+        let start = bridge.eventCount
+        bridge.input(terminal, "pkill -u heeler -f sshd-session\r")
+        _ = try await bridge.any("terminal", since: start) {
+            $0["terminal"] as? Int == terminal && $0["status"] as? String == "reconnecting"
+        }
+        _ = try await bridge.any("terminal", since: start, timeout: .seconds(90)) {
+            $0["terminal"] as? Int == terminal && $0["status"] as? String == "live"
+        }
+        bridge.clearOutput(terminal)
+        // -t main: inside an attached pane tmux would pick Heeler's attach
+        // session, which the Console hides.
+        bridge.input(terminal, "tmux new-window -d -t main: -n after-drop && echo back-$((50+5))\r")
+        try await bridge.output(terminal, containing: "back-55")
+        _ = try await bridge.latest("console") { snapshot in
+            terminals(snapshot, hostID).contains { $0["tab"] as? String == "after-drop" }
+        }
+        let hosts = try await bridge.latest("hosts")
+        #expect(hosts.objects("hosts").first { $0["hostId"] as? String == hostID }?[path: "status", "state"] as? String == "connected")
+        try await bridge.call("terminal.close", ["terminal": terminal])
+    }
+
+    // MARK: c. Terminals
+
+    /// A plain shell: the attach repaints the pane, typed bytes reach the
+    /// shell, and a resize reaches the pane.
+    private func shellTerminalRoundTrips(_ bridge: BridgeHarness, hostID: String, paneID: String) async throws {
+        let opened = try await bridge.call("terminal.open", ["hostId": hostID, "paneId": paneID, "columns": 100, "rows": 30])
+        let terminal = try #require(opened["terminal"] as? Int)
+        _ = try await bridge.latest("terminal") { $0["terminal"] as? Int == terminal && $0["status"] as? String == "live" }
+        bridge.input(terminal, "echo bridge-$((6*7))\r")
+        try await bridge.output(terminal, containing: "bridge-42")
+
+        bridge.resize(terminal, columns: 83, rows: 21)
+        try await Task.sleep(for: .milliseconds(600))
+        bridge.clearOutput(terminal)
+        bridge.input(terminal, "stty size\r")
+        try await bridge.output(terminal, containing: "21 83")
+
+        // Bytes for a terminal that is not open are dropped.
+        bridge.input(9999, "ignored")
+        try await bridge.call("terminal.close", ["terminal": terminal])
+        _ = try await bridge.latest("terminal") { $0["terminal"] as? Int == terminal && $0["status"] as? String == "closed" }
+        let closed = try await bridge.reply("terminal.retry", ["terminal": terminal])
+        #expect(closed[path: "error", "code"] as? String == "notFound")
+    }
+
+    /// The agent's pane: its first bytes paint Claude Code's screen.
+    private func agentTerminalShowsTheAgent(_ bridge: BridgeHarness, hostID: String, paneID: String) async throws {
+        let opened = try await bridge.call("terminal.open", ["hostId": hostID, "paneId": paneID, "columns": 120, "rows": 40])
+        let terminal = try #require(opened["terminal"] as? Int)
+        try await bridge.output(terminal, containing: "Claude Code")
+        try await bridge.call("terminal.close", ["terminal": terminal])
+    }
+
+    /// A new shell in a new tmux window, attached at once.
+    private func newTerminalOpensAWindow(_ bridge: BridgeHarness, hostID: String) async throws {
+        let opened = try await bridge.call("terminal.new", ["hostId": hostID, "columns": 90, "rows": 25])
+        let terminal = try #require(opened["terminal"] as? Int)
+        let paneID = try #require(opened["paneId"] as? String)
+        _ = try await bridge.latest("terminal") { $0["terminal"] as? Int == terminal && $0["status"] as? String == "live" }
+        bridge.input(terminal, "echo fresh-$((3*3))\r")
+        try await bridge.output(terminal, containing: "fresh-9")
+        _ = try await bridge.latest("console") { snapshot in
+            terminals(snapshot, hostID).contains { $0["paneId"] as? String == paneID }
+        }
+        bridge.input(terminal, "exit\r")
+        _ = try await bridge.latest("terminal") { snapshot in
+            snapshot["terminal"] as? Int == terminal && ["finished", "ended"].contains(snapshot["status"] as? String)
+        }
+        try await bridge.call("terminal.close", ["terminal": terminal])
+    }
+
+    // MARK: d. Chat
+
+    /// The captured transcript shows, a sent message gets its reply, and a
+    /// permission dialog shows as `blocked` and is answered from Chat.
+    private func chatReadsSendsAndAnswers(_ bridge: BridgeHarness, hostID: String, paneID: String) async throws {
+        let opened = try await bridge.call("chat.open", ["hostId": hostID, "paneId": paneID])
+        let chat = try #require(opened["chat"] as? Int)
+        let first = try await bridge.latest("chat") { $0["chat"] as? Int == chat && $0["phase"] as? String == "following" }
+        let messages = first.objects("messages")
+        #expect(messages.contains { $0["role"] as? String == "user" && $0["text"] as? String == "Use the Bash tool to run: echo heeler-probe" })
+        let tool = try #require(messages.first { $0["role"] as? String == "tool" })
+        #expect(tool[path: "tool", "name"] as? String == "Bash")
+        #expect(messages.contains { $0["role"] as? String == "assistant" && !($0.objects("blocks").isEmpty) })
+
+        let sent = try await bridge.call("chat.send", ["chat": chat, "text": "hello from android"])
+        #expect(sent["outcome"] as? String == "delivered")
+        _ = try await bridge.latest("chat") { snapshot in
+            snapshot.objects("messages").contains {
+                $0["role"] as? String == "assistant" && ($0["text"] as? String)?.contains("Echo from the test host: hello from android") == true
+            }
+        }
+
+        try await bridge.call("chat.send", ["chat": chat, "text": "run touch blocked-ok"])
+        _ = try await bridge.latest("console") { snapshot in
+            agents(snapshot, hostID).first { $0["paneId"] as? String == paneID }?["status"] as? String == "blocked"
+        }
+        let blocked = try await bridge.latest("chat") { $0["chat"] as? Int == chat && $0["blocked"] is JSON }
+        let yes = try #require((blocked[path: "blocked"] as? JSON)?.objects("options").first { $0["label"] as? String == "Yes" })
+        try await bridge.call("chat.choose", ["chat": chat, "ordinal": try #require(yes["ordinal"] as? Int)])
+        _ = try await bridge.latest("chat") { snapshot in
+            snapshot.objects("messages").contains {
+                $0["role"] as? String == "assistant" && ($0["text"] as? String)?.contains("touch blocked-ok") == true
+            }
+        }
+        _ = try await bridge.latest("console") { snapshot in
+            ["done", "idle"].contains(agents(snapshot, hostID).first { $0["paneId"] as? String == paneID }?["status"] as? String)
+        }
+        try await bridge.call("chat.close", ["chat": chat])
+    }
+
+    private func agents(_ console: JSON, _ hostID: String) -> [JSON] {
+        console.objects("hosts").first { $0["hostId"] as? String == hostID }?.objects("agents") ?? []
+    }
+
+    private func terminals(_ console: JSON, _ hostID: String) -> [JSON] {
+        console.objects("hosts").first { $0["hostId"] as? String == hostID }?.objects("terminals") ?? []
+    }
+}

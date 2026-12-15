@@ -1,0 +1,170 @@
+import Foundation
+import Testing
+@testable import HeelerAndroid
+
+/// The test host from android/scripts/test-host.sh, as test-bridge.sh hands
+/// it in. Nil without it: the end-to-end tests then do not run.
+struct TestHost {
+    let address: String
+    let port: Int
+    let hostKey: String
+    let username = "heeler"
+    let password = "heeler-pass"
+
+    static let current: TestHost? = {
+        let environment = ProcessInfo.processInfo.environment
+        guard let address = environment["HEELER_ANDROID_TEST_HOST"], let key = environment["HEELER_ANDROID_TEST_HOST_KEY"]
+        else { return nil }
+        return TestHost(address: address, port: Int(environment["HEELER_ANDROID_TEST_PORT"] ?? "") ?? 22, hostKey: key)
+    }()
+}
+
+/// Drives a HeelerBridge exactly as the Kotlin app does: JSON commands in,
+/// JSON events and terminal bytes out, all on the main actor.
+@MainActor
+final class BridgeHarness {
+    typealias JSON = [String: Any]
+
+    private(set) var events: [JSON] = []
+    private(set) var printed: [Int: Data] = [:]
+    private var bridge: HeelerBridge?
+    private var nextID = 1
+
+    /// A bridge over `directory` (files and cache under it) and a fixed key.
+    init(directory: URL, protocolVersion: Int = 1) {
+        let configuration: JSON = [
+            "protocol": protocolVersion,
+            "filesDir": directory.appendingPathComponent("files").path,
+            "cacheDir": directory.appendingPathComponent("cache").path,
+            "secretKey": Data(repeating: 7, count: 32).base64EncodedString(),
+        ]
+        let text = String(decoding: try! JSONSerialization.data(withJSONObject: configuration), as: UTF8.self)
+        bridge = HeelerBridge(configurationJSON: text) { [weak self] output in self?.record(output) }
+    }
+
+    private func record(_ output: HeelerBridge.Output) {
+        switch output {
+        case .event(let text):
+            guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? JSON else {
+                Issue.record("Swift sent something that is not a JSON object: \(text)")
+                return
+            }
+            events.append(object)
+        case .terminalOutput(let terminal, let data):
+            printed[terminal, default: Data()].append(data)
+        }
+    }
+
+    // MARK: Commands
+
+    /// Sends raw text, as Kotlin's `send` would.
+    func sendRaw(_ text: String) {
+        bridge?.receive(text)
+    }
+
+    /// Sends a command and waits for its reply.
+    func reply(_ command: String, _ arguments: JSON = [:], timeout: Duration = .seconds(60)) async throws -> JSON {
+        let id = nextID
+        nextID += 1
+        var object = arguments
+        object["cmd"] = command
+        object["id"] = id
+        sendRaw(String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self))
+        return try await wait("reply to \(command)", timeout: timeout) { events in
+            events.last { $0["type"] as? String == "reply" && $0["id"] as? Int == id }
+        }
+    }
+
+    /// Sends a command and returns its result, failing the test on an error reply.
+    @discardableResult
+    func call(_ command: String, _ arguments: JSON = [:], timeout: Duration = .seconds(60)) async throws -> JSON {
+        let answer = try await reply(command, arguments, timeout: timeout)
+        guard answer["ok"] as? Bool == true, let result = answer["result"] as? JSON else {
+            throw HarnessError.refused(command, answer["error"] as? JSON ?? [:])
+        }
+        return result
+    }
+
+    func input(_ terminal: Int, _ text: String) {
+        bridge?.terminalInput(terminal, Data(text.utf8))
+    }
+
+    func resize(_ terminal: Int, columns: Int, rows: Int) {
+        bridge?.terminalResize(terminal, columns: columns, rows: rows)
+    }
+
+    // MARK: Waiting
+
+    /// The newest event of `type`, once one satisfies `matches`.
+    func latest(
+        _ type: String, timeout: Duration = .seconds(60), where matches: @escaping (JSON) -> Bool = { _ in true }
+    ) async throws -> JSON {
+        try await wait("a \(type) event", timeout: timeout) { events in
+            guard let newest = events.last(where: { $0["type"] as? String == type }), matches(newest) else { return nil }
+            return newest
+        }
+    }
+
+    /// Any event of `type` since `start` that satisfies `matches`.
+    func any(
+        _ type: String, since start: Int = 0, timeout: Duration = .seconds(60), where matches: @escaping (JSON) -> Bool
+    ) async throws -> JSON {
+        try await wait("a \(type) event", timeout: timeout) { events in
+            events[min(start, events.count)...].first { $0["type"] as? String == type && matches($0) }
+        }
+    }
+
+    /// Terminal output so far, once it contains `text`.
+    @discardableResult
+    func output(_ terminal: Int, containing needle: String, timeout: Duration = .seconds(30)) async throws -> String {
+        try await wait("terminal \(terminal) to print \(needle)", timeout: timeout) { _ in
+            let text = String(decoding: self.printed[terminal] ?? Data(), as: UTF8.self)
+            return text.contains(needle) ? text : nil
+        }
+    }
+
+    func clearOutput(_ terminal: Int) {
+        printed[terminal] = Data()
+    }
+
+    var eventCount: Int { events.count }
+
+    private func wait<T>(_ what: String, timeout: Duration, _ found: ([JSON]) -> T?) async throws -> T {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if let value = found(events) { return value }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        if let value = found(events) { return value }
+        let recent = events.suffix(6).map { object in
+            String(decoding: (try? JSONSerialization.data(withJSONObject: object)) ?? Data(), as: UTF8.self).prefix(600)
+        }
+        throw HarnessError.timedOut(what, recent.joined(separator: "\n"))
+    }
+
+    enum HarnessError: Error, CustomStringConvertible {
+        case refused(String, JSON)
+        case timedOut(String, String)
+
+        var description: String {
+            switch self {
+            case .refused(let command, let error): "\(command) failed: \(error)"
+            case .timedOut(let what, let recent): "timed out waiting for \(what); last events:\n\(recent)"
+            }
+        }
+    }
+}
+
+extension Dictionary where Key == String, Value == Any {
+    subscript(path path: String...) -> Any? {
+        var value: Any? = self
+        for key in path {
+            value = (value as? [String: Any])?[key]
+        }
+        return value
+    }
+
+    func objects(_ key: String) -> [[String: Any]] {
+        self[key] as? [[String: Any]] ?? []
+    }
+}

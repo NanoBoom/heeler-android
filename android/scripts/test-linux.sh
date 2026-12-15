@@ -4,6 +4,7 @@
 # with libssh2 built from the pin. Build products stay in a docker volume.
 # usage: test-linux.sh [swift test args]            both packages
 #        PACKAGES=HeelerKit test-linux.sh --filter HeelerCoreTests
+#        DOCKER_ARGS="--network x -e A=b" test-linux.sh   extra docker run arguments
 # Logs: $WORK/logs/linux-tests-<package>.log. Exits non-zero if any run fails.
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
@@ -20,7 +21,8 @@ for pkg in ${PACKAGES:-HeelerSSH HeelerKit}; do
   # Two compile jobs and a memory cap: the VM is shared and has no swap.
   # The native build system, as build-core.sh uses. A hung test ends the run
   # after an hour instead of holding the shared VM.
-  docker run --rm --memory 4g -v "$WORK:$WORK" -v heeler-linux-tests:/build "$LINUX_IMAGE" \
+  # shellcheck disable=SC2086 # DOCKER_ARGS is a list of arguments.
+  docker run --rm --memory 4g ${DOCKER_ARGS:-} -v "$WORK:$WORK" -v heeler-linux-tests:/build "$LINUX_IMAGE" \
     timeout -k 30 3600 swift test --build-system native --package-path "$PKGS/$pkg" --scratch-path "/build/$pkg" -j 2 "$@" \
     >"$log" 2>&1
   code=$?

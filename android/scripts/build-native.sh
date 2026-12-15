@@ -48,8 +48,10 @@ PY2
 elif [ "$KIND" = linux ]; then
   OUT="$WORK/native/linux-gnu-aarch64"; rm -rf "$OUT"; mkdir -p "$OUT"
   # Debian keeps OpenSSL's configuration.h under the multiarch include directory.
+  # Position-independent, so it links into libheelerandroid.so as on Android.
   docker run --rm -v "$WORK:$WORK" "$LINUX_IMAGE" bash -euc '
-    cmake -S "$1/libssh2" -B "$1/libssh2-linux" -G Ninja -DCMAKE_INSTALL_PREFIX="$2" "${@:3}" >/dev/null
+    cmake -S "$1/libssh2" -B "$1/libssh2-linux" -G Ninja -DCMAKE_INSTALL_PREFIX="$2" \
+      -DCMAKE_POSITION_INDEPENDENT_CODE=ON "${@:3}" >/dev/null
     cmake --build "$1/libssh2-linux" --parallel 2 >/dev/null && cmake --install "$1/libssh2-linux" >/dev/null
     cp -R /usr/include/openssl "$2/include/" && cp /usr/include/aarch64-linux-gnu/openssl/*.h "$2/include/openssl/"
   ' _ "$SRC" "$OUT" "${LIBSSH2_FLAGS[@]}"
