@@ -34,10 +34,16 @@ let package = Package(
     dependencies: [
         .package(path: "../HeelerSSH"),
         .package(url: "https://github.com/apple/swift-crypto.git", "3.0.0"..<"5.0.0"),
+        // cmark-gfm, the parser under Apple's AttributedString(markdown:).
+        .package(url: "https://github.com/swiftlang/swift-cmark.git", .upToNextMinor(from: "0.9.0")),
     ],
     targets: [
         .target(
             name: "HeelerPlatformCompat",
+            dependencies: [
+                .product(name: "cmark-gfm", package: "swift-cmark", condition: nonApple),
+                .product(name: "cmark-gfm-extensions", package: "swift-cmark", condition: nonApple),
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]

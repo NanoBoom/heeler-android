@@ -125,6 +125,7 @@ package enum ChatImagePreviewError: Error, LocalizedError {
     }
 }
 
+#if canImport(ImageIO)
 /// Decode off the main actor, with bounded pixel memory even for compressed
 /// images whose dimensions are far larger than their file size suggests.
 package actor ChatImagePreviewDecoder {
@@ -155,3 +156,4 @@ package actor ChatImagePreviewDecoder {
         return image
     }
 }
+#endif

@@ -39,11 +39,14 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
         package var columns: [Alignment]
         /// Header first, then body rows. Empty cells retain their positions.
         package var rows: [[AttributedString]]
+        #if canImport(SwiftUI)
         package let styledRows: [[AttributedString]]
         package let styledRowsWithFileLinks: [[AttributedString]]
+        #endif
         package let hasImageLinks: Bool
         package let hasFileLinks: Bool
 
+        #if canImport(SwiftUI)
         package init(columns: [Alignment], rows: [[AttributedString]]) {
             self.columns = columns
             self.rows = rows
@@ -72,6 +75,17 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
             self.hasImageLinks = sawImage
             self.hasFileLinks = sawFile
         }
+        #else
+        /// Without SwiftUI there are no styled copies: the app draws `rows`
+        /// with styles of its own.
+        package init(columns: [Alignment], rows: [[AttributedString]]) {
+            self.columns = columns
+            self.rows = rows
+            let runs = rows.joined().flatMap(\.runs)
+            self.hasImageLinks = runs.contains { $0[ChatImageLink.PathAttribute.self] != nil }
+            self.hasFileLinks = runs.contains { $0[ChatFileLink.self] != nil }
+        }
+        #endif
 
         package static func == (lhs: Table, rhs: Table) -> Bool {
             lhs.columns == rhs.columns && lhs.rows == rhs.rows
@@ -92,8 +106,10 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
     /// block's is its text, with each line that is an image's path marked
     /// (`ChatImageLink.markingLines`).
     package let content: AttributedString
+    #if canImport(SwiftUI)
     package let styledContent: AttributedString
     package let styledContentWithFileLinks: AttributedString
+    #endif
     package let hasImageLinks: Bool
     package let hasFileLinks: Bool
     /// The block as plain text, for Select Text and VoiceOver. A list item
@@ -126,6 +142,7 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
         }
         self.hasImageLinks = sawImage
         self.hasFileLinks = sawFile
+        #if canImport(SwiftUI)
         let styled: AttributedString
         switch kind {
         case .paragraph, .listItem:
@@ -140,6 +157,7 @@ package struct ChatMarkdownBlock: Sendable, Equatable {
         self.styledContentWithFileLinks = sawFile
             ? ChatFileLink.enabling(in: styled, enabled: true)
             : styled
+        #endif
         self.text = text
         self.listDepth = listDepth
         self.quoteDepth = quoteDepth
@@ -1036,6 +1054,7 @@ package extension ChatMarkdown {
         .joined(separator: "\n")
     }
 
+    #if canImport(SwiftUI)
     nonisolated static func boldingStrongEmphasis(_ content: AttributedString, in font: Font) -> AttributedString {
         guard content.runs.contains(where: { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }) else {
             return content
@@ -1099,6 +1118,7 @@ package extension ChatMarkdown {
         }
         return result
     }
+    #endif
 }
 
 package extension ChatDivider {
