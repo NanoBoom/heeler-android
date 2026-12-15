@@ -7,7 +7,10 @@ import android.util.Base64;
 import android.util.Log;
 import dev.heeler.android.core.HeelerCore;
 import dev.heeler.android.core.HeelerListener;
+import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.security.SecureRandom;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -16,7 +19,9 @@ import org.json.JSONObject;
 /**
  * Drives libheelerandroid.so through BRIDGE.md on a device: adds the test host
  * (localhost:2222 through adb reverse), opens its shell and types into it, and
- * sends a message with non-BMP characters to the stand-in Claude Code. Reports
+ * sends a message with non-BMP characters to the stand-in Claude Code. Started
+ * again with the extra {@code restarted} after the process was killed, it adds
+ * nothing and checks that the saved Host connects with its pinned key. Reports
  * to logcat under BridgeSmoke; android/scripts/smoke-bridge.sh reads it.
  */
 public final class MainActivity extends Activity implements HeelerListener {
@@ -24,6 +29,8 @@ public final class MainActivity extends Activity implements HeelerListener {
     private static final String MESSAGE = "héllo 🌏 from the phone";
 
     private int nextId = 1;
+    private boolean restarted;
+    private boolean restartChecked;
     private String hostId;
     private boolean chatRequested;
     private boolean terminalRequested;
@@ -37,18 +44,27 @@ public final class MainActivity extends Activity implements HeelerListener {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        restarted = getIntent().getBooleanExtra("restarted", false);
         try {
-            byte[] key = new byte[32];
-            new SecureRandom().nextBytes(key);
             JSONObject config = new JSONObject()
                     .put("protocol", 1)
                     .put("filesDir", getFilesDir().getPath())
                     .put("cacheDir", getCacheDir().getPath())
-                    .put("secretKey", Base64.encodeToString(key, Base64.NO_WRAP));
+                    .put("secretKey", Base64.encodeToString(secretKey(), Base64.NO_WRAP));
             Log.i(TAG, "start returned " + HeelerCore.start(config.toString(), this));
-        } catch (JSONException e) {
+        } catch (JSONException | IOException e) {
             Log.i(TAG, "FAIL " + e);
         }
+    }
+
+    /** The same key on every start, as the app keeps its own, so a restart opens the saved secrets. */
+    private byte[] secretKey() throws IOException {
+        File file = new File(getFilesDir(), "secret-key");
+        if (file.exists()) return Files.readAllBytes(file.toPath());
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        Files.write(file.toPath(), key);
+        return key;
     }
 
     private void send(String command, JSONObject arguments) throws JSONException {
@@ -71,11 +87,15 @@ public final class MainActivity extends Activity implements HeelerListener {
         switch (event.getString("type")) {
             case "ready":
                 Log.i(TAG, "ready, protocol " + event.getInt("protocol") + ", key " + event.getString("devicePublicKey").substring(0, 11));
+                if (restarted) break;
                 send("onboarding.start", new JSONObject().put("address", "localhost").put("port", 2222)
                         .put("username", "heeler").put("auth", "password").put("password", "heeler-pass"));
                 break;
             case "fatal":
                 Log.i(TAG, "FAIL fatal " + event);
+                break;
+            case "warning":
+                Log.i(TAG, "FAIL warning " + event);
                 break;
             case "onboarding":
                 String step = event.getString("step");
@@ -96,6 +116,7 @@ public final class MainActivity extends Activity implements HeelerListener {
                 for (int i = 0; i < hosts.length(); i++) {
                     Log.i(TAG, "host status " + hosts.getJSONObject(i).getJSONObject("status").getString("state"));
                 }
+                if (restarted) checkRestart(hosts);
                 break;
             case "console":
                 console(event);
@@ -135,6 +156,26 @@ public final class MainActivity extends Activity implements HeelerListener {
                 break;
             default:
                 break;
+        }
+    }
+
+    /** After the kill: the Host is listed at once and connects without asking about its key. */
+    private void checkRestart(JSONArray hosts) throws JSONException {
+        if (restartChecked) return;
+        if (hosts.length() == 0) {
+            restartChecked = true;
+            Log.i(TAG, "FAIL restart: the Host was forgotten");
+            return;
+        }
+        JSONObject host = hosts.getJSONObject(0);
+        JSONObject status = host.getJSONObject("status");
+        String state = status.getString("state");
+        if (status.has("hostKey") || state.equals("failed")) {
+            restartChecked = true;
+            Log.i(TAG, "FAIL restart: " + status);
+        } else if (state.equals("connected")) {
+            restartChecked = true;
+            Log.i(TAG, "PASS restart: " + host.getString("machine") + " kept, connected with its pinned key");
         }
     }
 

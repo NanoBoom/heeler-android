@@ -2,11 +2,20 @@
 # Runs libheelerandroid.so through android/BRIDGE.md on the connected device
 # or emulator: a Java app (smoke-bridge/, no Gradle) adds the test host over
 # adb reverse, types into its shell and chats with its stand-in Claude Code,
-# checking that every callback arrives on the main thread. Reports logcat tag
-# BridgeSmoke, then uninstalls the app.
-# usage: smoke-bridge.sh        uses $WORK/jniLibs from build-jni.sh
+# checking that every callback arrives on the main thread. Then it kills the
+# app and starts it again: the Host must still be there and connect with its
+# pinned key. Reports logcat tag BridgeSmoke, then uninstalls the app.
+# usage: smoke-bridge.sh [tmux|herdr|core]   the test host (default tmux);
+#        uses $WORK/jniLibs from build-jni.sh
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
+BACKEND="${1:-tmux}"
+case "$BACKEND" in
+  tmux) PORT=2222 ;;
+  herdr) PORT=2224 ;;
+  core) PORT=2225 ;;
+  *) echo "usage: $0 [tmux|herdr|core]" >&2; exit 2 ;;
+esac
 APP="$ANDROID_DIR/smoke-bridge"
 OUT="$WORK/smoke-bridge"
 LIBS="$WORK/jniLibs/arm64-v8a"
@@ -32,19 +41,44 @@ cleanup() {
   adb reverse --remove tcp:2222 >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-"$ANDROID_DIR/scripts/test-host.sh" start >/dev/null
-adb reverse tcp:2222 tcp:2222 >/dev/null
+# A test host that is running stays as it is: something else may be using it.
+[ -n "$("$ANDROID_DIR/scripts/test-host.sh" status "$BACKEND")" ] ||
+  "$ANDROID_DIR/scripts/test-host.sh" start "$BACKEND" >/dev/null
+# The app always dials localhost:2222.
+adb reverse tcp:2222 "tcp:$PORT" >/dev/null
 adb install -r "$OUT/bridge-smoke.apk" >/dev/null
-adb logcat -c
+
+# The device's clock now: logs are read from here on, never cleared, since
+# others may be reading the same device's log.
+now() { adb shell "date '+%m-%d %H:%M:%S.%3N'"; }
+# Waits until the app logged PASS for each of "$@" since $SINCE, or any FAIL.
+verdict() {
+  for _ in $(seq 1 90); do
+    local log missing=0
+    log="$(adb logcat -d -T "$SINCE" -s BridgeSmoke:I '*:S')"
+    if grep -q 'FAIL' <<<"$log"; then return 1; fi
+    for step in "$@"; do grep -q "PASS $step" <<<"$log" || missing=1; done
+    [ $missing = 1 ] || return 0
+    sleep 1
+  done
+  return 1
+}
+show_log() {
+  adb logcat -d -T "$SINCE" -s BridgeSmoke:I '*:S' | grep -v '^-' | cut -c1-200
+  adb logcat -d -T "$SINCE" -s HeelerCore:I '*:S' | grep -v '^-' | cut -c1-200 | tail -5
+}
+
+SINCE="$(now)"
 adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
 status=FAIL
-for _ in $(seq 1 90); do
-  log="$(adb logcat -d -s BridgeSmoke:I '*:S')"
-  if grep -q 'FAIL' <<<"$log"; then break; fi
-  if grep -q 'PASS chat' <<<"$log" && grep -q 'PASS terminal' <<<"$log"; then status=PASS; break; fi
-  sleep 1
-done
-adb logcat -d -s BridgeSmoke:I '*:S' | tail -n +2 | cut -c1-200
-adb logcat -d -s HeelerCore:I '*:S' | tail -n +2 | cut -c1-200 | tail -5
+if verdict chat terminal; then
+  show_log
+  # Android kills the process without warning; the next start must find the Host.
+  adb shell am force-stop "$PACKAGE"
+  SINCE="$(now)"
+  adb shell am start -W -n "$PACKAGE/.MainActivity" --ez restarted true >/dev/null
+  if verdict restart; then status=PASS; fi
+fi
+show_log
 echo "$status"
 [ "$status" = PASS ]

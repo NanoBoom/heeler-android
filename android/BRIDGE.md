@@ -382,9 +382,12 @@ commands exactly as Kotlin does and read what it sends back.
     android/scripts/smoke-bridge.sh
 
 runs the JNI layer on the connected device or emulator: a small Java app
-around `libheelerandroid.so` adds the test host through `adb reverse`, types
-into a terminal, and chats with the stand-in Claude Code. It checks that
-every callback arrives on the main thread, then uninstalls itself.
+around `libheelerandroid.so` adds the test host (`tmux` unless the first
+argument names another backend) through `adb reverse`, types into a terminal,
+and chats with the stand-in Claude Code. It checks that every callback arrives
+on the main thread. Then it force-stops the app and starts it again: the Host
+must be listed at once and connect without asking about its key. It uses a
+test host that is already running as it is, and uninstalls itself.
 
 ## Decisions
 
