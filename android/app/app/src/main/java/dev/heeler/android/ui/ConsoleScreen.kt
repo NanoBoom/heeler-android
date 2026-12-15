@@ -221,7 +221,7 @@ fun TerminalsTab(nav: NavHostController, modifier: Modifier) {
             items(panes, key = { "t:${it.hostId}:${it.paneId}" }) { pane ->
                 PaneRow(pane) { nav.navigate(Routes.shell(pane.hostId, pane.paneId)) }
             }
-            machine.records.firstOrNull { it.kind == "tmux" && byHost.containsKey(it.hostId) }?.let { record ->
+            machine.records.firstOrNull { it.kind in NEW_TERMINAL_KINDS && byHost.containsKey(it.hostId) }?.let { record ->
                 item(key = "n:" + record.hostId) {
                     TextButton(
                         onClick = { nav.navigate(Routes.shell(record.hostId, NEW_TERMINAL)) },
@@ -239,6 +239,9 @@ fun TerminalsTab(nav: NavHostController, modifier: Modifier) {
 
 /** The pane ID a shell route carries to open a new terminal instead of an existing pane. */
 const val NEW_TERMINAL = "new"
+
+/** Servers whose Hosts `terminal.new` can open a shell on (BRIDGE.md). */
+private val NEW_TERMINAL_KINDS = setOf("tmux", "herdrTUI", "herdrCore")
 
 @Composable
 private fun PaneRow(pane: Pane, onClick: () -> Unit) {
