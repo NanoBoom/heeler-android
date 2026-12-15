@@ -125,8 +125,8 @@ content. Ignore fields you do not know; later versions add fields within
 protocol 1.
 
 IDs: `hostId` is a Host record's UUID string. `paneId` is the server's pane
-ID (`%3` on tmux). `terminal` and `chat` are integers Swift assigns, unique
-for the process.
+ID (`%3` on tmux, `w1:p2` on Herdr TUI). `terminal` and `chat` are integers
+Swift assigns, unique for the process.
 
 ## Commands
 
@@ -158,7 +158,7 @@ for the process.
 | `cmd` | Arguments | Result |
 | --- | --- | --- |
 | `terminal.open` | `hostId`, `paneId`, `columns`, `rows` | `{"terminal": 3}`. Attaches to an agent's pane or a plain terminal listed in `console`. Output starts with a full repaint of the pane. |
-| `terminal.new` | `hostId`, `columns`, `rows`, `workspaceId` (optional, default the Host's first session), `cwd` (optional, default the directory of a pane in that session) | `{"terminal": 4, "paneId": "%7"}`. Opens a shell in a new tmux window and attaches to it. |
+| `terminal.new` | `hostId`, `columns`, `rows`, `workspaceId` (optional, default the Host's first session), `cwd` (optional, default the directory of a pane in that session) | `{"terminal": 4, "paneId": "%7"}`. Opens a shell in a new tmux window or Herdr tab and attaches to it. |
 | `terminal.retry` | `terminal` | `{}`. Reattaches a terminal whose status is `ended`. |
 | `terminal.close` | `terminal` | `{}`. Detaches. The pane keeps running on the Host. |
 
@@ -229,7 +229,8 @@ by its key skips `trust`.
   server reports, in the server's order.
 - `status`: `idle`, `working`, `blocked`, `done`, `error`, or `unknown`.
   On tmux the status comes from the pane option `@heeler-status`, which
-  Heeler's Claude Code hook writes; without the hook it is `unknown`.
+  Heeler's Claude Code hook writes; without the hook it is `unknown`. On
+  Herdr TUI herdr reports it, read off the agent's screen.
 - `chat` tells whether `chat.open` works for the agent.
 
 ### `terminal`
@@ -259,7 +260,11 @@ used again).
  "blocked": null, "sending": []}
 ```
 
-- `phase`: `locating`, `following`, or `unavailable` (with `reason`).
+- `phase`: `locating`, `following`, or `unavailable` (with `reason`). On
+  Herdr TUI, Chat finds a Claude Code conversation by the session herdr's
+  Claude Code integration reports when the session starts
+  (`herdr integration install claude`); without it the phase stays
+  `unavailable` ("Waiting for Conversation").
 - `messages`: the last 200 entries, oldest first. `role` is `user`,
   `assistant`, `reasoning`, `tool`, `plan`, `questions`, `notice` or `divider`.
   `text` is plain text. `blocks` (assistant and plan) splits Markdown into
@@ -342,9 +347,10 @@ fresh.
 
     android/scripts/test-bridge.sh
 
-starts the test host, then runs `HeelerAndroidTests` on Linux (the
-`heeler-swift-linux:6.4.3` image, corelibs Foundation as on Android) joined to
-the `heeler-android` network. The tests drive `HeelerBridge` through JSON
+starts each test host (`BACKENDS`, default `tmux herdr`) and runs
+`HeelerAndroidTests` against it on Linux (the `heeler-swift-linux:6.4.3`
+image, corelibs Foundation as on Android) joined to the `heeler-android`
+network, one process per host. The tests drive `HeelerBridge` through JSON
 commands exactly as Kotlin does and read what it sends back.
 
     android/scripts/smoke-bridge.sh

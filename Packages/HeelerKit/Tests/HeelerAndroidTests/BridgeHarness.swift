@@ -5,17 +5,44 @@ import Testing
 /// The test host from android/scripts/test-host.sh, as test-bridge.sh hands
 /// it in. Nil without it: the end-to-end tests then do not run.
 struct TestHost {
+    /// The server the host runs its agent and shell in (`test-host.sh start <backend>`).
+    enum Backend: String {
+        case tmux, herdr
+
+        /// The server's `kind` in `onboarding` and `hosts`.
+        var serverKind: String {
+            switch self {
+            case .tmux: "tmux"
+            case .herdr: "herdrTUI"
+            }
+        }
+
+        /// A shell command that adds a shell tab named `name` to the
+        /// workspace `main`, run from a pane of that server.
+        func newTab(_ name: String) -> String {
+            switch self {
+            // -t main: inside an attached pane tmux would pick Heeler's
+            // attach session, which the Console hides.
+            case .tmux: "tmux new-window -d -t main: -n \(name)"
+            case .herdr: "herdr tab create --workspace w1 --label \(name) --no-focus >/dev/null"
+            }
+        }
+    }
+
     let address: String
     let port: Int
     let hostKey: String
+    let backend: Backend
     let username = "heeler"
     let password = "heeler-pass"
 
     static let current: TestHost? = {
         let environment = ProcessInfo.processInfo.environment
-        guard let address = environment["HEELER_ANDROID_TEST_HOST"], let key = environment["HEELER_ANDROID_TEST_HOST_KEY"]
+        guard let address = environment["HEELER_ANDROID_TEST_HOST"], let key = environment["HEELER_ANDROID_TEST_HOST_KEY"],
+            let backend = Backend(rawValue: environment["HEELER_ANDROID_TEST_BACKEND"] ?? "tmux")
         else { return nil }
-        return TestHost(address: address, port: Int(environment["HEELER_ANDROID_TEST_PORT"] ?? "") ?? 22, hostKey: key)
+        return TestHost(
+            address: address, port: Int(environment["HEELER_ANDROID_TEST_PORT"] ?? "") ?? 22, hostKey: key, backend: backend)
     }()
 }
 
@@ -122,9 +149,14 @@ final class BridgeHarness {
     /// Terminal output so far, once it contains `text`.
     @discardableResult
     func output(_ terminal: Int, containing needle: String, timeout: Duration = .seconds(30)) async throws -> String {
-        try await wait("terminal \(terminal) to print \(needle)", timeout: timeout) { _ in
-            let text = String(decoding: self.printed[terminal] ?? Data(), as: UTF8.self)
-            return text.contains(needle) ? text : nil
+        do {
+            return try await wait("terminal \(terminal) to print \(needle)", timeout: timeout) { _ in
+                let text = String(decoding: self.printed[terminal] ?? Data(), as: UTF8.self)
+                return text.contains(needle) ? text : nil
+            }
+        } catch HarnessError.timedOut(let what, let recent) {
+            let tail = String(decoding: (printed[terminal] ?? Data()).suffix(600), as: UTF8.self)
+            throw HarnessError.timedOut(what, "\(recent)\nthe terminal's last output: \(tail.debugDescription)")
         }
     }
 

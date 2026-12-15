@@ -5,7 +5,7 @@
 # usage: test-linux.sh [swift test args]            both packages
 #        PACKAGES=HeelerKit test-linux.sh --filter HeelerCoreTests
 #        DOCKER_ARGS="--network x -e A=b" test-linux.sh   extra docker run arguments
-# Logs: $WORK/logs/linux-tests-<package>.log. Exits non-zero if any run fails.
+# Logs: $WORK/logs/linux-tests-<package>[-$LOG_TAG].log. Exits non-zero if any run fails.
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
 # Tests find fixtures from #filePath up at the repository root, so the copy
@@ -17,7 +17,7 @@ PKGS="$ROOT/Packages"
 (cd "$REPO" && rsync -aR --delete --exclude node_modules plugin integrations Tests/HeelerTests/ChatFixtures "$ROOT/") || exit 1
 status=0
 for pkg in ${PACKAGES:-HeelerSSH HeelerKit}; do
-  log="$WORK/logs/linux-tests-$pkg.log"
+  log="$WORK/logs/linux-tests-$pkg${LOG_TAG:+-$LOG_TAG}.log"
   # Two compile jobs and a memory cap: the VM is shared and has no swap.
   # The native build system, as build-core.sh uses. A hung test ends the run
   # after an hour instead of holding the shared VM.

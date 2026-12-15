@@ -5,7 +5,8 @@ import Testing
 /// The bridge against the real test host (android/scripts/test-host.sh), in
 /// the order the Android app uses it: add a Host, see its agents, attach
 /// terminals, read and answer Chat. One bridge per process, as on a phone, so
-/// one test walks every step; each step needs the one before.
+/// one test walks every step; each step needs the one before. The same walk
+/// runs against each backend the host can run (`TestHost.Backend`).
 @Suite(.serialized)
 @MainActor
 struct BridgeEndToEndTests {
@@ -27,14 +28,14 @@ struct BridgeEndToEndTests {
         try await declinedKeySavesNothing(bridge, host)
         let hostID = try await addHost(bridge, host)
         try await aNewListenerGetsTheState(bridge, hostID: hostID)
-        let agentPane = try await consoleListsTheAgent(bridge, hostID: hostID)
+        let agentPane = try await consoleListsTheAgent(bridge, host, hostID: hostID)
         let shellPane = try await consoleListsTheShell(bridge, hostID: hostID)
         try await shellTerminalRoundTrips(bridge, hostID: hostID, paneID: shellPane)
         try await deviceKeyLogsIn(bridge, host, hostID: hostID, shellPane: shellPane, key: devicePublicKey)
         try await agentTerminalShowsTheAgent(bridge, hostID: hostID, paneID: agentPane)
         try await newTerminalOpensAWindow(bridge, hostID: hostID)
         try await chatReadsSendsAndAnswers(bridge, hostID: hostID, paneID: agentPane)
-        try await reconnectsAfterTheLinkDrops(bridge, hostID: hostID, shellPane: shellPane)
+        try await reconnectsAfterTheLinkDrops(bridge, host, hostID: hostID, shellPane: shellPane)
         try await backgroundSuspendsAndForegroundReconnects(bridge, hostID: hostID)
         try await editAndRemove(bridge, host, hostID: hostID)
         try? FileManager.default.removeItem(at: directory)
@@ -69,7 +70,7 @@ struct BridgeEndToEndTests {
         #expect(try await bridge.latest("hosts").objects("hosts").isEmpty)
     }
 
-    /// Add Host with a password: the key is shown, trusted, the tmux server
+    /// Add Host with a password: the key is shown, trusted, the host's server
     /// found, and the saved Host connects.
     private func addHost(_ bridge: BridgeHarness, _ host: TestHost) async throws -> String {
         try await bridge.call("onboarding.start", start(host))
@@ -77,9 +78,9 @@ struct BridgeEndToEndTests {
         #expect(trust[path: "fingerprint", "display"] as? String == host.hostKey)
         try await bridge.call("onboarding.trust", ["accept": true])
         let servers = try await bridge.latest("onboarding") { $0["step"] as? String == "servers" }
-        let tmux = try #require(servers.objects("servers").first { $0["kind"] as? String == "tmux" })
-        #expect(tmux["running"] as? Bool == true)
-        #expect(tmux["checked"] as? Bool == true)
+        let server = try #require(servers.objects("servers").first { $0["kind"] as? String == host.backend.serverKind })
+        #expect(server["running"] as? Bool == true)
+        #expect(server["checked"] as? Bool == true)
         let saved = try await bridge.call("onboarding.finish")
         let hostID = try #require(saved["hostId"] as? String)
         _ = try await bridge.latest("onboarding") { $0["step"] as? String == "saved" && $0["hostId"] as? String == hostID }
@@ -88,7 +89,7 @@ struct BridgeEndToEndTests {
             snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0[path: "status", "state"] as? String == "connected" }
         }
         let record = try #require(hosts.objects("hosts").first { $0["hostId"] as? String == hostID })
-        #expect(record["kind"] as? String == "tmux")
+        #expect(record["kind"] as? String == host.backend.serverKind)
         #expect(record["auth"] as? String == "password")
         #expect(record["address"] as? String == host.address)
         #expect(record["port"] as? Int == host.port)
@@ -161,25 +162,29 @@ struct BridgeEndToEndTests {
 
     // MARK: b. Console
 
-    /// The fake Claude Code in window 0 shows as a claude agent with Chat,
-    /// its status read from `@heeler-status`.
-    private func consoleListsTheAgent(_ bridge: BridgeHarness, hostID: String) async throws -> String {
+    /// The fake Claude Code in the first tab shows as a claude agent with
+    /// Chat and a status: on tmux from `@heeler-status`, on Herdr from what
+    /// herdr reads off its screen.
+    private func consoleListsTheAgent(_ bridge: BridgeHarness, _ host: TestHost, hostID: String) async throws -> String {
         let console = try await bridge.latest("console") { snapshot in
-            agents(snapshot, hostID).contains { $0["kind"] as? String == "claude" }
+            agents(snapshot, hostID).contains { ["idle", "done"].contains($0["status"] as? String) }
         }
-        let agent = try #require(agents(console, hostID).first { $0["kind"] as? String == "claude" })
+        let agent = try #require(agents(console, hostID).first)
+        #expect(agent["kind"] as? String == "claude")
         #expect(agent["chat"] as? Bool == true)
         #expect(agent["workspace"] as? String == "main")
         #expect(agent["cwd"] as? String == "/private/tmp/heeler-tmp-chat/probe-claude")
-        #expect(["idle", "done"].contains(agent["status"] as? String))
         return try #require(agent["paneId"] as? String)
     }
 
+    /// The plain shell in the second tab, started in the home directory.
+    /// Its title is the server's: tmux names it after the program, herdr
+    /// shows the one bash sets.
     private func consoleListsTheShell(_ bridge: BridgeHarness, hostID: String) async throws -> String {
         let console = try await bridge.latest("console") { snapshot in
-            terminals(snapshot, hostID).contains { $0["title"] as? String == "bash" }
+            terminals(snapshot, hostID).contains { $0["cwd"] as? String == "/home/heeler" }
         }
-        let shell = try #require(terminals(console, hostID).first { $0["title"] as? String == "bash" })
+        let shell = try #require(terminals(console, hostID).first { $0["cwd"] as? String == "/home/heeler" })
         #expect(shell["workspace"] as? String == "main")
         return try #require(shell["paneId"] as? String)
     }
@@ -187,7 +192,9 @@ struct BridgeEndToEndTests {
     /// Kill the host's SSH sessions from inside: an open terminal comes back
     /// live on its own, and the Console follows the server again (a window
     /// made after the drop shows up).
-    private func reconnectsAfterTheLinkDrops(_ bridge: BridgeHarness, hostID: String, shellPane: String) async throws {
+    private func reconnectsAfterTheLinkDrops(
+        _ bridge: BridgeHarness, _ host: TestHost, hostID: String, shellPane: String
+    ) async throws {
         let opened = try await bridge.call(
             "terminal.open", ["hostId": hostID, "paneId": shellPane, "columns": 100, "rows": 30])
         let terminal = try #require(opened["terminal"] as? Int)
@@ -201,9 +208,7 @@ struct BridgeEndToEndTests {
             $0["terminal"] as? Int == terminal && $0["status"] as? String == "live"
         }
         bridge.clearOutput(terminal)
-        // -t main: inside an attached pane tmux would pick Heeler's attach
-        // session, which the Console hides.
-        bridge.input(terminal, "tmux new-window -d -t main: -n after-drop && echo back-$((50+5))\r")
+        bridge.input(terminal, "\(host.backend.newTab("after-drop")) && echo back-$((50+5))\r")
         try await bridge.output(terminal, containing: "back-55")
         _ = try await bridge.latest("console") { snapshot in
             terminals(snapshot, hostID).contains { $0["tab"] as? String == "after-drop" }
@@ -240,8 +245,10 @@ struct BridgeEndToEndTests {
         bridge.resize(terminal, columns: 83, rows: 21)
         try await Task.sleep(for: .milliseconds(600))
         bridge.clearOutput(terminal)
-        bridge.input(terminal, "stty size\r")
-        try await bridge.output(terminal, containing: "21 83")
+        // No space in what the check looks for: herdr's renderer moves the
+        // cursor over a blank cell instead of printing it.
+        bridge.input(terminal, "stty size | tr ' ' x\r")
+        try await bridge.output(terminal, containing: "21x83")
 
         // Bytes for a terminal that is not open are dropped.
         bridge.input(9999, "ignored")
