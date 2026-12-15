@@ -1,0 +1,248 @@
+#!/usr/bin/python3
+"""A stand-in for Claude Code in a tmux pane, for the Android bridge tests.
+
+Heeler finds Claude Code the way it does on a real Host: a process whose name
+is `claude` leading the pane, `~/.claude/sessions/<pid>.json` naming its
+session, and the transcript at `~/.claude/projects/<cwd key>/<session>.jsonl`
+(the entrypoint copies a captured one there). Status goes to the pane option
+`@heeler-status`, as Heeler's Claude Code hook writes it.
+
+The screen copies Claude Code 2.1.291's: the input box between two rules, and
+a Bash permission dialog. A message sent with bracketed paste and Enter is
+appended to the transcript with a reply. A message that starts with `run `
+asks permission for that command first; 1 or Enter approves, 4 or Esc
+declines.
+"""
+import datetime
+import json
+import os
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import termios
+import time
+import tty
+import uuid
+
+SESSION = os.environ.get("FAKE_CLAUDE_SESSION", "faf3ddf8-b1aa-44b1-8285-b062ad473e0d")
+CONFIG = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.environ["HOME"], ".claude")
+CWD = os.getcwd()
+TRANSCRIPT = os.path.join(CONFIG, "projects", re.sub(r"[^A-Za-z0-9]", "-", CWD), SESSION + ".jsonl")
+
+ORANGE = "\x1b[38;2;215;119;87m"
+GREY = "\x1b[38;2;153;153;153m"
+RULE = "\x1b[38;2;136;136;136m"
+LILAC = "\x1b[38;2;177;185;249m"
+DASH = "\x1b[38;2;80;80;80m"
+RESET = "\x1b[0m"
+
+state = {"turn": 0, "blocked": 0, "status": "idle", "input": "", "dialog": None, "lines": []}
+
+
+def process_start():
+    stat = open("/proc/self/stat").read()
+    return stat[stat.rindex(")") + 2:].split()[19]
+
+
+def register():
+    sessions = os.path.join(CONFIG, "sessions")
+    os.makedirs(sessions, exist_ok=True)
+    entry = {"pid": os.getpid(), "sessionId": SESSION, "procStart": process_start(), "cwd": CWD}
+    with open(os.path.join(sessions, f"{os.getpid()}.json"), "w") as f:
+        json.dump(entry, f)
+
+
+def report(status):
+    previous = state["status"]
+    if status in ("done", "error") and previous in ("working", "blocked"):
+        state["turn"] += 1
+    if status == "blocked" and previous != "blocked":
+        state["blocked"] += 1
+    state["status"] = status
+    value = f"state={status}:app=claude-code:turn={state['turn']}:blocked={state['blocked']}"
+    pane = os.environ.get("TMUX_PANE")
+    if pane:
+        subprocess.run(["tmux", "set-option", "-p", "-t", pane, "@heeler-status", value], check=False)
+
+
+def append(record):
+    record.update({
+        "uuid": str(uuid.uuid4()),
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "isSidechain": False, "userType": "external", "entrypoint": "cli", "cwd": CWD,
+        "sessionId": SESSION, "version": "2.1.291", "gitBranch": "HEAD",
+    })
+    os.makedirs(os.path.dirname(TRANSCRIPT), exist_ok=True)
+    with open(TRANSCRIPT, "a") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def user(text):
+    append({"parentUuid": None, "type": "user", "message": {"role": "user", "content": text},
+            "permissionMode": "default", "promptSource": "typed"})
+
+
+def assistant(content, stop):
+    append({"parentUuid": None, "type": "assistant", "message": {
+        "model": "claude-sonnet-5-5", "id": "msg_" + uuid.uuid4().hex[:24], "type": "message",
+        "role": "assistant", "content": content, "stop_reason": stop, "stop_sequence": None,
+        "usage": {"input_tokens": 1, "output_tokens": 1}}})
+
+
+def tool_result(tool_id, text, error=False):
+    append({"parentUuid": None, "type": "user", "message": {"role": "user", "content": [
+        {"tool_use_id": tool_id, "type": "tool_result", "content": text, "is_error": error}]}})
+
+
+def draw():
+    columns, rows = shutil.get_terminal_size((120, 40))
+    head = [
+        "",
+        f"{ORANGE} ▐▛███▛█   {RESET}\x1b[1mClaude Code {RESET}{GREY}v2.1.291{RESET}",
+        f"{ORANGE}▝▜██████▀  {RESET}{GREY}Sonnet 5.5 · Claude Max{RESET}",
+        f"{ORANGE} ▝▝   ▝▝   {RESET}{GREY}{CWD}{RESET}",
+        "",
+    ]
+    dialog = state["dialog"]
+    if dialog:
+        tail = [
+            f"{LILAC}{'─' * columns}{RESET}",
+            f" \x1b[1m{LILAC}Bash command{RESET}",
+            f" {GREY}Run {dialog['command']}{RESET}",
+            f"{DASH}{'╌' * columns}{RESET}",
+            f" {dialog['command']}",
+            f"{DASH}{'╌' * columns}{RESET}",
+            " Do you want to proceed?",
+            f" {LILAC}❯ {RESET}{GREY}1. {RESET}{LILAC}Yes{RESET}",
+            f"   {GREY}2. {RESET}Yes, and don't ask again for {dialog['command']} commands",
+            f"   {GREY}3. {RESET}Yes, and switch to auto mode",
+            f"   {GREY}4. {RESET}No",
+            "",
+            f" {GREY}Esc to cancel · Tab to amend{RESET}",
+        ]
+    else:
+        tail = [
+            f"{RULE}{'─' * columns}{RESET}",
+            f"❯ {state['input']}\x1b[7m \x1b[0m",
+            f"{RULE}{'─' * columns}{RESET}",
+            f"  \x1b[38;5;6m[Sonnet 5.5 medium]{RESET}{GREY} │ {RESET}\x1b[38;5;3m{os.path.basename(CWD)}{RESET}",
+            f"  {GREY}⏸ manual mode on{RESET}",
+        ]
+    room = max(0, rows - len(head) - len(tail))
+    body = [line[:columns] for line in state["lines"][-room:]]
+    body += [""] * (room - len(body))
+    screen = head + body + tail
+    sys.stdout.write("\x1b[H\x1b[2J" + "\r\n".join(screen[:rows]))
+    sys.stdout.flush()
+
+
+def say(text):
+    state["lines"] += ["", "⏺ " + text]
+
+
+def submit(text):
+    text = text.strip()
+    if not text:
+        return
+    state["lines"] += ["", "❯ " + text]
+    user(text)
+    report("working")
+    draw()
+    time.sleep(0.5)
+    if text.startswith("run "):
+        command = text[4:]
+        tool_id = "toolu_" + uuid.uuid4().hex[:24]
+        assistant([{"type": "tool_use", "id": tool_id, "name": "Bash",
+                    "input": {"command": command, "description": "Run " + command}}], "tool_use")
+        state["dialog"] = {"command": command, "tool": tool_id}
+        report("blocked")
+    else:
+        reply = f"Echo from the test host: {text}"
+        assistant([{"type": "text", "text": reply}], "end_turn")
+        say(reply)
+        report("done")
+    draw()
+
+
+def answer(approved):
+    dialog = state["dialog"]
+    state["dialog"] = None
+    report("working")
+    if approved:
+        out = subprocess.run(["/bin/sh", "-c", dialog["command"]], capture_output=True, text=True, cwd=CWD)
+        tool_result(dialog["tool"], (out.stdout + out.stderr).strip(), out.returncode != 0)
+        reply = f"Ran `{dialog['command']}` (exit {out.returncode})."
+    else:
+        tool_result(dialog["tool"], "The user doesn't want to proceed with this tool use.", True)
+        reply = "Understood, I did not run it."
+    assistant([{"type": "text", "text": reply}], "end_turn")
+    say(reply)
+    report("done")
+    draw()
+
+
+def handle(data):
+    while data:
+        if data.startswith(b"\x1b[200~"):
+            end = data.find(b"\x1b[201~")
+            if end < 0:
+                return data
+            state["input"] += data[6:end].decode(errors="replace").replace("\r", "\n")
+            data = data[end + 6:]
+            draw()
+            continue
+        byte, data = data[:1], data[1:]
+        if state["dialog"]:
+            if byte in (b"1", b"2", b"3", b"\r"):
+                answer(True)
+            elif byte in (b"4", b"\x1b"):
+                if byte == b"\x1b" and data.startswith(b"["):
+                    data = data[2:]
+                    continue
+                answer(False)
+            continue
+        if byte == b"\r":
+            text, state["input"] = state["input"], ""
+            submit(text)
+        elif byte in (b"\x7f", b"\x08"):
+            state["input"] = state["input"][:-1]
+        elif byte == b"\x03":
+            state["input"] = ""
+        elif byte == b"\x1b":
+            if data.startswith(b"["):
+                data = data[2:]
+        elif byte >= b" ":
+            state["input"] += byte.decode(errors="replace")
+        draw()
+    return b""
+
+
+def main():
+    register()
+    report("idle")
+    signal.signal(signal.SIGWINCH, lambda *_: draw())
+    old = termios.tcgetattr(0)
+    tty.setraw(0)
+    sys.stdout.write("\x1b[?2004h")
+    try:
+        draw()
+        pending = b""
+        while True:
+            try:
+                ready, _, _ = select.select([0], [], [], 1)
+            except InterruptedError:
+                continue
+            if ready:
+                chunk = os.read(0, 4096)
+                if not chunk:
+                    break
+                pending = handle(pending + chunk)
+    finally:
+        termios.tcsetattr(0, termios.TCSADRAIN, old)
+
+
+if __name__ == "__main__":
+    main()
