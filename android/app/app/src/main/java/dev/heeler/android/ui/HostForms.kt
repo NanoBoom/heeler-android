@@ -364,7 +364,7 @@ private fun ServersStep(onboarding: Onboarding, onFinish: (JSONArray, String) ->
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("field-name"))
     val chosen = servers.filter { checked[it.key()] ?: it.checked }
     Button(
         onClick = {
@@ -556,7 +556,7 @@ fun EditHostScreen(hostId: String, onClose: () -> Unit) {
             ) { Text("Save") }
         },
     ) {
-        OutlinedTextField(fields.name, { fields.name = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(fields.name, { fields.name = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("field-name"))
         ConnectFields(fields, enabled = !saving, passwordLabel = "Password (blank keeps current)")
     }
 }

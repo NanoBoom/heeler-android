@@ -87,6 +87,37 @@ fill() {
 
 back() { adb shell input keyevent KEYCODE_BACK; }
 
+# add_host: adds the test host from the Hosts tab with its password, trusting its key.
+add_host() {
+  log "add host $HOST_ADDRESS:$HOST_PORT"
+  tap "Hosts" 30
+  tap "Add Host"
+  fill field-address "$HOST_ADDRESS"
+  tap field-port
+  for _ in 1 2 3 4; do adb shell input keyevent KEYCODE_DEL; done
+  type_text "$HOST_PORT"
+  fill field-user heeler
+  tap "Password"
+  fill field-password heeler-pass
+  back
+  shot 01-connect
+  tap "Connect"
+
+  log "trust the host key"
+  wait_for "Trust this Host?" 30 || fail "no trust prompt"
+  wait_for "~SHA256:" 5 || fail "no fingerprint on the trust prompt"
+  shot 02-trust
+  tap "Trust and Continue"
+
+  log "turn on its servers and save"
+  wait_for "~Add Host with" 40 || fail "no servers step"
+  shot 03-servers
+  tap "~Add Host with"
+  wait_for "~heeler@" 30 || fail "the host is not listed"
+  wait_for "~Connected" 30 || fail "the host did not connect"
+  shot 04-hosts
+}
+
 [ "${SMOKE_LIB:-0}" = 1 ] && return 0
 
 # --- the journey ---------------------------------------------------------------
@@ -104,33 +135,7 @@ adb install "$APK" >/dev/null || fail "install"
 adb logcat -c
 adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
 
-log "add host $HOST_ADDRESS:$HOST_PORT"
-tap "Hosts" 30
-tap "Add Host"
-fill field-address "$HOST_ADDRESS"
-tap field-port
-for _ in 1 2 3 4; do adb shell input keyevent KEYCODE_DEL; done
-type_text "$HOST_PORT"
-fill field-user heeler
-tap "Password"
-fill field-password heeler-pass
-back
-shot 01-connect
-tap "Connect"
-
-log "trust the host key"
-wait_for "Trust this Host?" 30 || fail "no trust prompt"
-wait_for "~SHA256:" 5 || fail "no fingerprint on the trust prompt"
-shot 02-trust
-tap "Trust and Continue"
-
-log "turn on its servers and save"
-wait_for "~Add Host with" 40 || fail "no servers step"
-shot 03-servers
-tap "~Add Host with"
-wait_for "~heeler@" 30 || fail "the host is not listed"
-wait_for "~Connected" 30 || fail "the host did not connect"
-shot 04-hosts
+add_host
 
 log "see the agent"
 tap "Agents"
@@ -174,5 +179,19 @@ type_text "echo heeler-ok"
 adb shell input keyevent KEYCODE_ENTER
 wait_for "~$(printf '\nheeler-ok')" 20 || fail "the shell did not echo heeler-ok"
 shot 09-shell
+tap "Back"
+
+log "restart: the host and its trusted key must survive the process"
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+adb shell am force-stop "$PACKAGE"
+adb shell run-as "$PACKAGE" ls files/config | grep -q '\.plist$' || log "(no plist under files/config)"
+adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
+tap "Hosts" 30
+wait_for "~heeler@" 20 || fail "the host was not kept across a restart (bridge-issues.md #2)"
+wait_for "~Connected" 30 || fail "the host did not reconnect after a restart"
+dump
+find_node "~host key" >/dev/null && fail "the host key is no longer trusted after a restart"
+shot 10-restart
 
 echo PASS
