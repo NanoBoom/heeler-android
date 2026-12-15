@@ -58,9 +58,9 @@ object AppState : HeelerListener {
     fun start(context: Context) {
         if (started) return
         started = true
-        // CoreFoundation reads these when libheelerandroid.so loads, so they must be in
-        // the environment before HeelerCore is first touched; set later, UserDefaults
-        // targets an unwritable /.config and the Host catalog is never saved.
+        // BRIDGE.md "Start": CoreFoundation reads these once, when libheelerandroid.so
+        // loads, so they go into the environment before HeelerCore is first touched.
+        // The Host catalog does not depend on them; Swift saves its settings itself.
         val tmp = File(context.cacheDir, "tmp")
         val directories = mapOf(
             "XDG_CONFIG_HOME" to File(context.filesDir, "config"),
