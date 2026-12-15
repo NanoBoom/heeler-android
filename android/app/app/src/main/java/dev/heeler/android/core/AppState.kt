@@ -1,6 +1,7 @@
 package dev.heeler.android.core
 
 import android.content.Context
+import android.system.Os
 import android.util.Log
 import dev.heeler.android.BuildConfig
 import kotlinx.coroutines.CompletableDeferred
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 sealed interface CoreState {
@@ -53,6 +55,20 @@ object AppState : HeelerListener {
     fun start(context: Context) {
         if (started) return
         started = true
+        // CoreFoundation reads these when libheelerandroid.so loads, so they must be in
+        // the environment before HeelerCore is first touched; set later, UserDefaults
+        // targets an unwritable /.config and the Host catalog is never saved.
+        val tmp = File(context.cacheDir, "tmp")
+        val directories = mapOf(
+            "XDG_CONFIG_HOME" to File(context.filesDir, "config"),
+            "XDG_DATA_HOME" to File(context.filesDir, "data"),
+            "XDG_CACHE_HOME" to context.cacheDir,
+            "TMPDIR" to tmp,
+        )
+        for ((name, directory) in directories) {
+            directory.mkdirs()
+            Os.setenv(name, directory.absolutePath, true)
+        }
         val config = try {
             JSONObject()
                 .put("protocol", 1)
