@@ -4,8 +4,8 @@ Written while porting, before the tooling moved here. Its `tools/` scripts are
 now `scripts/`: `android-build.sh` is `build-core.sh`, `build-android-native.sh`
 is `build-native.sh android` (now on the SDK's BoringSSL, see README),
 `run-ssh-smoke.sh` / `run-ssh-smoke-android.sh` are `smoke-linux.sh` /
-`smoke-device.sh`, and `run-apk-smoke.sh` is `smoke-apk.sh`. The Markdown
-differential checks under `tools/markdown-diff/` were not carried over.
+`smoke-device.sh`, `run-apk-smoke.sh` is `smoke-apk.sh`, and `tools/markdown-diff/`
+is `markdown-diff/` (outputs in `.work/markdown-diff`).
 
 Goal: decide whether Heeler's Swift core (HeelerSSH + HeelerKit) can be reused
 on Android through the Swift SDK for Android, with a Kotlin/Compose UI on top,

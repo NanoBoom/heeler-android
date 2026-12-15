@@ -1,0 +1,9 @@
+459c459,460
+<   | "www.foo.com。" link=http://www.foo.com.
+---
+>   | "www.foo.com" link=http://www.foo.com
+>   | "。"
+714c715
+<   | "z" link=https://xn--fsqu00a.xn--0zwm56d/%E8%B7%AF%E5%BE%84
+---
+>   | "z" link=https://%E4%BE%8B%E5%AD%90.%E6%B5%8B%E8%AF%95/%E8%B7%AF%E5%BE%84

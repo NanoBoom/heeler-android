@@ -41,6 +41,7 @@ Downloads and build output go to `android/.work` (git-ignored; override with
 | `scripts/build-core.sh [TARGET] [--files]` | cross-compiles a HeelerKit target (default `HeelerDomain`) and summarizes errors; `PLATFORM=musl` for Linux |
 | `scripts/smoke-linux.sh` | HeelerSSH on Linux musl in docker against OpenSSH: DNS, auth, exec, direct-streamlocal |
 | `scripts/smoke-device.sh` | the same plus a URLSession request, on the connected phone as a command-line binary |
+| `markdown-diff/run.sh [CORPUS]`, `markdown-diff/blocks.sh [CORPUS]` | Chat's Markdown off Apple (Linux musl in docker) against Apple's Foundation, run for run and block for block; `markdown-diff/docs-corpus.py DIR` writes the repository-docs and deep-nesting corpora |
 | `scripts/build-apk.sh`, `scripts/smoke-apk.sh` | builds the spike APK (no Gradle) with the whole core linked in, then runs Chat's Markdown parser, the SSH steps and a URLSession request inside the app |
 
 `prepare-packages.sh` copies the packages into `.work` and swaps HeelerSSH's

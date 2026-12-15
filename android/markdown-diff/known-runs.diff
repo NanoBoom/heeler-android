@@ -1,0 +1,16 @@
+450c450
+< "www.foo.com。" PI[paragraph#1] link=http://www.foo.com. @1:42-1:56
+---
+> "www.foo.com。" PI[paragraph#1] link=http://www.foo.com%E3%80%82 @1:42-1:56
+455c455
+< "www.foo.com。" PI[paragraph#1] link=http://www.foo.com.
+---
+> "www.foo.com。" PI[paragraph#1] link=http://www.foo.com%E3%80%82
+744c744
+< "z" PI[paragraph#1] link=https://xn--fsqu00a.xn--0zwm56d/%E8%B7%AF%E5%BE%84 @1:44-1:44
+---
+> "z" PI[paragraph#1] link=https://%E4%BE%8B%E5%AD%90.%E6%B5%8B%E8%AF%95/%E8%B7%AF%E5%BE%84 @1:44-1:44
+750c750
+< "z" PI[paragraph#1] link=https://xn--fsqu00a.xn--0zwm56d/%E8%B7%AF%E5%BE%84
+---
+> "z" PI[paragraph#1] link=https://%E4%BE%8B%E5%AD%90.%E6%B5%8B%E8%AF%95/%E8%B7%AF%E5%BE%84
