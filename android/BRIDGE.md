@@ -1,0 +1,348 @@
+# Android bridge
+
+The contract between the Android app's Kotlin UI and Heeler's Swift core.
+Kotlin sends commands as JSON and terminal input as bytes. Swift sends replies,
+snapshots and events as JSON and terminal output as bytes. Protocol version 1.
+
+| Piece | Where |
+| --- | --- |
+| Kotlin package | `dev.heeler.android` |
+| JNI class | `dev.heeler.android.core.HeelerCore`, a Kotlin `object` |
+| Shared library | `libheelerandroid.so`, built by `android/scripts/build-jni.sh` into `android/.work/jniLibs/arm64-v8a/` with `libc++_shared.so` |
+| Swift side | `Packages/HeelerKit/Sources/HeelerAndroid` (protocol core, runs on Linux too) and its `JNIBridge.swift` (Android only) |
+| C side | `Packages/HeelerKit/Sources/CHeelerAndroid` (`jni.h`, the main-queue Looper hook, stdout and stderr to logcat) |
+| Tests | `Packages/HeelerKit/Tests/HeelerAndroidTests`, run by `android/scripts/test-bridge.sh` against the test host below |
+
+## Kotlin declarations
+
+```kotlin
+package dev.heeler.android.core
+
+interface HeelerListener {
+    /** One JSON object. Called on the main thread. */
+    fun onEvent(json: String)
+    /** Raw output of terminal [terminal]. Called on the main thread. */
+    fun onTerminalOutput(terminal: Int, bytes: ByteArray)
+}
+
+object HeelerCore {
+    init {
+        System.loadLibrary("c++_shared")
+        System.loadLibrary("heelerandroid")
+    }
+    /** Call once, on the main thread. Returns 0, or a negative code (see Start). */
+    external fun start(configJson: String, listener: HeelerListener): Int
+    /** One command (see Commands). Any thread. */
+    external fun send(commandJson: String)
+    /** Keyboard bytes for an open terminal. Any thread; order is kept. */
+    external fun terminalInput(terminal: Int, bytes: ByteArray)
+    /** The terminal's grid size in cells. Any thread. */
+    external fun terminalResize(terminal: Int, columns: Int, rows: Int)
+}
+```
+
+The method names and signatures are fixed: Swift looks up `onEvent(Ljava/lang/String;)V`
+and `onTerminalOutput(I[B)V` on the listener's class, and exports
+`Java_dev_heeler_android_core_HeelerCore_start`, `..._send`, `..._terminalInput`
+and `..._terminalResize`. Keep the listener's class and these members from R8
+(`-keep class * implements dev.heeler.android.core.HeelerListener { *; }`).
+
+## Start
+
+Call `start` once per process, on the main thread, before any other call.
+
+```json
+{"protocol": 1, "filesDir": "/data/user/0/dev.heeler.android/files",
+ "cacheDir": "/data/user/0/dev.heeler.android/cache",
+ "secretKey": "<base64 of 32 random bytes>"}
+```
+
+- `filesDir` is `Context.filesDir`. Swift keeps its settings, the Host catalog,
+  pinned host keys (UserDefaults, under `filesDir/config`) and the sealed
+  secrets (`filesDir/secrets`) there.
+- `cacheDir` is `Context.cacheDir`. Swift points `XDG_CACHE_HOME` at it and
+  `TMPDIR` at `cacheDir/tmp`. Kotlin does not set environment variables.
+- `secretKey` seals the secrets: passwords and the device's SSH key. Generate it
+  once, keep it encrypted by an Android Keystore key, and pass the same key on
+  every start. With another key, Swift cannot read the secrets written before.
+
+`start` returns 0 when the main-queue hook is in place and the listener is
+kept. A negative value means Swift will send nothing: -1 to -3 the Looper hook
+failed, -10 a null argument, -11 the listener lacks a method above.
+
+After a 0, Swift sends one of:
+
+```json
+{"type": "ready", "protocol": 1, "devicePublicKey": "ssh-ed25519 AAAA... heeler"}
+{"type": "fatal", "code": "badConfig", "message": "..."}
+```
+
+then the snapshots (`hosts`, `console`). Check `protocol`: a different number
+means this document does not describe the library you loaded.
+
+## Threading
+
+- All store work runs on Swift's MainActor. On Android, `start` hooks
+  libdispatch's main queue into the main thread's Looper, so the MainActor is
+  the Android main thread.
+- `send`, `terminalInput` and `terminalResize` copy their arguments and queue
+  the work on the main queue. They return at once. Swift starts handling
+  calls in the order they were made. A command that waits on the network
+  replies when it finishes, so replies can come back in another order.
+- `onEvent` and `onTerminalOutput` are called on the main thread. Return fast.
+  An exception they throw is logged and dropped.
+- Swift writes its logs (stdout and stderr) to logcat under the tag `HeelerCore`.
+
+## Wire format
+
+A command is one JSON object with `cmd`, an optional `id` (an integer Kotlin
+chooses), and the command's arguments beside them:
+
+```json
+{"id": 12, "cmd": "host.remove", "hostId": "5B1C...-...-..."}
+```
+
+Every command with an `id` gets exactly one reply with the same `id`. A
+command without an `id` gets none, even when it fails.
+
+```json
+{"type": "reply", "id": 12, "ok": true, "result": {}}
+{"type": "reply", "id": 12, "ok": false, "error": {"code": "notFound", "message": "no host 5B1C..."}}
+```
+
+Error codes: `badJSON`, `unknownCommand`, `badArguments`, `notFound`,
+`notReady` (before `ready`), `refused` (the core declined, `message` says why),
+`failed` (anything else, `message` is the core's description).
+
+Everything else Swift sends is a snapshot or an event, a JSON object whose
+`type` names it. A snapshot replaces the last one of its `type` (and key, for
+`terminal` and `chat`). Swift sends a snapshot when what it shows changed, at
+most once per main-thread turn, and never twice in a row with the same
+content. Ignore fields you do not know; later versions add fields within
+protocol 1.
+
+IDs: `hostId` is a Host record's UUID string. `paneId` is the server's pane
+ID (`%3` on tmux). `terminal` and `chat` are integers Swift assigns, unique
+for the process.
+
+## Commands
+
+### App
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `app.foreground` | none | `{}`. Call from `onStart` of the visible activity. |
+| `app.background` | none | `{}`. Call from `onStop`. Connections stay up 15 s, then close until the next `app.foreground`. |
+| `network.path` | `satisfied` (bool), `interfaces` (array of names), `gateways` (array), `defaultInterface` (string or null) | `{}`. Send from a `ConnectivityManager` callback on every change. |
+| `state.resync` | none | `{}`, then every current snapshot again. |
+| `device.publicKey` | none | `{"publicKey": "ssh-ed25519 ... heeler"}`, the line for `~/.ssh/authorized_keys` |
+
+### Hosts
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `onboarding.start` | `address`, `username`, `port` (default 22), `auth` (`"password"` or `"deviceKey"`), `password` (with `"password"`), `name` (optional) | `{}`. Starts Add Host; progress comes as `onboarding` snapshots. Replaces an Add Host in progress. |
+| `onboarding.trust` | `accept` (bool) | `{}`. Answers the `trust` step. |
+| `onboarding.finish` | `servers` (optional array of `{"kind", "name"}`) | `{"hostId": "..."}`. Saves the Host with these servers on (default: the ones found running). |
+| `onboarding.cancel` | none | `{}`. Ends Add Host; a key trusted for a Host never saved is forgotten. |
+| `host.update` | `hostId`, and any of `name`, `address`, `port`, `username`, `auth`, `password` | `{}`. Applies to every record of the Host's machine. An empty or missing `password` keeps the stored one. |
+| `host.remove` | `hostId` | `{}`. Removes every record of the Host's machine, its password and its pinned key. |
+| `host.retry` | `hostId` | `{}`. Reconnects now. |
+| `host.trustNewKey` | `hostId` | `{}`. When the Host's status has a `hostKey` issue, pins the presented key for every record of the machine and reconnects. Show the fingerprints and ask the user first. |
+
+### Terminals
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `terminal.open` | `hostId`, `paneId`, `columns`, `rows` | `{"terminal": 3}`. Attaches to an agent's pane or a plain terminal listed in `console`. Output starts with a full repaint of the pane. |
+| `terminal.new` | `hostId`, `columns`, `rows`, `workspaceId` (optional, default the Host's first session), `cwd` (optional, default the directory of a pane in that session) | `{"terminal": 4, "paneId": "%7"}`. Opens a shell in a new tmux window and attaches to it. |
+| `terminal.retry` | `terminal` | `{}`. Reattaches a terminal whose status is `ended`. |
+| `terminal.close` | `terminal` | `{}`. Detaches. The pane keeps running on the Host. |
+
+### Chat
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `chat.open` | `hostId`, `paneId` | `{"chat": 5}`. The agent must have `"chat": true` in `console`. |
+| `chat.send` | `chat`, `text` | `{"outcome": "delivered"}` or a `refused` error. Types the message into the agent's input box. |
+| `chat.loadOlder` | `chat` | `{}`. Reads further back; the `chat` snapshot grows. |
+| `chat.choose` | `chat`, `ordinal` | `{}`. Picks an option of the open `blocked` dialog. |
+| `chat.dismiss` | `chat` | `{}`. Presses Esc on the open `blocked` dialog. |
+| `chat.close` | `chat` | `{}`. Stops following the conversation. |
+
+## Snapshots and events
+
+### `hosts`
+
+```json
+{"type": "hosts", "hosts": [{
+  "hostId": "...", "machine": "heeler@10.0.2.2:2222", "name": "", "displayName": "heeler@10.0.2.2",
+  "address": "10.0.2.2", "port": 2222, "username": "heeler", "auth": "password",
+  "kind": "tmux", "sessionName": "",
+  "status": {"state": "connected"}
+}]}
+```
+
+- One entry per Host record, in catalog order. Records of one machine share
+  `machine`; show them as one Host with several servers.
+- `kind`: `tmux`, `herdrTUI`, `herdrCore`, `rex`, or `unconfirmed` (saved with
+  no server on; the console does not connect to it).
+- `status.state`: `connecting`, `connected`, `reconnecting` (with `attempt`),
+  `failed`, `suspended`, `ended`, or `idle` (no connection, for example
+  `unconfirmed`). `failed` and `reconnecting` carry `message`. A changed or
+  unknown host key adds `"hostKey": {"known": "SHA256:...", "presented": "SHA256:..."}`
+  (`known` is null for an unknown key); answer it with `host.trustNewKey`.
+
+### `onboarding`
+
+```json
+{"type": "onboarding", "step": "trust", "address": "10.0.2.2",
+ "fingerprint": {"host": "10.0.2.2", "port": 2222, "display": "SHA256:LOFZ...", "printCommand": "ssh-keygen -lf ..."}}
+{"type": "onboarding", "step": "servers",
+ "servers": [{"kind": "tmux", "name": "", "running": true, "version": "3.5a", "checked": true, "alreadyOn": false}],
+ "missing": [{"kind": "rex", "note": null}]}
+```
+
+`step` is one of `idle`, `connecting`, `trust` (show `fingerprint`, answer
+with `onboarding.trust`), `declined` (the user declined the key; nothing is
+saved), `servers` (the look finished; call `onboarding.finish`), `failed`
+(with `failure`: `summary` and `message`; start again to retry), `saved`
+(with `hostId`), or `closed`.
+
+### `console`
+
+```json
+{"type": "console", "hosts": [{"hostId": "...",
+  "agents": [{"paneId": "%0", "kind": "claude", "title": "Claude Code", "name": null,
+              "status": "blocked", "workspace": "main", "workspaceId": "$0", "tab": "claude",
+              "cwd": "/srv/app", "chat": true}],
+  "terminals": [{"paneId": "%1", "title": "bash", "workspace": "main", "workspaceId": "$0", "tab": "bash",
+                 "cwd": "/home/heeler", "command": "bash"}]}]}
+```
+
+- One entry per connected Host record, the agents and plain terminals its
+  server reports, in the server's order.
+- `status`: `idle`, `working`, `blocked`, `done`, `error`, or `unknown`.
+  On tmux the status comes from the pane option `@heeler-status`, which
+  Heeler's Claude Code hook writes; without the hook it is `unknown`.
+- `chat` tells whether `chat.open` works for the agent.
+
+### `terminal`
+
+```json
+{"type": "terminal", "terminal": 3, "status": "live"}
+{"type": "terminal", "terminal": 3, "status": "ended", "message": "The pane closed."}
+```
+
+`status`: `waitingForSize`, `connecting`, `live`, `reconnecting`, `restarting`,
+`ended` (with `message`; `terminal.retry` reattaches), `finished` (the program
+exited), `stopped`, or `closed` (after `terminal.close`; the number is not
+used again).
+
+### `chat`
+
+```json
+{"type": "chat", "chat": 5, "hostId": "...", "paneId": "%0",
+ "phase": "following", "title": "heeler-probe echo", "hasOlder": false,
+ "messages": [
+   {"id": "u:...", "role": "user", "text": "Use the Bash tool to run: echo heeler-probe"},
+   {"id": "t:...", "role": "tool", "text": "echo heeler-probe",
+    "tool": {"name": "Bash", "kind": "command", "title": "echo heeler-probe", "subtitle": "Print probe string",
+             "status": "succeeded", "output": "heeler-probe"}},
+   {"id": "a:...", "role": "assistant", "text": "The command printed heeler-probe.",
+    "blocks": [{"kind": "paragraph", "text": "The command printed heeler-probe."}]}],
+ "blocked": null, "sending": []}
+```
+
+- `phase`: `locating`, `following`, or `unavailable` (with `reason`).
+- `messages`: the last 200 entries, oldest first. `role` is `user`,
+  `assistant`, `reasoning`, `tool`, `plan`, `questions`, `notice` or `divider`.
+  `text` is plain text. `blocks` (assistant and plan) splits Markdown into
+  blocks of `kind` `paragraph`, `heading` (with `level`), `listItem` (with
+  `depth`), `code` (with `language`), `table`, `thematicBreak` or `html`, each
+  with plain `text`, and `quoteDepth` inside a block quote.
+- `blocked`: the agent's open dialog, read from its screen, or null:
+  `{"kind": "claudeBash", "title": "Bash command", "body": ["touch c1.txt"],
+  "options": [{"ordinal": 0, "number": 1, "label": "Yes", "detail": null,
+  "role": "approve", "focused": true}], "multiSelect": false}`. Answer with
+  `chat.choose` or `chat.dismiss`.
+- `sending`: messages sent from this device that the transcript has not shown
+  yet, each `{"text", "state"}`.
+
+## Terminal bytes
+
+- `onTerminalOutput(terminal, bytes)` carries the pane's output exactly as the
+  server sends it: UTF-8 text and VT escape sequences. Feed it to Termux's
+  `TerminalEmulator.append`.
+- `terminalInput(terminal, bytes)` takes what the keyboard produced, raw. On
+  tmux Swift turns it into `send-keys`, so any VT input sequence works,
+  bracketed paste included. Input sent while the terminal's status is not
+  `live` is dropped.
+- `terminalResize(terminal, columns, rows)` reports the emulator's grid. Send
+  it on every change. Swift starts the attach on the first size it gets after
+  `terminal.open`, so `terminal.open` carries the first size too.
+- Bytes for a terminal number that is closed or unknown are dropped.
+
+## Platform services
+
+| Service | How |
+| --- | --- |
+| Secret storage (`KeychainSecretStore.backend`) | Swift keeps secrets in AES-GCM sealed files under `filesDir/secrets`, keyed by `secretKey`. Kotlin keeps `secretKey` itself sealed by an Android Keystore key. |
+| Network path (`NetworkPathChanges.report`) | The `network.path` command. |
+| Files and caches | `filesDir` and `cacheDir` in the start config. Swift sets `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `TMPDIR` from them before any store runs. |
+| App lifecycle | `app.foreground` and `app.background`. |
+
+Nothing else in README's seam table is installed yet: images, voice, push,
+Bonjour and the banner sound stay unavailable, as README describes.
+
+## Test host
+
+`android/scripts/test-host.sh start` builds (first run) and starts a Debian 13
+container with OpenSSH and tmux 3.5a.
+
+| | |
+| --- | --- |
+| From the Mac | `ssh heeler@localhost -p 2222` (`HEELER_TEST_HOST_PORT` changes the port). The port listens on 127.0.0.1 only. |
+| From an emulator | `10.0.2.2` (the Mac's localhost), port 2222, or `adb reverse tcp:2222 tcp:2222` and `localhost` |
+| From a phone over USB | `adb reverse tcp:2222 tcp:2222`, then `localhost`, port 2222 |
+| From other containers | `heeler-android-host`, port 22, on the docker network `heeler-android` |
+| Login | user `heeler`, password `heeler-pass`; or the device key, once its line is in `/home/heeler/.ssh/authorized_keys` |
+| Host key | ed25519, made once per image, so it stays the same across restarts |
+
+The tmux session `main` has two windows:
+
+- Window 0 runs `android/testhost/claude`, a stand-in for Claude Code that Heeler
+  detects as a `claude` agent. Its Chat starts with the captured transcript
+  `Tests/HeelerTests/ChatFixtures/claude/probe1-transcript.jsonl`. A message
+  sent to it gets an echo reply. A message that starts with `run ` (for example
+  `run touch x`) blocks on a Bash permission dialog. Option 1 runs the command,
+  and option 4 or Esc declines it. It sets `@heeler-status` as Heeler's hook does.
+- Window 1 is a plain bash shell.
+
+`test-host.sh stop` removes the container. Each start begins from the same
+state: the transcript, the panes and the status counts are fresh.
+
+## Tests
+
+    android/scripts/test-bridge.sh
+
+starts the test host, then runs `HeelerAndroidTests` on Linux (the
+`heeler-swift-linux:6.4.3` image, corelibs Foundation as on Android) joined to
+the `heeler-android` network. The tests drive `HeelerBridge` through JSON
+commands exactly as Kotlin does and read what it sends back.
+
+## Decisions
+
+Choices made without the owner, each easy to change:
+
+- Secrets are sealed by Swift with a key Kotlin supplies, instead of Swift
+  calling Kotlin for each read and write. This keeps every JNI call one-way
+  (Kotlin to Swift, or Swift to Kotlin on the main thread) and lets the Linux
+  tests cover the store.
+- Strings cross JNI as UTF-16 (`GetStringRegion`, `NewString`), because JNI's
+  "UTF" functions use Modified UTF-8 and break emoji.
+- Hosts are listed per record, with `machine` to group them, which keeps edits
+  and removals per machine as on iOS.
+- Keyboard-interactive (2FA) prompts are declined: the app offers password and
+  device-key logins only.
+- Usage and GitHub reads are off: the Android UI shows neither yet.

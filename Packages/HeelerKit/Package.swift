@@ -30,6 +30,8 @@ let package = Package(
         .library(name: "HeelerChatCore", targets: ["HeelerChatCore"]),
         .library(name: "HeelerTransport", targets: ["HeelerTransport"]),
         .library(name: "HeelerDomain", targets: ["HeelerDomain"]),
+        // The Android app's composition root and JNI bridge (android/BRIDGE.md).
+        .library(name: "heelerandroid", type: .dynamic, targets: ["HeelerAndroid"]),
     ],
     dependencies: [
         .package(path: "../HeelerSSH"),
@@ -97,6 +99,21 @@ let package = Package(
                 .linkedLibrary("android", .when(platforms: [.android])),
                 .linkedLibrary("log", .when(platforms: [.android])),
             ]
+        ),
+        // The Android app's composition root: a JSON command and snapshot
+        // protocol over the stores (platform-neutral, tested on Linux) and a
+        // thin JNI layer (Android only).
+        .target(
+            name: "HeelerAndroid",
+            dependencies: nonAppleShims + [
+                "HeelerExtensionCore",
+                "HeelerCore",
+                "HeelerChatCore",
+                "HeelerTransport",
+                "HeelerDomain",
+                .target(name: "CHeelerAndroid", condition: .when(platforms: [.android])),
+            ],
+            swiftSettings: heelerSwiftSettings
         ),
         .target(
             name: "HeelerCoreTestSupport",

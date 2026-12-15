@@ -1,0 +1,348 @@
+import Foundation
+import Observation
+import HeelerExtensionCore
+import HeelerCore
+import HeelerChatCore
+import HeelerTransport
+import HeelerDomain
+
+/// The Android app's composition root (android/BRIDGE.md): what
+/// `HeelerAppModel` is on iOS, driven by JSON commands instead of SwiftUI. It
+/// owns the stores, turns commands into store calls, and sends a snapshot of
+/// each screen's state whenever it changes. Platform-neutral: the JNI layer
+/// (`JNIBridge.swift`) and the Linux tests drive it the same way.
+@MainActor
+package final class HeelerBridge {
+    package enum Output: Sendable, Equatable {
+        /// One JSON object for `onEvent`.
+        case event(String)
+        /// Raw bytes for `onTerminalOutput`.
+        case terminalOutput(Int, Data)
+    }
+
+    let emit: @MainActor (Output) -> Void
+    private(set) var core: Core?
+    /// Observable, so the `onboarding` snapshot follows a new Add Host.
+    @MainActor @Observable final class Slot<Value: AnyObject> {
+        var value: Value?
+    }
+
+    let onboardingSlot = Slot<Onboarding>()
+    var onboarding: Onboarding? {
+        get { onboardingSlot.value }
+        set { onboardingSlot.value = newValue }
+    }
+    var terminals: [Int: BridgeTerminal] = [:]
+    var chats: [Int: BridgeChat] = [:]
+    private var watches: [any Resendable] = []
+    private var nextNumber = 1
+
+    /// The stores, once the configuration was accepted.
+    struct Core {
+        let hostStore: HostStore
+        let console: ConsoleStore
+        let activity: AppActivityCoordinator
+        let knownHosts: UserDefaultsKnownHostsStore
+        let credentials: HostCredentialsProvider
+        let removals: HostRemovalStore
+        let removalDependencies: HostRemovalDependencies
+        let devicePublicKey: String
+    }
+
+    package init(configurationJSON: String, emit: @escaping @MainActor (Output) -> Void) {
+        self.emit = emit
+        do {
+            let configuration = try BridgeWire.decode(Configuration.self, from: Data(configurationJSON.utf8))
+            guard configuration.protocolVersion == BridgeWire.protocolVersion else {
+                throw BridgeError(
+                    code: "badConfig",
+                    message: "protocol \(configuration.protocolVersion), this library speaks \(BridgeWire.protocolVersion)")
+            }
+            let core = try Self.makeCore(configuration)
+            self.core = core
+            start(core)
+            send(Event(type: "ready", body: Ready(protocolVersion: BridgeWire.protocolVersion, devicePublicKey: core.devicePublicKey)))
+            observe(core)
+        } catch {
+            let failure = BridgeError.failed(error)
+            send(Event(type: "fatal", body: Reply<Done>.ErrorBody(code: failure.code == "failed" ? "badConfig" : failure.code, message: failure.message)))
+        }
+    }
+
+    // MARK: Inputs
+
+    /// One command from Kotlin.
+    package func receive(_ json: String) {
+        let data = Data(json.utf8)
+        guard let envelope = try? JSONDecoder().decode(BridgeWire.Envelope.self, from: data) else {
+            let id = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? Int
+            if let id { reply(id, .failure(BridgeError(code: "badJSON", message: "not a command object"))) }
+            return
+        }
+        guard let core else {
+            reply(envelope.id, .failure(BridgeError(code: "notReady", message: "the bridge did not start")))
+            return
+        }
+        Task {
+            let result: Result<Data, BridgeError>
+            do {
+                result = .success(try await perform(envelope.cmd, data, core))
+            } catch {
+                result = .failure(BridgeError.failed(error))
+            }
+            reply(envelope.id, result)
+        }
+    }
+
+    package func terminalInput(_ terminal: Int, _ bytes: Data) {
+        terminals[terminal]?.store.send(bytes)
+    }
+
+    package func terminalResize(_ terminal: Int, columns: Int, rows: Int) {
+        terminals[terminal]?.store.viewDidResize(cols: columns, rows: rows)
+    }
+
+    // MARK: Commands
+
+    private func perform(_ command: String, _ data: Data, _ core: Core) async throws -> Data {
+        switch command {
+        case "app.foreground":
+            core.console.prepareForForegroundActivation()
+            core.activity.didBecomeActive()
+            for terminal in terminals.values { terminal.store.didBecomeActive() }
+            return done()
+        case "app.background":
+            core.console.saveUnsentText()
+            core.console.flushCoreHostMemory()
+            core.console.cancelForegroundActivationPreparation()
+            core.activity.didEnterBackground()
+            UserDefaults.standard.synchronize()
+            return done()
+        case "network.path":
+            try reportNetworkPath(try BridgeWire.decode(NetworkPath.self, from: data))
+            return done()
+        case "state.resync":
+            Task { for watch in watches { watch.resend() } }
+            return done()
+        case "device.publicKey":
+            return BridgeWire.encode(PublicKey(publicKey: core.devicePublicKey))
+        default:
+            break
+        }
+        if command.hasPrefix("onboarding.") || command.hasPrefix("host.") {
+            return try await performHostCommand(command, data, core)
+        }
+        if command.hasPrefix("terminal.") {
+            return try await performTerminalCommand(command, data, core)
+        }
+        if command.hasPrefix("chat.") {
+            return try await performChatCommand(command, data, core)
+        }
+        throw BridgeError.unknownCommand(command)
+    }
+
+    func done() -> Data {
+        BridgeWire.encode(Done())
+    }
+
+    /// A number for a new terminal or chat, never reused in this process.
+    func takeNumber() -> Int {
+        defer { nextNumber += 1 }
+        return nextNumber
+    }
+
+    private func reportNetworkPath(_ path: NetworkPath) throws {
+        #if canImport(Network)
+        throw BridgeError(code: "refused", message: "this platform watches its own network path")
+        #else
+        NetworkPathChanges.report(
+            NetworkPathChanges.Signature(
+                isSatisfied: path.satisfied, interfaces: path.interfaces ?? [], gateways: path.gateways ?? [],
+                defaultInterface: path.defaultInterface))
+        #endif
+    }
+
+    // MARK: Outputs
+
+    func send(_ value: some Encodable) {
+        emit(.event(String(decoding: BridgeWire.encode(value), as: UTF8.self)))
+    }
+
+    private func reply(_ id: Int?, _ result: Result<Data, BridgeError>) {
+        guard let id else { return }
+        let text: String
+        switch result {
+        case .success(let body):
+            text = #"{"id":\#(id),"ok":true,"result":\#(String(decoding: body, as: UTF8.self)),"type":"reply"}"#
+        case .failure(let error):
+            let body = Reply<Done>.ErrorBody(code: error.code, message: error.message)
+            text = #"{"error":\#(String(decoding: BridgeWire.encode(body), as: UTF8.self)),"id":\#(id),"ok":false,"type":"reply"}"#
+        }
+        emit(.event(text))
+    }
+
+    /// Sends the snapshot `build` encodes now and after every change, for as
+    /// long as the bridge lives or until `dropWatch`.
+    @discardableResult
+    func feed(_ build: @escaping @MainActor () -> Data) -> any Resendable {
+        watch(build) { [weak self] data in
+            self?.emit(.event(String(decoding: data, as: UTF8.self)))
+        }
+    }
+
+    @discardableResult
+    func watch<Value: Equatable>(
+        _ read: @escaping @MainActor () -> Value, changed: @escaping @MainActor (Value) -> Void
+    ) -> any Resendable {
+        let watch = Watch(read, changed: changed)
+        watches.append(watch)
+        return watch
+    }
+
+    func dropWatch(_ watch: any Resendable) {
+        watch.cancel()
+        watches.removeAll { $0 === watch }
+    }
+
+    // MARK: Composition
+
+    private static func makeCore(_ configuration: Configuration) throws -> Core {
+        guard let key = Data(base64Encoded: configuration.secretKey), key.count == 32 else {
+            throw BridgeError(code: "badConfig", message: "secretKey must be 32 bytes, base64")
+        }
+        let files = URL(fileURLWithPath: configuration.filesDir, isDirectory: true)
+        let cache = URL(fileURLWithPath: configuration.cacheDir, isDirectory: true)
+        let environment = [
+            "XDG_CONFIG_HOME": files.appendingPathComponent("config").path,
+            "XDG_DATA_HOME": files.appendingPathComponent("data").path,
+            "XDG_CACHE_HOME": cache.path,
+            "TMPDIR": cache.appendingPathComponent("tmp").path,
+        ]
+        for (name, path) in environment.sorted(by: { $0.key < $1.key }) {
+            try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+            setenv(name, path, 1)
+        }
+        let vault = try SealedSecretVault(directory: files.appendingPathComponent("secrets"), key: key)
+        #if !canImport(Security)
+        KeychainSecretStore.backend = { service, accessGroup in vault.store(service: service, accessGroup: accessGroup) }
+        SharedAppGroupContainer.sharedURL = files
+        #else
+        _ = vault
+        #endif
+
+        let credentials = HostCredentialsProvider()
+        let devicePublicKey = try credentials.deviceKey().authorizedKeysLine(comment: "heeler")
+        let knownHosts = UserDefaultsKnownHostsStore.shared
+        let hostStore = HostStore()
+        let console = ConsoleStore(
+            followRecords: ChatFollowRecordStore(defaults: .standard),
+            chatCache: FileChatTranscriptCache(),
+            hostFileCache: HostFileCache(root: cache.appendingPathComponent("HostFiles", isDirectory: true)),
+            coreHostMemory: HerdrCoreHostMemory(
+                defaults: .standard, saveDebounce: HerdrCoreHostMemory.defaultSaveDebounce),
+            harnessEdits: HarnessConfigEditStore(defaults: .standard),
+            pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard))
+        console.setUsageEnabled(false)
+        console.setGitHubEnabled(false)
+        let removalDependencies = HostRemovalDependencies(
+            forgetHostRecords: { [weak console] id in
+                await knownHosts.forgetHost(id)
+                await console?.forgetRemovedHost(id)
+            },
+            copyHostKeyTrust: { source, record in await knownHosts.copyTrust(from: source, to: record) })
+        return Core(
+            hostStore: hostStore, console: console,
+            activity: AppActivityCoordinator(granter: GraceGranter()),
+            knownHosts: knownHosts, credentials: credentials,
+            removals: HostRemovalStore(store: hostStore), removalDependencies: removalDependencies,
+            devicePublicKey: devicePublicKey)
+    }
+
+    /// What `HeelerAppModel.start()` does that applies here: hand the catalog
+    /// to the Console, connect, and follow app activity, the network and
+    /// declined 2FA prompts.
+    private func start(_ core: Core) {
+        let hostStore = core.hostStore, console = core.console
+        console.setHosts(hostStore.hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
+        console.onTmuxPathsResolved = { [weak hostStore] id, paths in
+            try? hostStore?.noteTmuxPaths(paths, for: id)
+        }
+        Task { await console.resume() }
+        Task {
+            await ConsoleActivityDriver(
+                activity: core.activity, console: console,
+                afterSuspend: {}, afterResume: {}, checkRoutes: {}
+            ).run()
+        }
+        Task {
+            for await signature in NetworkPathChanges.stream() {
+                await console.networkPathDidChange(isSatisfied: signature.isSatisfied)
+            }
+        }
+    }
+
+    private func observe(_ core: Core) {
+        let hostStore = core.hostStore, console = core.console
+        // The catalog drives the Console, as HeelerAppModel.observeStores does.
+        watch({ hostStore.hosts }) { hosts in
+            console.setHosts(hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
+            UserDefaults.standard.synchronize()
+        }
+        // Keyboard-interactive (2FA) prompts are declined (BRIDGE.md, Decisions).
+        let prompts = KeyboardInteractivePrompts.shared
+        watch({ prompts.requests.map(\.id) }) { ids in
+            for id in ids { prompts.answer(id, with: nil) }
+        }
+        feed { [weak self] in self?.hostsSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.consoleSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.onboardingSnapshot() ?? Data() }
+    }
+
+    // MARK: Wire types
+
+    private struct Configuration: Decodable {
+        let protocolVersion: Int
+        let filesDir: String
+        let cacheDir: String
+        let secretKey: String
+
+        private enum CodingKeys: String, CodingKey {
+            case protocolVersion = "protocol", filesDir, cacheDir, secretKey
+        }
+    }
+
+    private struct Ready: Encodable {
+        let protocolVersion: Int
+        let devicePublicKey: String
+
+        private enum CodingKeys: String, CodingKey {
+            case protocolVersion = "protocol", devicePublicKey
+        }
+    }
+
+    private struct NetworkPath: Decodable {
+        let satisfied: Bool
+        let interfaces: [String]?
+        let gateways: [String]?
+        let defaultInterface: String?
+    }
+
+    private struct PublicKey: Encodable {
+        let publicKey: String
+    }
+}
+
+/// Android gives a backgrounded app time before it freezes it, unasked, so
+/// the Console keeps its connections for the coordinator's grace period
+/// (15 s) instead of closing them at once.
+@MainActor
+private final class GraceGranter: BackgroundExecutionGranting {
+    private var next = 0
+
+    func begin(onExpiration: @escaping @MainActor @Sendable () -> Void) -> BackgroundExecutionToken? {
+        next += 1
+        return BackgroundExecutionToken(rawValue: next)
+    }
+
+    func end(_ token: BackgroundExecutionToken) {}
+}
