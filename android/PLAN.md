@@ -3,6 +3,20 @@
 A proposal for the app on top of the ported core, with the decisions it needs.
 Nothing here is built yet beyond the spike in `spike-app/`.
 
+## Decided (2026-12-15)
+
+The app is for the owner's personal use and is not distributed. Where the
+sections below list options, these choices replace them.
+
+- **Bridge:** option (a), a hand-written JNI surface. Kotlin sends commands;
+  Swift pushes JSON snapshots and events.
+- **Terminal:** Termux's `terminal-view` and `terminal-emulator`. GPLv3 binds
+  only distribution; revisit this if the app is ever distributed.
+- **Notifications:** none. No push transport and no relay change; agent
+  status shows while the app is open.
+- **Commits:** no AI attribution trailers (upstream CI rejects them), authored
+  by the owner.
+
 ## Shape
 
 - Kotlin and Jetpack Compose for the UI; Heeler's Swift core in the same
@@ -97,7 +111,8 @@ FoundationInternationalization, which the core's formatting uses.
    read-only.
 2. Chat, read and send.
 3. Terminal and direct input.
-4. Foreground service, then push.
+4. Background: with no push, decide whether a foreground service keeps
+   watching agents while the app is off screen.
 5. Usage, Changes, Files, GitHub, voice input.
 6. Port Preview. Its relay listens with `NWListener`, which Android lacks, and
    no test covers the relay. Add relay tests first, then make its carrier
