@@ -1,4 +1,8 @@
 import Foundation
+import HeelerCore
+import HeelerCoreTestSupport
+import HeelerDomain
+import HeelerExtensionCore
 import Testing
 @testable import HeelerAndroid
 
@@ -49,5 +53,47 @@ struct SealedSecretVaultTests {
             .store(service: "dev.bybee.heeler.ssh", accessGroup: nil)
         #expect(throws: SealedSecretVault.VaultError.self) { try wrongKey.read(account: "host-password-1") }
         #expect(throws: SealedSecretVault.VaultError.badKey) { try SealedSecretVault(directory: folder, key: Data(count: 16)) }
+    }
+}
+
+/// On Android UserDefaults lives only as long as the process; SettingsFile's
+/// file is what the next process starts from.
+@MainActor
+struct SettingsFileTests {
+    private func folder() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("settings-\(UUID().uuidString)")
+    }
+
+    @Test func theHostCatalogAndPinnedKeysSurviveTheProcess() async throws {
+        let folder = folder()
+        nonisolated(unsafe) let defaults = InMemoryUserDefaults()
+        let secrets = VolatileSecretStore()
+        let host = Host(address: "10.0.2.2", port: 2222, username: "heeler", serverKind: .tmux)
+        let pin = HostKeyFingerprint(digest: Data(repeating: 9, count: 32), algorithm: "ssh-ed25519")
+
+        try HostStore(defaults: defaults, secrets: secrets).add(host)
+        await UserDefaultsKnownHostsStore(defaults: defaults).setFingerprint(pin, host: "10.0.2.2", port: 2222)
+        try SettingsFile(directory: folder, defaults: defaults).save()
+
+        // The process ends: what it held in memory is gone.
+        for key in defaults.dictionaryRepresentation().keys {
+            defaults.removeObject(forKey: key)
+        }
+        #expect(HostStore(defaults: defaults, secrets: secrets).hosts.isEmpty)
+        #expect(await UserDefaultsKnownHostsStore(defaults: defaults).fingerprints(host: "10.0.2.2", port: 2222).isEmpty)
+
+        try SettingsFile(directory: folder, defaults: defaults).restore()
+        #expect(HostStore(defaults: defaults, secrets: secrets).hosts.map(\.id) == [host.id])
+        #expect(await UserDefaultsKnownHostsStore(defaults: defaults).fingerprints(host: "10.0.2.2", port: 2222) == [pin])
+    }
+
+    @Test func theCheckFailsWhenNothingCanBeWritten() throws {
+        let defaults = InMemoryUserDefaults()
+        // A file where the settings folder belongs.
+        let blocked = folder()
+        try Data().write(to: blocked)
+
+        #expect(throws: (any Error).self) { try SettingsFile(directory: blocked, defaults: defaults).check() }
+        try SettingsFile(directory: folder(), defaults: defaults).check()
     }
 }

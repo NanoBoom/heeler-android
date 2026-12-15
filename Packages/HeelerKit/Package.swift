@@ -226,6 +226,7 @@ let package = Package(
                 "HeelerTransport",
                 "HeelerDomain",
                 "HeelerAndroid",
+                "HeelerCoreTestSupport",
             ],
             swiftSettings: heelerSwiftSettings
         ),

@@ -52,7 +52,6 @@ extension HeelerBridge {
                 core.removals.dismissError()
                 throw BridgeError(code: "failed", message: message)
             }
-            UserDefaults.standard.synchronize()
         case "host.retry":
             let host = try record(try BridgeWire.decode(HostReference.self, from: data).hostId, core)
             await core.console.retryHost(host.id)
@@ -114,7 +113,6 @@ extension HeelerBridge {
         onboarding.savedHostID = id
         onboarding.isClosed = true
         await wizard.close()
-        UserDefaults.standard.synchronize()
         return BridgeWire.encode(SavedHost(hostId: id.uuidString))
     }
 
@@ -142,7 +140,6 @@ extension HeelerBridge {
         } catch {
             throw BridgeError(code: "failed", message: "the Host could not be saved: \(error)")
         }
-        UserDefaults.standard.synchronize()
     }
 
     func record(_ id: String, _ core: Core) throws -> Host {

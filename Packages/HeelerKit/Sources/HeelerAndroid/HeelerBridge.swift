@@ -36,6 +36,11 @@ package final class HeelerBridge {
     var chats: [Int: BridgeChat] = [:]
     private var watches: [any Resendable] = []
     private var nextNumber = 1
+    /// Where UserDefaults is kept; nil when the saved file could not be read,
+    /// so this run leaves it as it is.
+    private var settings: SettingsFile?
+    /// A `settingsNotPersisted` warning went out and no save has worked since.
+    private var settingsWarned = false
 
     /// The stores, once the configuration was accepted.
     struct Core {
@@ -58,10 +63,25 @@ package final class HeelerBridge {
                     code: "badConfig",
                     message: "protocol \(configuration.protocolVersion), this library speaks \(BridgeWire.protocolVersion)")
             }
+            // Before any store reads UserDefaults.
+            let settings = SettingsFile(
+                directory: URL(fileURLWithPath: configuration.filesDir).appendingPathComponent("config", isDirectory: true))
+            let restored = Result { try settings.restore() }
             let core = try Self.makeCore(configuration)
             self.core = core
             start(core)
             send(Event(type: "ready", body: Ready(protocolVersion: BridgeWire.protocolVersion, devicePublicKey: core.devicePublicKey)))
+            switch restored {
+            case .success:
+                self.settings = settings
+                do {
+                    try settings.check()
+                } catch {
+                    warnSettingsNotPersisted("settings are not saved to \(settings.url.path): \(error)")
+                }
+            case .failure(let error):
+                warnSettingsNotPersisted("\(settings.url.path) could not be read, so this run saves nothing: \(error)")
+            }
             observe(core)
         } catch {
             let failure = BridgeError.failed(error)
@@ -97,6 +117,8 @@ package final class HeelerBridge {
             } catch {
                 result = .failure(BridgeError.failed(error))
             }
+            // Whatever the command changed is on disk before Kotlin hears back.
+            saveSettings()
             reply(envelope.id, result)
         }
     }
@@ -123,7 +145,6 @@ package final class HeelerBridge {
             core.console.flushCoreHostMemory()
             core.console.cancelForegroundActivationPreparation()
             core.activity.didEnterBackground()
-            UserDefaults.standard.synchronize()
             return done()
         case "network.path":
             try reportNetworkPath(try BridgeWire.decode(NetworkPath.self, from: data))
@@ -173,6 +194,24 @@ package final class HeelerBridge {
 
     func send(_ value: some Encodable) {
         emit(.event(String(decoding: BridgeWire.encode(value), as: UTF8.self)))
+    }
+
+    /// Writes UserDefaults to its file if it changed (SettingsFile).
+    private func saveSettings() {
+        guard let settings else { return }
+        do {
+            try settings.save()
+            settingsWarned = false
+        } catch {
+            warnSettingsNotPersisted("settings are not saved to \(settings.url.path): \(error)")
+        }
+    }
+
+    /// One `warning` per run of failures, so a lost write never goes unseen.
+    private func warnSettingsNotPersisted(_ message: String) {
+        guard !settingsWarned else { return }
+        settingsWarned = true
+        send(Event(type: "warning", body: Reply<Done>.ErrorBody(code: "settingsNotPersisted", message: message)))
     }
 
     private func reply(_ id: Int?, _ result: Result<Data, BridgeError>) {
@@ -291,9 +330,9 @@ package final class HeelerBridge {
     private func observe(_ core: Core) {
         let hostStore = core.hostStore, console = core.console
         // The catalog drives the Console, as HeelerAppModel.observeStores does.
-        watch({ hostStore.hosts }) { hosts in
+        watch({ hostStore.hosts }) { [weak self] hosts in
             console.setHosts(hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
-            UserDefaults.standard.synchronize()
+            self?.saveSettings()
         }
         // Keyboard-interactive (2FA) prompts are declined (BRIDGE.md, Decisions).
         let prompts = KeyboardInteractivePrompts.shared

@@ -60,20 +60,19 @@ snapshot. Pass the same configuration each time.
  "secretKey": "<base64 of 32 random bytes>"}
 ```
 
-- `filesDir` is `Context.filesDir`. Swift keeps its settings, the Host catalog,
-  pinned host keys (UserDefaults, under `filesDir/config`) and the sealed
-  secrets (`filesDir/secrets`) there.
+- `filesDir` is `Context.filesDir`. Swift keeps its settings, the Host catalog
+  and pinned host keys (UserDefaults, in `filesDir/config/defaults.plist`) and
+  the sealed secrets (`filesDir/secrets`) there.
 - `cacheDir` is `Context.cacheDir`. Swift points `XDG_CACHE_HOME` at it and
   `TMPDIR` at `cacheDir/tmp`.
 - Kotlin must also set these environment variables itself, with
   `android.system.Os.setenv`, **before** `System.loadLibrary("heelerandroid")`:
   `XDG_CONFIG_HOME` = `filesDir/config`, `XDG_DATA_HOME` = `filesDir/data`,
   `XDG_CACHE_HOME` = `cacheDir`, `TMPDIR` = `cacheDir/tmp` (directories created
-  first). CoreFoundation reads them when the library loads, so Swift's own
-  `setenv` in `start` comes too late for UserDefaults: it would target the
-  unwritable `/.config`, and every Host would be forgotten when the process
-  dies. Measured on Linux corelibs Foundation; seen on the emulator as Hosts
-  lost after a force-stop.
+  first). CoreFoundation reads them once, when the library loads, so Swift's
+  own `setenv` in `start` comes too late for it (measured on Linux corelibs
+  Foundation). UserDefaults does not depend on them: CoreFoundation never
+  saves it on Android, so Swift keeps it in its own file (Platform services).
 - `secretKey` seals the secrets: passwords and the device's SSH key. Generate it
   once, keep it encrypted by an Android Keystore key, and pass the same key on
   every start. With another key, Swift cannot read the secrets written before.
@@ -91,6 +90,19 @@ After a 0, Swift sends one of:
 
 then the snapshots (`hosts`, `console`). Check `protocol`: a different number
 means this document does not describe the library you loaded.
+
+After `ready`, Swift may also send:
+
+```json
+{"type": "warning", "code": "settingsNotPersisted", "message": "..."}
+```
+
+Settings are not reaching the disk: a Host added or a key trusted now is
+forgotten when the process ends. Swift checks at `start` that a write reads
+back from `filesDir/config/defaults.plist`, and sends this when it does not,
+when that file exists but cannot be read (this run then leaves it as it is and
+saves nothing), or when a later save fails. It is sent once until a save works
+again. Show it to the user; the core keeps running.
 
 ## Threading
 
@@ -312,6 +324,7 @@ used again).
 | Secret storage (`KeychainSecretStore.backend`) | Swift keeps secrets in AES-GCM sealed files under `filesDir/secrets`, keyed by `secretKey`. Kotlin keeps `secretKey` itself sealed by an Android Keystore key. |
 | Network path (`NetworkPathChanges.report`) | The `network.path` command. |
 | Files and caches | `filesDir` and `cacheDir` in the start config. Swift sets `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `TMPDIR` from them before any store runs. |
+| UserDefaults | `filesDir/config/defaults.plist`, a property list Swift reads at `start` before any store and writes, through a temporary file and a rename, after every command (before its reply) and whenever the Host catalog changes. CoreFoundation on Android writes nothing, and off Apple platforms it overwrites its file in place. |
 | App lifecycle | `app.foreground` and `app.background`. |
 
 Nothing else in README's seam table is installed yet: images, voice, push,
