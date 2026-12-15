@@ -1,0 +1,110 @@
+# Heeler on Android
+
+Heeler's Swift core (`Packages/HeelerSSH`, `Packages/HeelerKit`) builds for
+Android with the [Swift SDK for Android](https://www.swift.org/documentation/articles/swift-sdk-for-android-getting-started.html).
+An Android app reuses it through JNI and supplies its own UI and platform
+services. Apple builds take the same code paths as before; every Android
+change sits behind `#if canImport(...)` or `#if !canImport(Darwin)`.
+
+This directory holds the tooling and a spike app. It is not an Android app yet.
+`NOTES.md` records how each target was ported and what was measured;
+`decisions.tsv` is the decision log (its evidence paths point into the
+author's local work directory).
+
+## Status
+
+| Piece | State |
+| --- | --- |
+| HeelerSSH | builds for `aarch64-unknown-linux-android28`; runs on a phone (command line and inside an APK) |
+| HeelerExtensionCore, HeelerCore, HeelerChatCore, HeelerTransport | build for Android |
+| HeelerDomain | builds for Android; the whole core links into one JNI library with no undefined symbols (`-z defs`) |
+| iOS app | builds for Simulator with the CI flags |
+| Android UI, push (FCM), widgets, Live Activity equivalents | not started |
+
+## Setup
+
+macOS with Xcode, Homebrew `cmake`, `ninja` and `openjdk@17`, and `adb`.
+
+    android/scripts/setup.sh
+
+It installs, per user and skipping anything present: the swift.org 6.4.3
+toolchain (`~/Library/Developer/Toolchains`, next to Xcode's), the Swift SDKs
+for Android and static Linux, NDK r30, and Android build-tools and platform 35.
+Downloads and build output go to `android/.work` (git-ignored; override with
+`HEELER_ANDROID_WORK`).
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `scripts/build-native.sh android` / `musl` | libssh2 from the pin in `Packages/HeelerSSH/Sources.lock`, on the SDK's BoringSSL (Android) or the sysroot's OpenSSL (musl) |
+| `scripts/build-core.sh [TARGET] [--files]` | cross-compiles a HeelerKit target (default `HeelerDomain`) and summarizes errors; `PLATFORM=musl` for Linux |
+| `scripts/smoke-linux.sh` | HeelerSSH on Linux musl in docker against OpenSSH: DNS, auth, exec, direct-streamlocal |
+| `scripts/smoke-device.sh` | the same plus a URLSession request, on the connected phone as a command-line binary |
+| `scripts/build-apk.sh`, `scripts/smoke-apk.sh` | builds the spike APK (no Gradle) with the whole core linked in, then runs Chat's Markdown parser, the SSH steps and a URLSession request inside the app |
+
+`prepare-packages.sh` copies the packages into `.work` and swaps HeelerSSH's
+Apple xcframeworks for the Android build, so the repository stays untouched.
+The checks start a throwaway OpenSSH container (`sshd-container.sh`, docker or
+colima); the phone reaches it through `adb reverse`.
+
+## What the Android app must supply
+
+Swift calls these host seams; each throws `PlatformServiceUnavailable` (or the
+Keychain error `noBackend`) until the app installs it.
+
+| Seam | Android side |
+| --- | --- |
+| `KeychainSecretStore.backend` | storage sealed by an Android Keystore key |
+| `NetworkPathChanges.report(_:)` | `ConnectivityManager` callbacks |
+| `SharedAppGroupContainer.sharedURL` | `Context.filesDir` |
+| `ImagePreparer.encoder` | decode, orient, bound and re-encode (`BitmapFactory`, `Bitmap.compress`) |
+| `HeelerPlatformImageFactory.decoder` | `BitmapFactory` |
+| `ComposerImageAttachment.videoReader` | `MediaMetadataRetriever` |
+| `BonjourServiceBrowser.backend` | `NsdManager` search for `_ssh._tcp` |
+| `SystemVoiceRecorder.backend` | `AudioRecord`, 16 kHz PCM |
+| `DeviceVoiceTranscriber.backend` | `SpeechRecognizer` |
+| `SystemPushRegistrationClient.backend` | notification permission and push token |
+| `AgentNotificationBannerStore.alertSound` | banner sound |
+
+These already take an injected implementation: `LiveActivityControlling`
+(an ongoing notification), `AgentUsageWidgetPublisher(reloadTimelines:)`
+(Glance widgets) and `StepCAHTTPTransport` (certificate pinning).
+Before Swift runs, the app sets `XDG_CACHE_HOME` to `Context.getCacheDir()`
+and `TMPDIR` to a writable directory.
+
+## Not available on Android yet
+
+- Port Preview: the local relay's `listen` throws.
+- Packed resource archives (no `NSData` compression): packing the Host Helper
+  archive and reading `notices.lzma`. Linking the NDK's zlib is the next step.
+- step-ca's "pinned root only" mode fails closed, and bootstrap against a
+  step-ca that serves its own root fails TLS.
+- Push: Heeler's relay speaks APNs only, and registration is built around APNs
+  tokens. Android (FCM) is not designed yet.
+- SwiftUI- and CGImage-typed members: `ChatImagePreviewDecoder`, the styled
+  Markdown copies, `AgentCloseConfirmation`. The Android UI styles plain runs.
+- Signposts, the main-thread sampler and other performance hooks do nothing.
+
+Output that differs: relative dates, spoken durations and lists are English
+only, and a link to a non-ASCII host keeps a percent-encoded host (corelibs
+`URL` has no IDNA).
+
+## Known issues
+
+- SwiftPM's `--static-swift-stdlib` does not reach dynamic library products.
+  `build-apk.sh` passes `-static-stdlib` and the static `-resource-dir` itself.
+- On Android, libssh2 builds against the BoringSSL the Swift SDK ships
+  (`fips-20220613`, checked against the SDK's SBOM), not the OpenSSL the iOS
+  app uses. FoundationNetworking's curl links that BoringSSL, and one binary
+  must not carry two libcryptos.
+- FoundationNetworking's autolink omits `libssl`; anything that links it
+  statically passes `-lssl`.
+- HeelerKit's API is `package` scoped, and SwiftPM always gives a separate root
+  package its own `-package-name`. `build-apk.sh` therefore adds the JNI
+  targets to the copied HeelerKit package; a real app's bridge belongs there.
+- The spike APK is 41 MB with the whole core, much of it Foundation's ICU data.
+- macOS Local Network privacy blocks Homebrew's `adb` from LAN devices ("No route
+  to host"). For wireless debugging, relay through Apple's Python:
+  `/usr/bin/python3 scripts/tcp-relay.py 15555 PHONE_IP PORT`, then
+  `adb pair`/`adb connect 127.0.0.1:15555`.
