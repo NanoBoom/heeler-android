@@ -24,4 +24,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "HeelerAndroid"
-include(":app")
+include(":app", ":terminal-emulator", ":terminal-view")
