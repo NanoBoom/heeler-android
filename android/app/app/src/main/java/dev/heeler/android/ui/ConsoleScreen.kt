@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import dev.heeler.android.core.Agent
+import dev.heeler.android.core.AgentStatus
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.HostState
@@ -69,6 +70,16 @@ fun programName(kind: String) = when (kind) {
     "codex" -> "Codex"
     else -> kind.replaceFirstChar { it.uppercase() }
 }
+
+/** iOS's order (ConsoleAgent): agents that need the user first, then done, working, idle. */
+private val AgentStatus.bucket: Int
+    get() = when (this) {
+        AgentStatus.BLOCKED, AgentStatus.ERROR -> 0
+        AgentStatus.DONE -> 1
+        AgentStatus.WORKING -> 2
+        AgentStatus.IDLE -> 3
+        AgentStatus.UNKNOWN -> 4
+    }
 
 /** What a Host's section header says beside its name when it has nothing to list. */
 private fun Machine.readiness(empty: String): String? = when (status.state) {
@@ -156,7 +167,9 @@ fun AgentsTab(nav: NavHostController, modifier: Modifier) {
     val console by AppState.console.collectAsState()
     val hosts by AppState.hosts.collectAsState()
     val byHost = console.associateBy { it.hostId }
-    val groups = hosts.machines().map { machine -> machine to machine.records.flatMap { byHost[it.hostId]?.agents.orEmpty() } }
+    val groups = hosts.machines().map { machine ->
+        machine to machine.records.flatMap { byHost[it.hostId]?.agents.orEmpty() }.sortedBy { it.status.bucket }
+    }
     ConsoleTab(
         "Agents", nav, modifier, "No Agents", "Agents detected on your Hosts appear here.",
         listed = groups.any { it.second.isNotEmpty() },
