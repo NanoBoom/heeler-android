@@ -517,6 +517,8 @@ struct VoiceInputSessionTests {
         #expect(store.voice.levels.isEmpty, "the next recording starts with a flat bar")
     }
 
+    // The decibel scale belongs to the AVAudioEngine recorder; off Apple the host backend reports the level.
+    #if canImport(AVFoundation)
     @Test func theLevelScaleRunsFromAQuietRoomToNearbySpeech() {
         #expect(SystemVoiceRecorder.level(decibels: -160) == 0)
         #expect(SystemVoiceRecorder.level(decibels: -50) == 0)
@@ -524,6 +526,7 @@ struct VoiceInputSessionTests {
         #expect(SystemVoiceRecorder.level(decibels: -10) == 1)
         #expect(SystemVoiceRecorder.level(decibels: 0) == 1)
     }
+    #endif
 
     @Test func anotherComposersMicStopsTheFirstIntoItsOwnDraft() async throws {
         let fixture = try makeFixture(results: [.success("for the first Agent")])

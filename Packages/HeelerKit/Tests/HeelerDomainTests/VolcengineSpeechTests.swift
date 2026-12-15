@@ -1,4 +1,6 @@
+#if canImport(AVFoundation)
 @preconcurrency import AVFoundation
+#endif
 import Foundation
 import Testing
 
@@ -222,12 +224,19 @@ struct VolcengineSpeechTests {
         #expect(socket.isClosed)
     }
 
+    #if canImport(AVFoundation)
     private func pcmBuffer(frames: AVAudioFrameCount) throws -> AVAudioPCMBuffer {
         let format = try #require(VoicePCM.format)
         let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
         buffer.frameLength = frames
         return buffer
     }
+    #else
+    /// Off Apple the recorder hands over the 16-bit samples themselves.
+    private func pcmBuffer(frames: Int) throws -> VoiceAudioBuffer {
+        Data(count: frames * MemoryLayout<Int16>.size)
+    }
+    #endif
 
     private func waitUntil(
         sourceLocation: SourceLocation = #_sourceLocation,

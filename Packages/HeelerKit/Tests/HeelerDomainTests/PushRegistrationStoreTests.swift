@@ -1,7 +1,9 @@
 import Foundation
 import Synchronization
 import Testing
+#if canImport(UserNotifications)
 import UserNotifications
+#endif
 
 import HeelerCore
 import HeelerChatCore

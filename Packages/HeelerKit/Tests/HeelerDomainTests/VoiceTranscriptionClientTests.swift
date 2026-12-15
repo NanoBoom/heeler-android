@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Synchronization
 import Testing
 
@@ -370,9 +373,13 @@ private final class RedirectingProtocol: URLProtocol, @unchecked Sendable {
         let response = HTTPURLResponse(
             url: url, statusCode: 307, httpVersion: "HTTP/1.1",
             headerFields: ["Location": target.absoluteString])!
+        #if canImport(Darwin)
         var redirected = request
         redirected.url = target
         client?.urlProtocol(self, wasRedirectedTo: redirected, redirectResponse: response)
+        #endif
+        // Corelibs traps on a protocol's redirect; the 3xx alone is what its
+        // session returns once the delegate refuses one.
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocolDidFinishLoading(self)
     }

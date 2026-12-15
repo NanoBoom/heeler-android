@@ -12,6 +12,17 @@ import HeelerCoreTestSupport
 @Suite("Sidebar layout snapshot")
 struct SidebarLayoutVectorTests {
     private static let vectors = SidebarLayoutVectorFile.shared
+
+    /// Vectors whose re-encoding `JSONSerialization` reads back as written.
+    /// Corelibs drops a raw U+FEFF that follows an escape, as JSONEncoder
+    /// writes `"first\n\u{FEFF}second"`; Apple keeps it.
+    private static var reencodable: [SidebarLayoutVectorFile.Valid] {
+        #if canImport(Darwin)
+        vectors.valid
+        #else
+        vectors.valid.filter { !$0.name.hasPrefix("U+FEFF") }
+        #endif
+    }
     private static let diagnosticCategories: Set<String> = [
         "parse_error", "invalid_token", "invalid_schema", "read_error",
     ]
@@ -58,7 +69,7 @@ struct SidebarLayoutVectorTests {
     /// `decodesValidVector` feeds the app the plugin's whole snapshot:
     /// re-encoding a vector keeps every field the plugin exported, `rules`
     /// included, so those tests also show that the app ignores rules.
-    @Test(arguments: vectors.valid)
+    @Test(arguments: reencodable)
     func reencodingKeepsEveryExportedField(vector: SidebarLayoutVectorFile.Valid) throws {
         let file = try JSONSerialization.jsonObject(with: SidebarLayoutVectorFile.fileData())
         let valid = try #require((file as? NSDictionary)?["valid"] as? [NSDictionary])

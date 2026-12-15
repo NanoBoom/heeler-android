@@ -1,4 +1,10 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 import Testing
 
@@ -31,10 +37,13 @@ func externalStreamHandsDescriptorOverOnce() throws {
     defer { Darwin.close(taken) }
     #expect(taken == local)
     #expect(fcntl(taken, F_GETFL, 0) & O_NONBLOCK != 0)
+    // SO_NOSIGPIPE is Darwin's; elsewhere SIGPIPE is ignored process-wide.
+    #if canImport(Darwin)
     var noSigPipe: Int32 = 0
     var length = socklen_t(MemoryLayout<Int32>.size)
     #expect(getsockopt(taken, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, &length) == 0)
     #expect(noSigPipe != 0)
+    #endif
     #expect(throws: SSHError.connectionInvalidated) { _ = try stream.takeDescriptor() }
 }
 

@@ -103,7 +103,7 @@ package struct HostHelperBundle: Sendable, Equatable {
             if let bundleRoot = bundle.url(forResource: resourceName, withExtension: nil) {
                 resolvedRoot = bundleRoot
             } else {
-                #if os(macOS)
+                #if os(macOS) || os(Linux)
                 if bundle === Bundle.main {
                     let candidate = URL(fileURLWithPath: #filePath)
                         .deletingLastPathComponent()

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
+#if canImport(UserNotifications)
 import UserNotifications
+#endif
 
 @testable import HeelerCore
 import HeelerCoreTestSupport
@@ -218,6 +220,8 @@ struct AgentNotificationRendererTests {
         #expect(AgentNotificationRenderer.fallback.body == "Agent update")
     }
 
+    // UNNotificationContent is UserNotifications' type; the Android app builds its own notification.
+    #if canImport(UserNotifications)
     /// The content the extension shows: the relay's wrap with the decrypted
     /// alert and the default sound, since iOS plays nothing for an alert
     /// without one (#468).
@@ -246,6 +250,7 @@ struct AgentNotificationRendererTests {
         #expect(content.body == AgentNotificationRenderer.fallback.body)
         #expect(content.sound == .default)
     }
+    #endif
 
     // MARK: Detailed alerts (#428)
 
@@ -288,6 +293,8 @@ struct AgentNotificationRendererTests {
         #expect(!alert.body.contains("排查"))
     }
 
+    // UNNotificationContent is UserNotifications' type; the Android app builds its own notification.
+    #if canImport(UserNotifications)
     /// Detailed rewritten content still clears the subtitle and plays the
     /// default sound (#468).
     @Test func detailedRewrittenContentKeepsDefaultSound() throws {
@@ -314,6 +321,7 @@ struct AgentNotificationRendererTests {
         content.userInfo = ["envelope": envelope]
         return content
     }
+    #endif
 }
 
 @Suite("Agent notification detail (#428)")

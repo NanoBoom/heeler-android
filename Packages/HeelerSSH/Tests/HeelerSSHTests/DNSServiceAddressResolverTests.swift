@@ -1,11 +1,15 @@
 import Foundation
 import Testing
+#if canImport(dnssd)
 import dnssd
+#endif
 
 @testable import HeelerSSH
 
 @Suite("DNS resolution lifecycle", .serialized)
 struct DNSServiceAddressResolverTests {
+    // DNSServiceGetAddrInfo behind a stalled fixture; off Apple the resolver is getaddrinfo, checked below.
+    #if canImport(dnssd)
     // The framework limit also records a failure if the awaited operation never
     // returns. Elapsed-time expects alone cannot catch that kind of hang.
     @Test("stalled resolution honors its deadline without opening a socket", .timeLimit(.minutes(1)))
@@ -58,23 +62,24 @@ struct DNSServiceAddressResolverTests {
         #expect(fixture.snapshot == .completedOnce)
         #expect(socketCalls.value == 0)
     }
+    #endif
 
     @Test("localhost resolves through the system resolver")
     func localhostResolutionSucceeds() async throws {
-        let addresses = try await DNSServiceAddressResolver().resolve(
+        let addresses = try await SystemAddressResolver().resolve(
             SSHEndpoint(host: "localhost", port: 2222),
             until: ContinuousClock.now + .seconds(5))
 
         #expect(!addresses.isEmpty)
         #expect(addresses.allSatisfy { $0.family == AF_INET || $0.family == AF_INET6 })
         #expect(addresses.allSatisfy { $0.type == SOCK_STREAM })
-        #expect(addresses.allSatisfy { $0.protocol == IPPROTO_TCP })
+        #expect(addresses.allSatisfy { $0.protocol == Int32(IPPROTO_TCP) })
         #expect(addresses.allSatisfy { $0.port == 2222 })
     }
 
     @Test(arguments: ["127.0.0.1", "::1"])
     func numericAddressesPreserveFamilyAndPort(_ host: String) async throws {
-        let addresses = try await DNSServiceAddressResolver().resolve(
+        let addresses = try await SystemAddressResolver().resolve(
             SSHEndpoint(host: host, port: 2022),
             until: ContinuousClock.now + .seconds(1))
 
@@ -84,6 +89,7 @@ struct DNSServiceAddressResolverTests {
     }
 }
 
+#if canImport(dnssd)
 private final class StalledDNSServiceFixture: @unchecked Sendable {
     struct Snapshot: Equatable {
         let starts: Int
@@ -164,6 +170,7 @@ private final class LockedCounter: @unchecked Sendable {
         lock.unlock()
     }
 }
+#endif
 
 private extension SocketAddress {
     var port: UInt16? {

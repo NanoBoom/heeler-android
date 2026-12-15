@@ -19,7 +19,7 @@ IMPORT = re.compile(r"^(?P<attr>(?:@\w+ )*)import (?P<mod>\w+)\s*$")
 
 def guard(attr: str, mod: str) -> list[str]:
     if mod == "CryptoKit":
-        return ["#if canImport(CryptoKit)", f"{attr}import CryptoKit",
+        return ["#if canImport(CryptoKit)", f"{attr}import CryptoKit", "#else",
                 f"{attr}import Crypto", "#endif"]
     if mod == "Darwin":
         return ["#if canImport(Darwin)", f"{attr}import Darwin",

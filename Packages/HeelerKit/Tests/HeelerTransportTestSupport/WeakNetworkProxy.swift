@@ -1,4 +1,10 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 import HeelerCore
 import HeelerChatCore
@@ -201,7 +207,11 @@ package struct WeakNetworkProxyControl: Sendable {
         var one: Int32 = 1
         let int32Size = socklen_t(MemoryLayout<Int32>.size)
         _ = setsockopt(descriptor, IPPROTO_TCP, TCP_NODELAY, &one, int32Size)
+        #if canImport(Darwin)
         _ = setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &one, int32Size)
+        #else
+        _ = signal(SIGPIPE, SIG_IGN)  // no per-socket switch off Darwin
+        #endif
 
         var limit = timeval(tv_sec: socketTimeoutSeconds, tv_usec: 0)
         let limitSize = socklen_t(MemoryLayout<timeval>.size)
@@ -209,7 +219,9 @@ package struct WeakNetworkProxyControl: Sendable {
         _ = setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, limitSize)
 
         var address = sockaddr_in()
+        #if canImport(Darwin)
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        #endif
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = port.bigEndian
         guard inet_pton(AF_INET, host, &address.sin_addr) == 1 else {

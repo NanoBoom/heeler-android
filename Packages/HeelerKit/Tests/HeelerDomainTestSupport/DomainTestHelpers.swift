@@ -13,7 +13,9 @@ import HeelerChatCoreTestSupport
 import HeelerTransportTestSupport
 #endif
 import Synchronization
+#if canImport(UserNotifications)
 import UserNotifications
+#endif
 
 extension HeelerCore.Host {
     package static func fixture(

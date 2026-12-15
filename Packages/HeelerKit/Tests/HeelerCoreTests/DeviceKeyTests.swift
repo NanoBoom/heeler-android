@@ -1,6 +1,14 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
+#if canImport(Security)
 import Security
+#else
+import _CryptoExtras
+#endif
 import Testing
 
 @testable import HeelerCore
@@ -77,6 +85,7 @@ struct RSAKeyTests {
         let key = try RSAKey.generate()
         let message = Data("rsa-sha2 authentication challenge".utf8)
         let signature = try key.signature(for: message)
+        #if canImport(Security)
         let publicKey = try #require(SecKeyCreateWithData(
             key.publicKeyDER as CFData,
             [
@@ -92,9 +101,17 @@ struct RSAKeyTests {
             message as CFData,
             signature as CFData,
             nil))
+        #else
+        let publicKey = try _RSA.Signing.PublicKey(derRepresentation: key.publicKeyDER)
+        #expect(publicKey.isValidSignature(
+            _RSA.Signing.RSASignature(rawRepresentation: signature),
+            for: SHA512.hash(data: message),
+            padding: .insecurePKCS1v1_5))
+        #endif
     }
 
     @Test func rejectsAStoredRSAKeyWithTheWrongSize() throws {
+        #if canImport(Security)
         let smallerKey = try #require(SecKeyCreateRandomKey(
             [
                 kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
@@ -103,6 +120,9 @@ struct RSAKeyTests {
             nil))
         let smallerKeyData = try #require(
             SecKeyCopyExternalRepresentation(smallerKey, nil) as Data?)
+        #else
+        let smallerKeyData = try _RSA.Signing.PrivateKey(keySize: .bits2048).derRepresentation
+        #endif
 
         #expect(throws: RSAKeyError.invalidPrivateKey) {
             try RSAKey(privateKeyDER: smallerKeyData)

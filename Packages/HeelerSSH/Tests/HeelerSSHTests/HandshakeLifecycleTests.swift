@@ -1,10 +1,18 @@
 import CLibSSH2
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 import Testing
 
 @testable import HeelerSSH
 
+// Part of SessionDriverE2ETests, guarded with it (it needs Network and CryptoKit).
+#if canImport(Network)
 extension SessionDriverE2ETests {
     /// The server completes algorithm selection with production-supported
     /// methods, then drops the transport while Curve25519 key exchange is in
@@ -29,6 +37,7 @@ extension SessionDriverE2ETests {
         try await server.waitForCompletion()
     }
 }
+#endif
 
 private final class HandshakeFailureCodeRecorder: @unchecked Sendable {
     private let lock = NSLock()
@@ -73,7 +82,9 @@ struct HandshakeCutoffServer: Sendable {
             else { throw HandshakeCutoffServerError.socketFailed }
 
             var address = sockaddr_in()
+            #if canImport(Darwin)
             address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            #endif
             address.sin_family = sa_family_t(AF_INET)
             address.sin_port = 0
             guard inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) == 1 else {
@@ -203,7 +214,7 @@ struct HandshakeCutoffServer: Sendable {
                     descriptor,
                     base + offset,
                     bytes.count - offset,
-                    MSG_NOSIGNAL)
+                    Int32(MSG_NOSIGNAL))
                 guard written > 0 else { throw HandshakeCutoffServerError.writeFailed }
                 offset += written
             }

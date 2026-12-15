@@ -1,4 +1,8 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#else
+import Foundation
+#endif
 import Foundation
 import Synchronization
 import Testing
@@ -95,12 +99,18 @@ struct AgentAttachLastFrameTests {
     }
 
     private func frame() throws -> TerminalLastFrame {
+        #if canImport(CoreGraphics)
         let context = try #require(
             CGContext(
                 data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         return TerminalLastFrame(image: try #require(context.makeImage()), scale: 2)
+        #else
+        // Off Apple the host app hands in its own snapshot.
+        let image = HeelerPlatformImage(hostImage: NSObject(), pixelWidth: 2, pixelHeight: 2, byteCount: 16)
+        return TerminalLastFrame(image: image, scale: 2)
+        #endif
     }
 
     private func waitUntil(

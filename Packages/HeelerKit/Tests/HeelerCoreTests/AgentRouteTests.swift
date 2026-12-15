@@ -50,6 +50,8 @@ struct AgentRouteTests {
         #expect(AgentRoute(sceneStorageValue: value) == nil)
     }
 
+    // NSUserActivity (drag and Handoff) exists only on Apple platforms.
+    #if canImport(Darwin)
     @Test(arguments: paneIDs)
     func userActivityRoundTripsTheAgent(paneID: String) {
         let route = AgentRoute(hostID: Self.hostID, paneID: paneID)
@@ -60,6 +62,7 @@ struct AgentRouteTests {
         #expect(activity.targetContentIdentifier == route.targetContentIdentifier)
         #expect(AgentRoute(userActivity: activity) == route)
     }
+    #endif
 
     @Test func foreignOrIncompleteActivitiesAreNoRoute() {
         let info = AgentRoute(hostID: Self.hostID, paneID: "w1:p1").userActivityInfo

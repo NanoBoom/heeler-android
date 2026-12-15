@@ -260,6 +260,8 @@ struct TerminalSizeNoticeTests {
         await store.stop()
     }
 
+    // edge(forViewport:) returns SwiftUI's VerticalEdge; it exists only with SwiftUI.
+    #if canImport(SwiftUI)
     /// The notice sits away from where the output ends, which is where the
     /// prompt and cursor usually are: over the blank rows under a short
     /// screen of output, over the top rows of a full one.
@@ -273,6 +275,7 @@ struct TerminalSizeNoticeTests {
         #expect(TerminalSizeNotice.edge(forViewport: full.joined(separator: "\n")) == .top)
         #expect(TerminalSizeNotice.edge(forViewport: lowerHalf.joined(separator: "\n")) == .top)
     }
+    #endif
 
     /// The notice goes as soon as the sizes agree or this client sets the
     /// size, and comes back when another device takes it again.

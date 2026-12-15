@@ -2807,6 +2807,8 @@ struct ConsoleStoreTests {
         check(store, agent)
     }
 
+    // AgentCloseConfirmation holds a SwiftUI Binding; the Android UI builds its own dialog.
+    #if canImport(SwiftUI)
     @Test func aRemovalRequestedOfflineStaysARemovalWhenTheHostConnects() async throws {
         let host = Host.fixture()
         let session = AgentSessionInfo(
@@ -2877,6 +2879,7 @@ struct ConsoleStoreTests {
         #expect(closed)
         #expect(!removed)
     }
+    #endif
 
     @Test func aHostConnectingBehindARemovalNeverClosesTheLiveAgent() async throws {
         // The confirmation promised a removal on this device. Once the Host

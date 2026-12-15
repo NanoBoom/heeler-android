@@ -1,3 +1,5 @@
+// Needs the disposable sshd fixture; its echo server is an NWListener and its keys come from CryptoKit.
+#if canImport(Network)
 import CryptoKit
 import Darwin
 import Foundation
@@ -4031,3 +4033,4 @@ private struct SessionDriverRWScope: SuiteTrait, TestTrait, TestScoping {
         }
     }
 }
+#endif

@@ -1,4 +1,10 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 import Testing
 
@@ -119,12 +125,12 @@ private struct FixedSocketAddressResolver: SocketAddressResolving {
         SocketAddress(
             family: AF_INET6,
             type: SOCK_STREAM,
-            protocol: IPPROTO_TCP,
+            protocol: Int32(IPPROTO_TCP),
             bytes: Data([6])),
         SocketAddress(
             family: AF_INET,
             type: SOCK_STREAM,
-            protocol: IPPROTO_TCP,
+            protocol: Int32(IPPROTO_TCP),
             bytes: Data([4])),
     ])
 

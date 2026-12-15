@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Network)
 import Network
+#endif
 import Testing
 
 @testable import HeelerCore
@@ -7,6 +9,8 @@ import HeelerCoreTestSupport
 
 @Suite("Local network discovery")
 struct LocalNetworkDiscoveryTests {
+    // NWEndpoint and BonjourServiceBrowser are Network.framework's; Android browses with NsdManager.
+    #if canImport(Network)
     @Test func ipv4IsSaved() throws {
         let ip = try #require(IPv4Address("192.168.1.20"))
         #expect(try DiscoveredAddress.address(for: .ipv4(ip)).get() == "192.168.1.20")
@@ -25,6 +29,7 @@ struct LocalNetworkDiscoveryTests {
     @Test func nameOnlyIsRejected() {
         #expect(DiscoveredAddress.address(for: .name("box.local", nil)) == .failure(.noAddress))
     }
+    #endif
 
     @Test func detectsLinkLocalRange() {
         #expect(DiscoveredAddress.isLinkLocal("fe80::1"))
@@ -33,6 +38,8 @@ struct LocalNetworkDiscoveryTests {
         #expect(!DiscoveredAddress.isLinkLocal("2001:db8::1"))
     }
 
+    // NWEndpoint and BonjourServiceBrowser are Network.framework's; Android browses with NsdManager.
+    #if canImport(Network)
     private let resolved = ResolvedMachine(name: "Studio", address: "10.0.0.7", port: 22)
 
     @Test func triesIPv4ThenAnyFamily() async throws {
@@ -74,6 +81,7 @@ struct LocalNetworkDiscoveryTests {
             }
         }
     }
+    #endif
 }
 
 @Suite("Resume gate")
@@ -114,6 +122,8 @@ struct ResumeGateTests {
         #expect(gate.cancellationError as? LocalDiscoveryError == .permissionDenied)
     }
 
+    // NWEndpoint and BonjourServiceBrowser are Network.framework's; Android browses with NsdManager.
+    #if canImport(Network)
     @Test func timeoutFallsBackToAnyFamily() async throws {
         let seen = Versions()
         let gate = ResumeGate()
@@ -128,8 +138,11 @@ struct ResumeGateTests {
         #expect(result == machine)
         #expect(seen.values == [.v4, nil])
     }
+    #endif
 }
 
+// NWEndpoint and BonjourServiceBrowser are Network.framework's; Android browses with NsdManager.
+#if canImport(Network)
 private final class Versions: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: [NWProtocolIP.Options.Version?] = []
@@ -146,6 +159,7 @@ private final class Versions: @unchecked Sendable {
         return stored
     }
 }
+#endif
 
 /// Scripted browser: each `updates()` call replays the next script.
 private final class FakeBrowser: LocalServiceBrowsing, @unchecked Sendable {
