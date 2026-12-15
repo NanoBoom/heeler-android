@@ -9,7 +9,7 @@ let package = Package(
     name: "markdown-diff",
     platforms: [.macOS(.v15)],
     dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-cmark.git", .upToNextMinor(from: "0.9.0")),
+        .package(url: "https://github.com/swiftlang/swift-cmark.git", exact: "0.9.0"),
     ],
     targets: [
         .target(
