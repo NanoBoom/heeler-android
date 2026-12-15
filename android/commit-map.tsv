@@ -1,0 +1,31 @@
+old	new	subject
+f42e997	928dbd7	feat(android): build HeelerSSH and HeelerKit's base for Android
+c1aae6c	596102f	feat(android): compile HeelerCore for Android
+3231581	27334cc	feat(android): compile HeelerChatCore for Android
+a54d21e	472a176	feat(android): compile HeelerTransport for Android
+5d9c27c	844f9f4	feat(android): compile HeelerDomain for Android
+3a76e5c	afb0688	build(deps): pin swift-crypto, swift-cmark and swift-asn1 for Xcode
+ffe1efd	e2615eb	feat(android): add the Android build tooling and a JNI spike app
+72a5490	fd2b448	docs(android): add the audit row to the decision log
+c1909c8	717cba7	test(android): add the Markdown differential checks
+6be623a	ca384a9	feat(android): run MainActor work on the Android UI thread
+6ef5f6d	88bee3e	docs(android): propose the shape of the Android app
+cd84304	d98897b	fix(android): build HeelerSSH on Linux glibc
+5a1db70	800c428	test(android): build HeelerKit's and HeelerSSH's tests off Apple
+1504d71	474f073	build(android): run the unit tests on Linux in docker
+a34f90c	685fc96	fix(android): split CRLF text at "\n" as Apple's Foundation does
+3a65005	8c9ac85	feat(android): zlib archives off Apple platforms
+d2edc4f	d95ab12	fix(android): pin swift-crypto and swift-cmark exactly
+7dfdf49	59b9509	test(android): read an archive Apple's Foundation packed
+0b244bc	b62c25c	docs(android): record the HeelerKit test run on Linux
+d0069b1	0722896	test(android): add the zlib interop check and the Linux image script
+b5a25ce	818431d	docs(android): note how Port Preview can follow
+366b978	867ce10	build(android): one name for the Linux image
+75e8b2c	53c23aa	build(android): drop module caches built under other paths
+0f56ef3	7c68670	docs(android): update the status table
+377206c	f3014b7	docs(android): log the unattended run
+f8c6834	d9937fd	docs(android): record the owner's decisions
+0d5ad1e	8c9ac85	(android-gaps branch, cherry-picked as 3a65005)
+a7b63ce	d95ab12	(android-gaps branch, cherry-picked as d2edc4f)
+ac3ddc5	0722896	(android-gaps branch, cherry-picked as d0069b1)
+909621b	818431d	(android-gaps branch, cherry-picked as b5a25ce)

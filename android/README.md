@@ -9,7 +9,8 @@ change sits behind `#if canImport(...)` or `#if !canImport(Darwin)`.
 This directory holds the tooling and a spike app. It is not an Android app yet.
 `NOTES.md` records how each target was ported and what was measured;
 `decisions.tsv` is the decision log (its evidence paths point into the
-author's local work directory).
+author's local work directory; `commit-map.tsv` maps the commit SHAs it cites
+to the rewritten history).
 
 ## Status
 
