@@ -1,4 +1,4 @@
-import CJNI
+import CHeelerAndroid
 import Dispatch
 import Foundation
 import FoundationNetworking

@@ -17,7 +17,7 @@ rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/stage/lib/arm64-v8a"
 # makes any symbol still missing a link error instead of a load-time crash.
 "$ANDROID_DIR/scripts/prepare-packages.sh" android "$WORK/pkgs-android"
 KIT="$WORK/pkgs-android/HeelerKit"
-cp -R "$APP/swift/Sources/CJNI" "$APP/swift/Sources/HeelerJNI" "$KIT/Sources/"
+cp -R "$APP/swift/Sources/HeelerJNI" "$KIT/Sources/"
 python3 -I - "$KIT/Package.swift" <<'PY2'
 import sys
 path = sys.argv[1]
@@ -26,10 +26,9 @@ src = src.replace("    products: [\n", """    products: [
         .library(name: "heelerjni", type: .dynamic, targets: ["HeelerJNI"]),
 """, 1)
 src = src.replace("    targets: [\n", """    targets: [
-        .target(name: "CJNI", linkerSettings: [.linkedLibrary("android")]),
         .target(
             name: "HeelerJNI",
-            dependencies: ["CJNI", "HeelerChatCore", "HeelerDomain", .product(name: "HeelerSSH", package: "HeelerSSH")],
+            dependencies: ["CHeelerAndroid", "HeelerChatCore", "HeelerDomain", .product(name: "HeelerSSH", package: "HeelerSSH")],
             swiftSettings: [.swiftLanguageMode(.v5)]),
 """, 1)
 open(path, "w").write(src)

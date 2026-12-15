@@ -90,6 +90,14 @@ let package = Package(
             ],
             swiftSettings: heelerSwiftSettings
         ),
+        // jni.h and the Android main-thread hooks; compiles to nothing off Android.
+        .target(
+            name: "CHeelerAndroid",
+            linkerSettings: [
+                .linkedLibrary("android", .when(platforms: [.android])),
+                .linkedLibrary("log", .when(platforms: [.android])),
+            ]
+        ),
         .target(
             name: "HeelerCoreTestSupport",
             dependencies: nonAppleShims + ["HeelerExtensionCore", "HeelerCore"],
