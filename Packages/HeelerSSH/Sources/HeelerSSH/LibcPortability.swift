@@ -28,6 +28,14 @@ private let ignoreSIGPIPE: Void = { _ = signal(SIGPIPE, SIG_IGN) }()
 /// Darwin's TCP_KEEPALIVE (idle seconds before the first keepalive probe).
 let TCP_KEEPALIVE = Int32(TCP_KEEPIDLE)
 
+#if canImport(Glibc)
+// glibc declares these as enums, which Swift imports as other integer types;
+// Darwin, bionic and musl as `Int32`.
+let SOCK_STREAM = Int32(Glibc.SOCK_STREAM.rawValue)
+let MSG_PEEK = Int32(Glibc.MSG_PEEK)
+let MSG_DONTWAIT = Int32(Glibc.MSG_DONTWAIT)
+#endif
+
 /// Types here have their own `close()`, `read()` and `write()`, so the
 /// sources call libc as `Darwin.close(...)`. Off Apple platforms this enum
 /// answers to that spelling.
