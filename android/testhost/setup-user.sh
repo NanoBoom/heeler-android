@@ -5,6 +5,7 @@
 #   tmux   session `main`: window 0 the stand-in, window 1 the shell.
 #   herdr  a headless herdr server, workspace `main` (w1): tab 1 the
 #          stand-in (pane w1:p1), tab 2 the shell.
+#   core   herdr-core with no desktop app: terminals `claude` and `shell`.
 set -e
 BACKEND="${1:-tmux}"
 DIR=/private/tmp/heeler-tmp-chat/probe-claude
@@ -31,5 +32,11 @@ case "$BACKEND" in
     herdr workspace create --label main --cwd "$DIR" >/dev/null
     herdr pane run w1:p1 "$CLAUDE" >/dev/null
     herdr tab create --workspace w1 --cwd "$HOME" --no-focus >/dev/null ;;
+  core)
+    CORE="$HOME/.local/bin/herdr-core"
+    "$CORE" server start >/dev/null
+    # By path: the core's PATH does not hold ~/.fake.
+    "$CORE" run --bg --name claude --cwd "$DIR" "$HOME/.fake/claude" /opt/testhost/claude >/dev/null
+    "$CORE" run --bg --name shell --cwd "$HOME" bash >/dev/null ;;
   *) echo "unknown backend $BACKEND" >&2; exit 2 ;;
 esac

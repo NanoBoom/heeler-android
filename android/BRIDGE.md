@@ -134,8 +134,8 @@ content. Ignore fields you do not know; later versions add fields within
 protocol 1.
 
 IDs: `hostId` is a Host record's UUID string. `paneId` is the server's pane
-ID (`%3` on tmux, `w1:p2` on Herdr TUI). `terminal` and `chat` are integers
-Swift assigns, unique for the process.
+ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
+`chat` are integers Swift assigns, unique for the process.
 
 ## Commands
 
@@ -167,7 +167,7 @@ Swift assigns, unique for the process.
 | `cmd` | Arguments | Result |
 | --- | --- | --- |
 | `terminal.open` | `hostId`, `paneId`, `columns`, `rows` | `{"terminal": 3}`. Attaches to an agent's pane or a plain terminal listed in `console`. Output starts with a full repaint of the pane. |
-| `terminal.new` | `hostId`, `columns`, `rows`, `workspaceId` (optional, default the Host's first session), `cwd` (optional, default the directory of a pane in that session) | `{"terminal": 4, "paneId": "%7"}`. Opens a shell in a new tmux window or Herdr tab and attaches to it. |
+| `terminal.new` | `hostId`, `columns`, `rows`, `workspaceId` (optional, default the Host's first session), `cwd` (optional, default the directory of a pane in that session) | `{"terminal": 4, "paneId": "%7"}`. Opens a shell in a new tmux window, Herdr tab or Herdr Core terminal and attaches to it. |
 | `terminal.retry` | `terminal` | `{}`. Reattaches a terminal whose status is `ended`. |
 | `terminal.close` | `terminal` | `{}`. Detaches. The pane keeps running on the Host. |
 
@@ -239,7 +239,10 @@ by its key skips `trust`.
 - `status`: `idle`, `working`, `blocked`, `done`, `error`, or `unknown`.
   On tmux the status comes from the pane option `@heeler-status`, which
   Heeler's Claude Code hook writes; without the hook it is `unknown`. On
-  Herdr TUI herdr reports it, read off the agent's screen.
+  Herdr TUI herdr reports it, read off the agent's screen. On Herdr Core the
+  agent reports it to the core (Program Status, OSC 7501).
+- `workspace`: the tmux session or Herdr workspace. On Herdr Core without
+  the desktop app, the pane's launch folder.
 - `chat` tells whether `chat.open` works for the agent.
 
 ### `terminal`
@@ -316,47 +319,48 @@ Bonjour and the banner sound stay unavailable, as README describes.
 
 ## Test host
 
-`android/scripts/test-host.sh start [tmux|herdr]` builds (first run) and
-starts a Debian 13 container with OpenSSH and one backend: tmux 3.5a
-(`tmux`, the default) or Herdr TUI 0.9.5 (`herdr`), herdr's official Linux
-binary checked against the SHA-256 GitHub lists for the release asset.
+`android/scripts/test-host.sh start [tmux|herdr|core]` builds (first run) and
+starts a Debian 13 container with OpenSSH and one backend. Each backend's
+binary is the official one, checked against the SHA-256 its release lists.
 
-| | tmux | herdr |
-| --- | --- | --- |
-| From the Mac | `ssh heeler@localhost -p 2222` | `ssh heeler@localhost -p 2224` |
-| From an emulator | `10.0.2.2` (the Mac's localhost), port 2222, or `adb reverse tcp:2222 tcp:2222` and `localhost` | the same with port 2224 |
-| From a phone over USB | `adb reverse tcp:2222 tcp:2222`, then `localhost`, port 2222 | the same with port 2224 |
-| From other containers | `heeler-android-host`, port 22, on the docker network `heeler-android` | `heeler-android-herdr`, port 22, on the same network |
-| Login | user `heeler`, password `heeler-pass`; or the device key, once its line is in `/home/heeler/.ssh/authorized_keys` | the same |
-| Host key | ed25519, made once per image, so it stays the same across restarts | its own, made the same way |
+| Backend | Container | Mac port | Server | Agent pane | Shell pane |
+| --- | --- | --- | --- | --- | --- |
+| `tmux` (the default) | `heeler-android-host` | 2222 | tmux 3.5a, session `main` | window 0 | window 1 |
+| `herdr` | `heeler-android-herdr` | 2224 | Herdr TUI 0.9.5 (`herdr server`, headless), workspace `main` | tab 1, `w1:p1` | tab 2, `w1:p2` |
+| `core` | `heeler-android-core` | 2225 | Herdr Core 0.1.23 at `~/.local/bin/herdr-core`, no desktop app | terminal `claude` | terminal `shell` |
 
-The Mac's ports listen on 127.0.0.1 only; `HEELER_TEST_HOST_PORT` changes
-the one being started. Both hosts can run at once.
+| | |
+| --- | --- |
+| From the Mac | `ssh heeler@localhost -p PORT`. The port listens on 127.0.0.1 only; `HEELER_TEST_HOST_PORT` changes the one being started. |
+| From an emulator | `10.0.2.2` (the Mac's localhost) and the port, or `adb reverse tcp:PORT tcp:PORT` and `localhost` |
+| From a phone over USB | `adb reverse tcp:PORT tcp:PORT`, then `localhost` and the port |
+| From other containers | the container's name, port 22, on the docker network `heeler-android` |
+| Login | user `heeler`, password `heeler-pass`; or the device key, once its line is in `/home/heeler/.ssh/authorized_keys` |
+| Host key | ed25519, made once per image, so it stays the same across restarts; each image has its own |
 
-The agent and the shell sit side by side, in the tmux session `main` (windows
-0 and 1) or in herdr's workspace `main` (tabs 1 and 2, panes `w1:p1` and
-`w1:p2`), run by a headless `herdr server`:
+The hosts can run at once. On each, the agent pane runs
+`android/testhost/claude`, a stand-in for Claude Code that Heeler detects as
+a `claude` agent, and the shell pane a plain bash.
 
-- The first runs `android/testhost/claude`, a stand-in for Claude Code that
-  Heeler detects as a `claude` agent. Its Chat starts with the captured
-  transcript `Tests/HeelerTests/ChatFixtures/claude/probe1-transcript.jsonl`.
-  A message sent to it gets an echo reply. A message that starts with `run `
-  (for example `run touch x`) blocks on a Bash permission dialog. Option 1
-  runs the command, and option 4 or Esc declines it. On tmux it sets
-  `@heeler-status` as Heeler's hook does. On herdr it reports its session as
-  herdr's Claude Code integration does, and herdr reads its status off the
-  screen.
-- The second is a plain bash shell.
+- Its Chat starts with the captured transcript
+  `Tests/HeelerTests/ChatFixtures/claude/probe1-transcript.jsonl`. A message
+  sent to it gets an echo reply. A message that starts with `run ` (for
+  example `run touch x`) blocks on a Bash permission dialog. Option 1 runs
+  the command, and option 4 or Esc declines it.
+- Its status reaches Heeler as Claude Code's does on each server: on tmux
+  it sets `@heeler-status` as Heeler's hook does; on Herdr TUI it reports its
+  session as herdr's Claude Code integration does, and herdr reads the status
+  off the screen; on Herdr Core it writes OSC 7501 Program Status reports.
 
-`test-host.sh stop [tmux|herdr]` removes the container. Each start begins
-from the same state: the transcript, the panes and the status counts are
-fresh.
+`test-host.sh stop [tmux|herdr|core]` removes the container. Each start
+begins from the same state: the transcript, the panes and the status counts
+are fresh.
 
 ## Tests
 
     android/scripts/test-bridge.sh
 
-starts each test host (`BACKENDS`, default `tmux herdr`) and runs
+starts each test host (`BACKENDS`, default `tmux herdr core`) and runs
 `HeelerAndroidTests` against it on Linux (the `heeler-swift-linux:6.4.3`
 image, corelibs Foundation as on Android) joined to the `heeler-android`
 network, one process per host. The tests drive `HeelerBridge` through JSON

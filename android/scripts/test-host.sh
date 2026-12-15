@@ -5,11 +5,12 @@
 # backend:
 #   tmux   tmux 3.5a: container heeler-android-host, Mac port 2222
 #   herdr  Herdr TUI 0.9.5, headless: container heeler-android-herdr, port 2224
+#   core   Herdr Core 0.1.23: container heeler-android-core, port 2225
 # The host keys are made once, in each image, so a fingerprint stays the same
 # across restarts. Port 22 is on the docker network heeler-android and on
 # 127.0.0.1:$HEELER_TEST_HOST_PORT (default above) of the Mac, never on the
 # LAN: the password login is public.
-# usage: test-host.sh start | stop | status [tmux | herdr]
+# usage: test-host.sh start | stop | status [tmux | herdr | core]
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 NETWORK=heeler-android
@@ -18,11 +19,15 @@ HERDR_VERSION=0.9.5
 # GitHub's digest of the release asset herdr-linux-aarch64 (the release has
 # no checksum file).
 HERDR_SHA256=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c
+CORE_VERSION=0.1.23
+# From https://releases.herdr.dev/core/0.1.23/manifest.json, linux-aarch64.
+CORE_SHA256=7ea2d4a3ed1d5b8b93331f72666aabf6e219dc73c1791a84ab4ff4a6ef93483d
 BACKEND="${2:-tmux}"
 case "$BACKEND" in
   tmux) IMAGE=$TMUX_IMAGE DEFAULT_PORT=2222 ;;
   herdr) IMAGE=heeler-android-herdr:1 DEFAULT_PORT=2224 ;;
-  *) echo "usage: $0 start|stop|status [tmux|herdr]" >&2; exit 2 ;;
+  core) IMAGE=heeler-android-core:1 DEFAULT_PORT=2225 ;;
+  *) echo "usage: $0 start|stop|status [tmux|herdr|core]" >&2; exit 2 ;;
 esac
 NAME="$(test_host_container "$BACKEND")"
 PORT="${HEELER_TEST_HOST_PORT:-$DEFAULT_PORT}"
@@ -34,7 +39,7 @@ case "${1:-start}" in
     docker ps --filter "name=^$NAME\$" --format '{{.Names}} {{.Status}} {{.Ports}}'
     exit 0 ;;
   start) ;;
-  *) echo "usage: $0 start|stop|status [tmux|herdr]" >&2; exit 2 ;;
+  *) echo "usage: $0 start|stop|status [tmux|herdr|core]" >&2; exit 2 ;;
 esac
 
 # heeler-linux-base:1 (Debian 13, OpenSSH, python3) with tmux and user heeler.
@@ -72,6 +77,28 @@ build_herdr_image() {
     rm -f /etc/ssh/ssh_host_* && ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key'
   docker commit --change 'CMD ["/opt/testhost/entrypoint.sh", "herdr"]' heeler-android-herdr-setup "$IMAGE" >/dev/null
   docker rm heeler-android-herdr-setup >/dev/null
+}
+
+# The tmux image with the official herdr-core binary where its installer puts
+# it, ~/.local/bin, and a host key of its own.
+build_core_image() {
+  docker image inspect "$TMUX_IMAGE" >/dev/null 2>&1 || build_tmux_image
+  local dl="$WORK/downloads/herdr-core-$CORE_VERSION" archive=herdr-core-linux-aarch64.tar.gz
+  mkdir -p "$dl"
+  if [ ! -f "$dl/$archive" ]; then
+    curl -fsSL -o "$dl/$archive.part" "https://releases.herdr.dev/core/$CORE_VERSION/$archive"
+    mv "$dl/$archive.part" "$dl/$archive"
+  fi
+  echo "$CORE_SHA256  $dl/$archive" | shasum -a 256 -c - >/dev/null
+  docker rm -f heeler-android-core-setup >/dev/null 2>&1 || true
+  docker run --name heeler-android-core-setup --memory 1g -v "$dl:/dl:ro" "$TMUX_IMAGE" sh -c "
+    set -e
+    tar -xzf /dl/$archive -C /tmp herdr-core
+    install -d -o heeler -g heeler /home/heeler/.local /home/heeler/.local/bin
+    install -m 0755 -o heeler -g heeler /tmp/herdr-core /home/heeler/.local/bin/herdr-core
+    rm -f /tmp/herdr-core /etc/ssh/ssh_host_* && ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/ssh_host_ed25519_key"
+  docker commit --change 'CMD ["/opt/testhost/entrypoint.sh", "core"]' heeler-android-core-setup "$IMAGE" >/dev/null
+  docker rm heeler-android-core-setup >/dev/null
 }
 
 docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NETWORK" >/dev/null

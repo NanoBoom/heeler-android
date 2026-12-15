@@ -29,7 +29,7 @@ struct BridgeEndToEndTests {
         let hostID = try await addHost(bridge, host)
         try await aNewListenerGetsTheState(bridge, hostID: hostID)
         let agentPane = try await consoleListsTheAgent(bridge, host, hostID: hostID)
-        let shellPane = try await consoleListsTheShell(bridge, hostID: hostID)
+        let shellPane = try await consoleListsTheShell(bridge, host, hostID: hostID)
         try await shellTerminalRoundTrips(bridge, hostID: hostID, paneID: shellPane)
         try await deviceKeyLogsIn(bridge, host, hostID: hostID, shellPane: shellPane, key: devicePublicKey)
         try await agentTerminalShowsTheAgent(bridge, hostID: hostID, paneID: agentPane)
@@ -162,9 +162,9 @@ struct BridgeEndToEndTests {
 
     // MARK: b. Console
 
-    /// The fake Claude Code in the first tab shows as a claude agent with
-    /// Chat and a status: on tmux from `@heeler-status`, on Herdr from what
-    /// herdr reads off its screen.
+    /// The fake Claude Code shows as a claude agent with Chat and a status:
+    /// on tmux from `@heeler-status`, on Herdr TUI from what herdr reads off
+    /// its screen, on Herdr Core from the Program Status it reports.
     private func consoleListsTheAgent(_ bridge: BridgeHarness, _ host: TestHost, hostID: String) async throws -> String {
         let console = try await bridge.latest("console") { snapshot in
             agents(snapshot, hostID).contains { ["idle", "done"].contains($0["status"] as? String) }
@@ -172,20 +172,20 @@ struct BridgeEndToEndTests {
         let agent = try #require(agents(console, hostID).first)
         #expect(agent["kind"] as? String == "claude")
         #expect(agent["chat"] as? Bool == true)
-        #expect(agent["workspace"] as? String == "main")
         #expect(agent["cwd"] as? String == "/private/tmp/heeler-tmp-chat/probe-claude")
+        #expect(agent["workspace"] as? String == host.backend.workspace(startedIn: "/private/tmp/heeler-tmp-chat/probe-claude"))
         return try #require(agent["paneId"] as? String)
     }
 
-    /// The plain shell in the second tab, started in the home directory.
-    /// Its title is the server's: tmux names it after the program, herdr
-    /// shows the one bash sets.
-    private func consoleListsTheShell(_ bridge: BridgeHarness, hostID: String) async throws -> String {
+    /// The plain shell, started in the home directory. Its title is the
+    /// server's: tmux names it after the program, herdr shows the one bash
+    /// sets, herdr-core the terminal's name.
+    private func consoleListsTheShell(_ bridge: BridgeHarness, _ host: TestHost, hostID: String) async throws -> String {
         let console = try await bridge.latest("console") { snapshot in
             terminals(snapshot, hostID).contains { $0["cwd"] as? String == "/home/heeler" }
         }
         let shell = try #require(terminals(console, hostID).first { $0["cwd"] as? String == "/home/heeler" })
-        #expect(shell["workspace"] as? String == "main")
+        #expect(shell["workspace"] as? String == host.backend.workspace(startedIn: "/home/heeler"))
         return try #require(shell["paneId"] as? String)
     }
 
@@ -211,7 +211,7 @@ struct BridgeEndToEndTests {
         bridge.input(terminal, "\(host.backend.newTab("after-drop")) && echo back-$((50+5))\r")
         try await bridge.output(terminal, containing: "back-55")
         _ = try await bridge.latest("console") { snapshot in
-            terminals(snapshot, hostID).contains { $0["tab"] as? String == "after-drop" }
+            terminals(snapshot, hostID).contains { [$0["tab"] as? String, $0["title"] as? String].contains("after-drop") }
         }
         let hosts = try await bridge.latest("hosts")
         #expect(hosts.objects("hosts").first { $0["hostId"] as? String == hostID }?[path: "status", "state"] as? String == "connected")

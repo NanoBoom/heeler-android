@@ -8,7 +8,9 @@ session, and the transcript at `~/.claude/projects/<cwd key>/<session>.jsonl`
 (the entrypoint copies a captured one there). In tmux, status goes to the pane
 option `@heeler-status`, as Heeler's Claude Code hook writes it. In herdr, the
 session goes to herdr as its Claude Code integration's SessionStart hook
-reports it, and herdr reads the status off the screen.
+reports it, and herdr reads the status off the screen. In herdr-core, status
+goes to the terminal as an OSC 7501 Program Status report, as Claude Code
+writes it there.
 
 The screen copies Claude Code 2.1.291's: the input box between two rules, and
 a Bash permission dialog. A message sent with bracketed paste and Enter is
@@ -79,6 +81,9 @@ def report(status):
     pane = os.environ.get("TMUX_PANE")
     if pane:
         subprocess.run(["tmux", "set-option", "-p", "-t", pane, "@heeler-status", value], check=False)
+    if os.environ.get("HC_TERMINAL_ID"):
+        sys.stdout.write(f"\x1b]7501;{value}\x07")
+        sys.stdout.flush()
 
 
 def last_uuid():

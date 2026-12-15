@@ -21,7 +21,7 @@ to the rewritten history).
 | HeelerDomain | builds for Android; the whole core links into one JNI library with no undefined symbols (`-z defs`) |
 | HeelerKit's own tests | 7,055 run on Linux glibc aarch64 (`test-linux.sh`): the same 11 failures as macOS (SSH E2E tests that need an environment), 17 Apple-only tests left out with reasons |
 | `@MainActor` work on Android | main-queue Looper hook in `CHeelerAndroid`; runs on the emulator (`smoke-bridge.sh`) |
-| Kotlin bridge (`HeelerAndroid`, `BRIDGE.md`) | hosts, console, terminals and chat over JSON and JNI; end to end on Linux against tmux and Herdr TUI test hosts (`test-bridge.sh`) and through JNI on the emulator (`smoke-bridge.sh`) |
+| Kotlin bridge (`HeelerAndroid`, `BRIDGE.md`) | hosts, console, terminals and chat over JSON and JNI; end to end on Linux against tmux, Herdr TUI and Herdr Core test hosts (`test-bridge.sh`) and through JNI on the emulator (`smoke-bridge.sh`) |
 | iOS app | builds for Simulator with the CI flags; `make check-invariants` and the other CI checks pass |
 | Android UI, push (FCM), widgets, Live Activity equivalents | not started |
 
@@ -50,8 +50,8 @@ Downloads and build output go to `android/.work` (git-ignored; override with
 | `scripts/smoke-device.sh` | the same plus a URLSession request, on the connected phone as a command-line binary |
 | `markdown-diff/run.sh [CORPUS]`, `markdown-diff/blocks.sh [CORPUS]` | Chat's Markdown off Apple (Linux musl in docker) against Apple's Foundation, run for run and block for block; `markdown-diff/docs-corpus.py DIR` writes the repository-docs and deep-nesting corpora |
 | `scripts/build-jni.sh` | `libheelerandroid.so` and `libc++_shared.so` for the Gradle app, in `.work/jniLibs/arm64-v8a` |
-| `scripts/test-host.sh start\|stop [tmux\|herdr]` | a test host the bridge tests and the app use (OpenSSH, tmux or Herdr TUI, a stand-in Claude Code; `BRIDGE.md`, "Test host") |
-| `scripts/test-bridge.sh` | `HeelerAndroidTests` on Linux glibc against the tmux and Herdr TUI test hosts |
+| `scripts/test-host.sh start\|stop [tmux\|herdr\|core]` | a test host the bridge tests and the app use (OpenSSH, tmux, Herdr TUI or Herdr Core, a stand-in Claude Code; `BRIDGE.md`, "Test host") |
+| `scripts/test-bridge.sh` | `HeelerAndroidTests` on Linux glibc against the tmux, Herdr TUI and Herdr Core test hosts |
 | `scripts/smoke-bridge.sh` | `libheelerandroid.so` through JNI on the connected device or emulator |
 | `scripts/build-apk.sh`, `scripts/smoke-apk.sh` | builds the spike APK (no Gradle) with the whole core linked in, then runs Chat's Markdown parser, the SSH steps and a URLSession request inside the app |
 

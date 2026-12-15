@@ -5,13 +5,13 @@
 # gets a process of its own, as each phone runs one bridge.
 # usage: test-bridge.sh                      every HeelerAndroidTests test
 #        test-bridge.sh --filter NAME        other swift test arguments instead
-#        BACKENDS=herdr test-bridge.sh       some backends (default: tmux herdr)
+#        BACKENDS=herdr test-bridge.sh       some backends (default: tmux herdr core)
 # Logs: $WORK/logs/linux-tests-HeelerKit-<backend>.log
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 [ $# -gt 0 ] || set -- --filter HeelerAndroidTests
 status=0
-for backend in ${BACKENDS:-tmux herdr}; do
+for backend in ${BACKENDS:-tmux herdr core}; do
   "$ANDROID_DIR/scripts/test-host.sh" start "$backend" >/dev/null
   name="$(test_host_container "$backend")"
   key="$(docker exec "$name" ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | awk '{print $2}')"

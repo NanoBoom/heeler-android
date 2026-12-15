@@ -7,24 +7,37 @@ import Testing
 struct TestHost {
     /// The server the host runs its agent and shell in (`test-host.sh start <backend>`).
     enum Backend: String {
-        case tmux, herdr
+        case tmux, herdr, core
 
         /// The server's `kind` in `onboarding` and `hosts`.
         var serverKind: String {
             switch self {
             case .tmux: "tmux"
             case .herdr: "herdrTUI"
+            case .core: "herdrCore"
             }
         }
 
-        /// A shell command that adds a shell tab named `name` to the
-        /// workspace `main`, run from a pane of that server.
+        /// The Console's workspace for a pane started in `directory`: the
+        /// tmux session or herdr workspace `main`; on Herdr Core, with no
+        /// desktop app, the launch folder.
+        func workspace(startedIn directory: String) -> String {
+            switch self {
+            case .tmux, .herdr: "main"
+            case .core: URL(fileURLWithPath: directory).lastPathComponent
+            }
+        }
+
+        /// A shell command, run from a pane of that server, that opens
+        /// another shell named `name`: a tmux window or herdr tab in `main`,
+        /// or a herdr-core terminal.
         func newTab(_ name: String) -> String {
             switch self {
             // -t main: inside an attached pane tmux would pick Heeler's
             // attach session, which the Console hides.
             case .tmux: "tmux new-window -d -t main: -n \(name)"
             case .herdr: "herdr tab create --workspace w1 --label \(name) --no-focus >/dev/null"
+            case .core: "~/.local/bin/herdr-core run --bg --name \(name) bash >/dev/null"
             }
         }
     }
