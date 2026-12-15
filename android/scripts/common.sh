@@ -12,6 +12,8 @@ ANDROID_RESOURCES="$SWIFT_SDKS/$ANDROID_SDK_NAME.artifactbundle/swift-android/sw
 MUSL_SYSROOT="$SWIFT_SDKS/$MUSL_SDK_NAME.artifactbundle/$MUSL_SDK_NAME/swift-linux-musl/musl-1.2.5.sdk/aarch64"
 ANDROID_TRIPLE=aarch64-unknown-linux-android28
 MUSL_TRIPLE=aarch64-swift-linux-musl
+# Debian aarch64 with the swift.org toolchain, XCTest and swift-testing (glibc).
+LINUX_IMAGE="heeler-swift-linux:$SWIFT_VERSION"
 export ANDROID_NDK_HOME="$WORK/ndk/android-ndk-r30"
 NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64"
 BUILD_TOOLS="$WORK/android-sdk/build-tools/android-15"

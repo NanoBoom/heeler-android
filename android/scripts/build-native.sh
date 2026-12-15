@@ -4,9 +4,10 @@
 # one binary never carries two libcryptos.
 # usage: build-native.sh android   libssh2 for Android arm64 on the SDK's BoringSSL
 #        build-native.sh musl      libssh2 for Linux musl on the SDK sysroot's OpenSSL
+#        build-native.sh linux     libssh2 for Linux glibc aarch64 on the system OpenSSL 3, in $LINUX_IMAGE
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
-KIND="${1:?android or musl}"
+KIND="${1:?android, musl or linux}"
 SRC="$WORK/native/src"
 source "$REPO/Packages/HeelerSSH/Sources.lock"
 mkdir -p "$SRC"
@@ -44,6 +45,14 @@ PY2
     -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH -DCMAKE_FIND_ROOT_PATH="$SRC/boringssl" "${LIBSSH2_FLAGS[@]}" >/dev/null
   cmake --build "$SRC/libssh2-android" --parallel >/dev/null && cmake --install "$SRC/libssh2-android" >/dev/null
   cp -R "$SRC/boringssl/include/openssl" "$OUT/include/"
+elif [ "$KIND" = linux ]; then
+  OUT="$WORK/native/linux-gnu-aarch64"; rm -rf "$OUT"; mkdir -p "$OUT"
+  # Debian keeps OpenSSL's configuration.h under the multiarch include directory.
+  docker run --rm -v "$WORK:$WORK" "$LINUX_IMAGE" bash -euc '
+    cmake -S "$1/libssh2" -B "$1/libssh2-linux" -G Ninja -DCMAKE_INSTALL_PREFIX="$2" "${@:3}" >/dev/null
+    cmake --build "$1/libssh2-linux" --parallel 2 >/dev/null && cmake --install "$1/libssh2-linux" >/dev/null
+    cp -R /usr/include/openssl "$2/include/" && cp /usr/include/aarch64-linux-gnu/openssl/*.h "$2/include/openssl/"
+  ' _ "$SRC" "$OUT" "${LIBSSH2_FLAGS[@]}"
 else
   OUT="$WORK/native/linux-musl-aarch64"; mkdir -p "$OUT/include" "$OUT/lib"
   cmake -S "$SRC/libssh2" -B "$SRC/libssh2-musl" -G Ninja \

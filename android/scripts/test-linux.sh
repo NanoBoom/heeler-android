@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Runs HeelerSSH's and HeelerKit's own unit tests on Linux glibc aarch64 (the
+# corelibs Foundation Android uses) in $LINUX_IMAGE, on a copy of the packages
+# with libssh2 built from the pin. Build products stay in a docker volume.
+# usage: test-linux.sh [swift test args]            both packages
+#        PACKAGES=HeelerKit test-linux.sh --filter HeelerCoreTests
+# Logs: $WORK/logs/linux-tests-<package>.log. Exits non-zero if any run fails.
+set -uo pipefail
+source "$(dirname "$0")/common.sh"
+# Tests find fixtures from #filePath up at the repository root, so the copy
+# keeps the repository's layout and the fixtures they read.
+ROOT="$WORK/linux-repo"
+PKGS="$ROOT/Packages"
+[ -f "$WORK/native/linux-gnu-aarch64/lib/libssh2.a" ] || "$ANDROID_DIR/scripts/build-native.sh" linux || exit 1
+"$ANDROID_DIR/scripts/prepare-packages.sh" linux "$PKGS" || exit 1
+(cd "$REPO" && rsync -aR --delete --exclude node_modules plugin integrations Tests/HeelerTests/ChatFixtures "$ROOT/") || exit 1
+status=0
+for pkg in ${PACKAGES:-HeelerSSH HeelerKit}; do
+  log="$WORK/logs/linux-tests-$pkg.log"
+  # Two compile jobs and a memory cap: the VM is shared and has no swap.
+  # The native build system, as build-core.sh uses. A hung test ends the run
+  # after an hour instead of holding the shared VM.
+  docker run --rm --memory 4g -v "$WORK:$WORK" -v heeler-linux-tests:/build "$LINUX_IMAGE" \
+    timeout -k 30 3600 swift test --build-system native --package-path "$PKGS/$pkg" --scratch-path "/build/$pkg" -j 2 "$@" \
+    >"$log" 2>&1
+  code=$?
+  [ $code -eq 0 ] || status=1
+  echo "$pkg: exit $code  log $log"
+  grep -E '^error:|: error:' "$log" | sort -u | head -20
+  grep -E 'Test run with|Executed [0-9]+ tests' "$log" | grep -v 'Executed 0 tests'
+  # Each failing test once, by name.
+  grep -E '^✘ Test ' "$log" | grep -v 'Test run with' | sed -E 's/ (recorded an issue|with [0-9]+ test cases?|failed after).*//' | sort -u
+done
+exit $status

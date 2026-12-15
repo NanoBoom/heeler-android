@@ -8,7 +8,7 @@ import re
 import sys
 
 ERR = re.compile(r"^(?P<path>/[^:]+\.swift):(?P<line>\d+):\d+: error: (?P<msg>.*)$")
-TARGET = re.compile(r"/Sources/(?P<target>[^/]+)/")
+TARGET = re.compile(r"/(?:Sources|Tests)/(?P<target>[^/]+)/")
 
 
 def kind(msg: str) -> str:
