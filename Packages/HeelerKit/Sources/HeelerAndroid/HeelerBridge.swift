@@ -69,6 +69,13 @@ package final class HeelerBridge {
         }
     }
 
+    /// Sends `ready` and every current snapshot again, for a new listener.
+    package func announce() {
+        guard let core else { return }
+        send(Event(type: "ready", body: Ready(protocolVersion: BridgeWire.protocolVersion, devicePublicKey: core.devicePublicKey)))
+        for watch in watches { watch.resend() }
+    }
+
     // MARK: Inputs
 
     /// One command from Kotlin.

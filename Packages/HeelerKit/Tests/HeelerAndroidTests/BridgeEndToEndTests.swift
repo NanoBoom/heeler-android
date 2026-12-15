@@ -26,6 +26,7 @@ struct BridgeEndToEndTests {
 
         try await declinedKeySavesNothing(bridge, host)
         let hostID = try await addHost(bridge, host)
+        try await aNewListenerGetsTheState(bridge, hostID: hostID)
         let agentPane = try await consoleListsTheAgent(bridge, hostID: hostID)
         let shellPane = try await consoleListsTheShell(bridge, hostID: hostID)
         try await shellTerminalRoundTrips(bridge, hostID: hostID, paneID: shellPane)
@@ -121,6 +122,18 @@ struct BridgeEndToEndTests {
         try await Task.sleep(for: .seconds(2))
         let hosts = try await bridge.latest("hosts")
         #expect(hosts.objects("hosts").first { $0["hostId"] as? String == hostID }?[path: "status", "state"] as? String == "connected")
+    }
+
+    /// An activity created again calls `start` again: it gets `ready` and
+    /// every snapshot from the bridge already running.
+    private func aNewListenerGetsTheState(_ bridge: BridgeHarness, hostID: String) async throws {
+        let start = bridge.eventCount
+        bridge.announce()
+        _ = try await bridge.any("ready", since: start) { $0["protocol"] as? Int == 1 }
+        _ = try await bridge.any("hosts", since: start) { snapshot in
+            snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID }
+        }
+        _ = try await bridge.any("onboarding", since: start) { $0["step"] as? String == "saved" }
     }
 
     /// Rename the Host, then remove it: the catalog empties and its key is

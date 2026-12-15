@@ -23,7 +23,9 @@ private struct Listener: @unchecked Sendable {
 @MainActor private var listener: Listener?
 
 // Kotlin: external fun start(configJson: String, listener: HeelerListener): Int
-// Call once, on the main thread. Returns 0, or a negative code (BRIDGE.md).
+// Call on the main thread. Returns 0, or a negative code (BRIDGE.md). A later
+// call keeps the running bridge, takes the new listener and sends it the
+// current state, so an activity that is created again can call it again.
 @_cdecl("Java_dev_heeler_android_core_HeelerCore_start")
 public func heelerCoreStart(
     _ env: UnsafeMutablePointer<JNIEnv?>?, _ this: jobject?, _ config: jstring?, _ kotlinListener: jobject?
@@ -47,10 +49,15 @@ public func heelerCoreStart(
     let configuration = string(env, config)
     DispatchQueue.main.async {
         MainActor.assumeIsolated {
-            guard bridge == nil else { return }
+            let previous = listener
             listener = installed
-            bridge = HeelerBridge(configurationJSON: configuration) { output in
-                deliver(output)
+            if let previous { release(previous) }
+            if let bridge {
+                bridge.announce()
+            } else {
+                bridge = HeelerBridge(configurationJSON: configuration) { output in
+                    deliver(output)
+                }
             }
         }
     }
@@ -126,6 +133,16 @@ public func heelerCoreTerminalResize(
         functions.DeleteLocalRef(env, array)
     }
     clearException(env)
+}
+
+@MainActor private func release(_ old: Listener) {
+    var raw: UnsafeMutableRawPointer?
+    guard let invoke = old.vm.pointee?.pointee,
+        invoke.GetEnv(old.vm, &raw, jint(JNI_VERSION_1_6)) == JNI_OK,
+        let env = raw?.assumingMemoryBound(to: JNIEnv?.self),
+        let functions = env.pointee?.pointee
+    else { return }
+    functions.DeleteGlobalRef(env, old.object)
 }
 
 /// A listener that threw leaves an exception pending, and the next JNI call

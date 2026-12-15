@@ -30,7 +30,7 @@ object HeelerCore {
         System.loadLibrary("c++_shared")
         System.loadLibrary("heelerandroid")
     }
-    /** Call once, on the main thread. Returns 0, or a negative code (see Start). */
+    /** Call on the main thread. Returns 0, or a negative code (see Start). */
     external fun start(configJson: String, listener: HeelerListener): Int
     /** One command (see Commands). Any thread. */
     external fun send(commandJson: String)
@@ -49,7 +49,10 @@ and `..._terminalResize`. Keep the listener's class and these members from R8
 
 ## Start
 
-Call `start` once per process, on the main thread, before any other call.
+Call `start` on the main thread before any other call. A later call, for
+example from an activity that was created again, keeps the running core,
+replaces the listener, and sends the new listener `ready` and every current
+snapshot. Pass the same configuration each time.
 
 ```json
 {"protocol": 1, "filesDir": "/data/user/0/dev.heeler.android/files",

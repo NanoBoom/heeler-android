@@ -85,6 +85,11 @@ final class BridgeHarness {
         return result
     }
 
+    /// What a second `start` does: the running bridge sends its state again.
+    func announce() {
+        bridge?.announce()
+    }
+
     func input(_ terminal: Int, _ text: String) {
         bridge?.terminalInput(terminal, Data(text.utf8))
     }
