@@ -164,7 +164,7 @@ for the process.
 | `cmd` | Arguments | Result |
 | --- | --- | --- |
 | `chat.open` | `hostId`, `paneId` | `{"chat": 5}`. The agent must have `"chat": true` in `console`. |
-| `chat.send` | `chat`, `text` | `{"outcome": "delivered"}` or a `refused` error. Types the message into the agent's input box. |
+| `chat.send` | `chat`, `text` | `{"outcome": "delivered"}` (or `"unknown"` when the check after sending got no answer), or a `refused` error whose `message` says why. Types the message into the agent's input box after checking that the box is empty and the agent is not blocked. Send only while the chat's `phase` is `following`. |
 | `chat.loadOlder` | `chat` | `{}`. Reads further back; the `chat` snapshot grows. |
 | `chat.choose` | `chat`, `ordinal` | `{}`. Picks an option of the open `blocked` dialog. |
 | `chat.dismiss` | `chat` | `{}`. Presses Esc on the open `blocked` dialog. |
@@ -178,7 +178,7 @@ for the process.
 {"type": "hosts", "hosts": [{
   "hostId": "...", "machine": "heeler@10.0.2.2:2222", "name": "", "displayName": "heeler@10.0.2.2",
   "address": "10.0.2.2", "port": 2222, "username": "heeler", "auth": "password",
-  "kind": "tmux", "sessionName": "",
+  "kind": "tmux", "sessionName": "default",
   "status": {"state": "connected"}
 }]}
 ```
@@ -207,13 +207,15 @@ for the process.
 with `onboarding.trust`), `declined` (the user declined the key; nothing is
 saved), `servers` (the look finished; call `onboarding.finish`), `failed`
 (with `failure`: `summary` and `message`; start again to retry), `saved`
-(with `hostId`), or `closed`.
+(with `hostId`), or `closed`. After `onboarding.trust` accepts the key, the
+step goes back to `connecting` until the look finishes. A host already known
+by its key skips `trust`.
 
 ### `console`
 
 ```json
 {"type": "console", "hosts": [{"hostId": "...",
-  "agents": [{"paneId": "%0", "kind": "claude", "title": "Claude Code", "name": null,
+  "agents": [{"paneId": "%0", "kind": "claude", "title": "Claude", "name": null,
               "status": "blocked", "workspace": "main", "workspaceId": "$0", "tab": "claude",
               "cwd": "/srv/app", "chat": true}],
   "terminals": [{"paneId": "%1", "title": "bash", "workspace": "main", "workspaceId": "$0", "tab": "bash",
@@ -330,6 +332,13 @@ starts the test host, then runs `HeelerAndroidTests` on Linux (the
 `heeler-swift-linux:6.4.3` image, corelibs Foundation as on Android) joined to
 the `heeler-android` network. The tests drive `HeelerBridge` through JSON
 commands exactly as Kotlin does and read what it sends back.
+
+    android/scripts/smoke-bridge.sh
+
+runs the JNI layer on the connected device or emulator: a small Java app
+around `libheelerandroid.so` adds the test host through `adb reverse`, types
+into a terminal, and chats with the stand-in Claude Code. It checks that
+every callback arrives on the main thread, then uninstalls itself.
 
 ## Decisions
 

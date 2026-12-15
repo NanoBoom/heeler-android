@@ -34,6 +34,7 @@ struct BridgeEndToEndTests {
         try await newTerminalOpensAWindow(bridge, hostID: hostID)
         try await chatReadsSendsAndAnswers(bridge, hostID: hostID, paneID: agentPane)
         try await reconnectsAfterTheLinkDrops(bridge, hostID: hostID, shellPane: shellPane)
+        try await backgroundSuspendsAndForegroundReconnects(bridge, hostID: hostID)
         try await editAndRemove(bridge, host, hostID: hostID)
         try? FileManager.default.removeItem(at: directory)
     }
@@ -197,6 +198,19 @@ struct BridgeEndToEndTests {
         let hosts = try await bridge.latest("hosts")
         #expect(hosts.objects("hosts").first { $0["hostId"] as? String == hostID }?[path: "status", "state"] as? String == "connected")
         try await bridge.call("terminal.close", ["terminal": terminal])
+    }
+
+    /// The app's onStop and onStart: connections close after the 15 s grace
+    /// period and come back on return.
+    private func backgroundSuspendsAndForegroundReconnects(_ bridge: BridgeHarness, hostID: String) async throws {
+        func state(_ snapshot: JSON) -> String? {
+            snapshot.objects("hosts").first { $0["hostId"] as? String == hostID }?[path: "status", "state"] as? String
+        }
+        let start = bridge.eventCount
+        try await bridge.call("app.background")
+        _ = try await bridge.any("hosts", since: start) { state($0) == "suspended" }
+        try await bridge.call("app.foreground")
+        _ = try await bridge.latest("hosts") { state($0) == "connected" }
     }
 
     // MARK: c. Terminals
