@@ -174,7 +174,8 @@ tap "Back"
 
 log "type into the shell"
 tap "Terminals"
-tap "~bash" 30
+# tmux titles the shell "bash"; Herdr TUI and Herdr Core title it by its folder.
+if wait_for "~bash" 15; then tap "~bash"; else tap "/home/heeler" 15; fi
 wait_for "$TERMINAL" 20 || fail "no shell terminal"
 sleep 2
 tap "$TERMINAL"
