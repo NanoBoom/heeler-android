@@ -326,7 +326,13 @@ private fun ToolStatus(tool: Tool) {
         "running" -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
         "succeeded" -> Icon(Icons.Default.Check, "Succeeded", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         "failed" -> Text(tool.exitCode?.let { "Exit $it" } ?: "Failed", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-        else -> Text(tool.status.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall)
+        "awaitingApproval" -> Text("Waiting", color = Color(0xFFDF8E1D), style = MaterialTheme.typography.labelSmall)
+        "declined" -> Text("Declined", color = Color(0xFFDF8E1D), style = MaterialTheme.typography.labelSmall)
+        // Other states (interrupted, stopped, …) read as words: "notCompleted" → "Not completed".
+        else -> Text(
+            tool.status.replace(Regex("([a-z])([A-Z])"), "$1 $2").lowercase().replaceFirstChar { it.uppercase() },
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
     Spacer(Modifier.width(4.dp))
 }
