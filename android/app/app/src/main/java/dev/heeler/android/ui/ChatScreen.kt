@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -52,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -140,8 +142,22 @@ fun ChatSurface(hostId: String, paneId: String, onShowTerminal: () -> Unit) {
 @Composable
 private fun Timeline(chat: ChatState) {
     // Newest at the bottom: the list is reversed so it stays anchored there.
+    val listState = rememberLazyListState()
+    // Follow new messages while the reader is at the newest end, as iOS's
+    // ChatFollowLatch does. A keyed list otherwise keeps the old newest message
+    // in place, and what arrives after it lands below the screen.
+    val newest = chat.messages.lastOrNull()?.id
+    var shownNewest by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(newest, chat.sending.size) {
+        val previous = shownNewest
+        shownNewest = newest
+        val arrived = previous?.let { id -> chat.messages.asReversed().indexOfFirst { it.id == id } }
+            ?.takeIf { it >= 0 }?.plus(chat.sending.size)
+        if (arrived == null || listState.firstVisibleItemIndex <= arrived) listState.scrollToItem(0)
+    }
     LazyColumn(
         Modifier.fillMaxSize().testTag("chat-timeline"),
+        state = listState,
         reverseLayout = true,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
