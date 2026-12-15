@@ -18,7 +18,9 @@ author's local work directory).
 | HeelerSSH | builds for `aarch64-unknown-linux-android28`; runs on a phone (command line and inside an APK) |
 | HeelerExtensionCore, HeelerCore, HeelerChatCore, HeelerTransport | build for Android |
 | HeelerDomain | builds for Android; the whole core links into one JNI library with no undefined symbols (`-z defs`) |
-| iOS app | builds for Simulator with the CI flags |
+| HeelerKit's own tests | 7,055 run on Linux glibc aarch64 (`test-linux.sh`): the same 11 failures as macOS (SSH E2E tests that need an environment), 17 Apple-only tests left out with reasons |
+| `@MainActor` work on Android | main-queue Looper hook in the spike app; the mechanism passes on Linux libdispatch, not yet run on a phone |
+| iOS app | builds for Simulator with the CI flags; `make check-invariants` and the other CI checks pass |
 | Android UI, push (FCM), widgets, Live Activity equivalents | not started |
 
 ## Setup
