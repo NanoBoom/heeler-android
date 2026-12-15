@@ -1,5 +1,5 @@
 {
-  "originHash" : "d61dc19eee5f9b412aa9e77f8b34f37979c40b401453e51ff908e8c284bdfc7c",
+  "originHash" : "11ea16c66fcdcb7bad65d88475776aec5b118092a50d889e073d0e5838213f6a",
   "pins" : [
     {
       "identity" : "displaylink",
@@ -25,6 +25,33 @@
       "location" : "https://github.com/Lakr233/libghostty-spm.git",
       "state" : {
         "revision" : "3404c8a2e6403d0a5e730eb08abdaa1c865a83e9"
+      }
+    },
+    {
+      "identity" : "swift-asn1",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-asn1.git",
+      "state" : {
+        "revision" : "811e7af3a1829600a9bc34e03ff70d2e849c28c7",
+        "version" : "1.7.6"
+      }
+    },
+    {
+      "identity" : "swift-cmark",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-cmark.git",
+      "state" : {
+        "revision" : "08ddb528923cc1a6527e02b7a1aee9e516ca749a",
+        "version" : "0.9.0"
+      }
+    },
+    {
+      "identity" : "swift-crypto",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-crypto.git",
+      "state" : {
+        "revision" : "da9d28d69ebe3894b18376c8f2395c2f37b8448f",
+        "version" : "4.5.2"
       }
     }
   ],
