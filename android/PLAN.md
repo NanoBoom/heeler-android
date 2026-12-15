@@ -99,3 +99,6 @@ FoundationInternationalization, which the core's formatting uses.
 3. Terminal and direct input.
 4. Foreground service, then push.
 5. Usage, Changes, Files, GitHub, voice input.
+6. Port Preview. Its relay listens with `NWListener`, which Android lacks, and
+   no test covers the relay. Add relay tests first, then make its carrier
+   generic over the connection so a POSIX-socket listener can share it.
