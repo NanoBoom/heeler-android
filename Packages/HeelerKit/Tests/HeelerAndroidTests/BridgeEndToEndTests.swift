@@ -293,11 +293,13 @@ struct BridgeEndToEndTests {
 
         let sent = try await bridge.call("chat.send", ["chat": chat, "text": "hello from android"])
         #expect(sent["outcome"] as? String == "delivered")
-        _ = try await bridge.latest("chat") { snapshot in
+        let replied = try await bridge.latest("chat") { snapshot in
             snapshot.objects("messages").contains {
                 $0["role"] as? String == "assistant" && ($0["text"] as? String)?.contains("Echo from the test host: hello from android") == true
             }
         }
+        // The reply continues the conversation: what came before still shows.
+        #expect(replied.objects("messages").contains { $0["text"] as? String == "Use the Bash tool to run: echo heeler-probe" })
 
         try await bridge.call("chat.send", ["chat": chat, "text": "run touch blocked-ok"])
         _ = try await bridge.latest("console") { snapshot in

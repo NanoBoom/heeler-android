@@ -39,7 +39,9 @@ LILAC = "\x1b[38;2;177;185;249m"
 DASH = "\x1b[38;2;80;80;80m"
 RESET = "\x1b[0m"
 
-state = {"turn": 0, "blocked": 0, "status": "idle", "input": "", "dialog": None, "lines": []}
+# parent: the uuid of the transcript's newest entry, which the next one names
+# as its parentUuid.
+state = {"turn": 0, "blocked": 0, "status": "idle", "input": "", "dialog": None, "lines": [], "parent": None}
 
 
 def process_start():
@@ -68,7 +70,19 @@ def report(status):
         subprocess.run(["tmux", "set-option", "-p", "-t", pane, "@heeler-status", value], check=False)
 
 
-def append(record):
+def last_uuid():
+    try:
+        with open(TRANSCRIPT) as f:
+            entries = [json.loads(line) for line in f if line.strip()]
+    except FileNotFoundError:
+        return None
+    return next((e["uuid"] for e in reversed(entries) if e.get("uuid") and not e.get("isSidechain")), None)
+
+
+def append(fields):
+    """Adds an entry chained to the one before it, as Claude Code does: Chat
+    follows the chain back from the newest entry."""
+    record = {"parentUuid": state["parent"], **fields}
     record.update({
         "uuid": str(uuid.uuid4()),
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
@@ -78,22 +92,23 @@ def append(record):
     os.makedirs(os.path.dirname(TRANSCRIPT), exist_ok=True)
     with open(TRANSCRIPT, "a") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    state["parent"] = record["uuid"]
 
 
 def user(text):
-    append({"parentUuid": None, "type": "user", "message": {"role": "user", "content": text},
+    append({"type": "user", "message": {"role": "user", "content": text},
             "permissionMode": "default", "promptSource": "typed"})
 
 
 def assistant(content, stop):
-    append({"parentUuid": None, "type": "assistant", "message": {
+    append({"type": "assistant", "message": {
         "model": "claude-sonnet-5-5", "id": "msg_" + uuid.uuid4().hex[:24], "type": "message",
         "role": "assistant", "content": content, "stop_reason": stop, "stop_sequence": None,
         "usage": {"input_tokens": 1, "output_tokens": 1}}})
 
 
 def tool_result(tool_id, text, error=False):
-    append({"parentUuid": None, "type": "user", "message": {"role": "user", "content": [
+    append({"type": "user", "message": {"role": "user", "content": [
         {"tool_use_id": tool_id, "type": "tool_result", "content": text, "is_error": error}]}})
 
 
@@ -221,6 +236,7 @@ def handle(data):
 
 
 def main():
+    state["parent"] = last_uuid()
     register()
     report("idle")
     signal.signal(signal.SIGWINCH, lambda *_: draw())
