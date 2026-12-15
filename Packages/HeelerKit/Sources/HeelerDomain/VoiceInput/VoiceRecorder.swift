@@ -36,16 +36,24 @@ package enum VoiceRecorderError: Error, Equatable, Sendable {
     }
 }
 
+#if canImport(AVFoundation)
+package typealias VoiceAudioBuffer = AVAudioPCMBuffer
+#else
+/// Off Apple, the samples themselves, already in `VoicePCM`'s format:
+/// 16 kHz mono 16-bit little-endian linear PCM.
+package typealias VoiceAudioBuffer = Data
+#endif
+
 /// Receives the microphone as it is heard, in `VoicePCM.format`, on the
 /// audio engine's tap thread.
-package typealias VoiceAudioSink = @Sendable (AVAudioPCMBuffer) -> Void
+package typealias VoiceAudioSink = @Sendable (VoiceAudioBuffer) -> Void
 
 final class VoiceAudioRelay: @unchecked Sendable {
     private let lock = NSLock()
-    private var pending: [AVAudioPCMBuffer] = []
+    private var pending: [VoiceAudioBuffer] = []
     private var sink: VoiceAudioSink?
 
-    func receive(_ buffer: AVAudioPCMBuffer) {
+    func receive(_ buffer: VoiceAudioBuffer) {
         lock.lock()
         defer { lock.unlock() }
         if let sink {
@@ -95,6 +103,7 @@ package protocol VoiceRecorder: AnyObject {
 package enum VoicePCM {
     package static let sampleRate: Double = 16_000
 
+    #if canImport(AVFoundation)
     package static var format: AVAudioFormat? {
         AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true)
     }
@@ -105,6 +114,13 @@ package enum VoicePCM {
         guard let channel = buffer.int16ChannelData?[0] else { return nil }
         return Data(bytes: channel, count: Int(buffer.frameLength) * MemoryLayout<Int16>.size)
     }
+    #else
+    /// The samples of a buffer, as a streaming service takes them: off
+    /// Apple, the buffer is the samples.
+    package static func data(of buffer: VoiceAudioBuffer) -> Data? {
+        buffer
+    }
+    #endif
 
     /// `pcm` behind a WAV header.
     package static func wav(_ pcm: Data) -> Data {
@@ -132,6 +148,7 @@ package enum VoicePCM {
     }
 }
 
+#if canImport(AVFoundation)
 /// Converts buffers to one format, keeping the resampler's state across the
 /// buffers of one recording. Used from one thread at a time.
 package final class VoicePCMConverter: @unchecked Sendable {
@@ -543,3 +560,47 @@ private final class VoiceCaptureTap: Sendable {
         return SystemVoiceRecorder.level(decibels: rms > 0 ? Float(20 * log10(rms)) : -160)
     }
 }
+#else
+/// Android and Linux have no `AVAudioEngine`. The host app installs
+/// `backend` at launch (on Android, an `AudioRecord` capture that hands
+/// `onAudio` its samples in `VoicePCM`'s format and returns the recording as
+/// `VoicePCM.wav`). Until it does, the app has no microphone: permission
+/// reads as refused and recording cannot start.
+@MainActor
+package final class SystemVoiceRecorder: VoiceRecorder {
+    package static var backend: (@MainActor () -> any VoiceRecorder)?
+
+    private let recorder: (any VoiceRecorder)?
+
+    package init() {
+        recorder = Self.backend?()
+    }
+
+    package var onEnded: (@MainActor () -> Void)? {
+        get { recorder?.onEnded }
+        set { recorder?.onEnded = newValue }
+    }
+
+    package func requestPermission() async -> Bool {
+        await recorder?.requestPermission() ?? false
+    }
+
+    package func start(maxDuration: TimeInterval, builtInMicrophone: Bool, onAudio: VoiceAudioSink?) async throws {
+        guard let recorder else { throw PlatformServiceUnavailable("Voice recording") }
+        try await recorder.start(maxDuration: maxDuration, builtInMicrophone: builtInMicrophone, onAudio: onAudio)
+    }
+
+    package func stop() throws -> VoiceRecording {
+        guard let recorder else { throw VoiceRecorderError.recordingFailed }
+        return try recorder.stop()
+    }
+
+    package func cancel() {
+        recorder?.cancel()
+    }
+
+    package func level() -> Double {
+        recorder?.level() ?? 0
+    }
+}
+#endif

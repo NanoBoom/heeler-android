@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// How a service turns speech into text. Each service lists the ways it
 /// offers, its default first (`VoiceInputService.recognitionModes`); where

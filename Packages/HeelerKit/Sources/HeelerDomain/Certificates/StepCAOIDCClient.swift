@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import HeelerCore
 
 /// Injectable interactive browser auth session so OIDC flows can be unit-tested without UIKit.
@@ -93,7 +96,13 @@ package struct StepCAOIDCClient: Sendable {
 
     private static func numericClaim(_ value: Any?) -> Double? {
         guard let num = value as? NSNumber else { return nil }
+        #if canImport(Darwin)
         guard CFGetTypeID(num) != CFBooleanGetTypeID() else { return nil }
+        #else
+        // Corelibs JSONSerialization hands back `true` and `false` as the
+        // NSNumber subclass `NSNumber(value: true)` is.
+        guard type(of: num) != type(of: NSNumber(value: true)) else { return nil }
+        #endif
         let d = Double(truncating: num)
         return d.isFinite ? d : nil
     }

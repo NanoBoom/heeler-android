@@ -286,9 +286,16 @@ package final class ChatImageThumbnails {
             if let kept = cache.image(for: key) { return .image(kept, stamp) }
             guard request.readsWhole || stamp.size <= automaticBytes else { return .large(stamp.size) }
             let data = try await source.read(request.path, stamp, turn)
+            #if canImport(ImageIO)
             let decoded = try await ChatImagePreviewDecoder.shared.decode(data, maximumPixelSize: maximumPixelSize)
             let image = HeelerPlatformImageFactory.make(cgImage: decoded)
             cache.insert(image, cost: decoded.bytesPerRow * decoded.height, for: key)
+            #else
+            guard data.count <= ChatImagePreviewReader.maximumBytes else { throw ChatImagePreviewError.invalidImage }
+            let image = try HeelerPlatformImageFactory.decode(data, maximumPixelSize: maximumPixelSize)
+            try Task.checkCancellation()
+            cache.insert(image, cost: image.byteCount, for: key)
+            #endif
             return .image(image, stamp)
         } catch let error as ChatImagePreviewError {
             return .failed(error.thumbnailMessage, reachedHost: true)

@@ -13,7 +13,14 @@ import Observation
 /// the old Ghostty surface cannot be trusted to draw again (#141), which is
 /// why the recovery replaces it.
 package struct TerminalLastFrame {
-    package let image: CGImage
+    #if canImport(CoreGraphics)
+    package typealias Picture = CGImage
+    #else
+    /// Off Apple, the host app's own snapshot (on Android, a `Bitmap`).
+    package typealias Picture = HeelerPlatformImage
+    #endif
+
+    package let image: Picture
     /// Pixels per point, to draw the picture at the size it was taken.
     package let scale: CGFloat
     /// When the picture must give way, set the first time it stands in. A
@@ -21,7 +28,7 @@ package struct TerminalLastFrame {
     /// the user looks at it, not on how long any one store shows it.
     var until: ContinuousClock.Instant?
 
-    package init(image: CGImage, scale: CGFloat) {
+    package init(image: Picture, scale: CGFloat) {
         self.image = image
         self.scale = scale
     }

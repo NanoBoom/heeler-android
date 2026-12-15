@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Which Volcengine recognition a recording uses
 /// (https://docs.volcengine.com/docs/6561/2687968). Both take the same

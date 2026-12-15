@@ -98,6 +98,7 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
         maximumThumbnailPixelSize: Int = 120
     ) -> Preview {
         let thumbnail: HeelerPlatformImage?
+        #if canImport(ImageIO)
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         if let source = CGImageSourceCreateWithURL(prepared.fileURL as CFURL, sourceOptions),
             CGImageSourceGetCount(source) > 0
@@ -116,6 +117,11 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
         } else {
             thumbnail = nil
         }
+        #else
+        thumbnail = (try? Data(contentsOf: prepared.fileURL)).flatMap {
+            try? HeelerPlatformImageFactory.decode($0, maximumPixelSize: maximumThumbnailPixelSize)
+        }
+        #endif
         return Preview(
             fileURL: prepared.fileURL,
             pixelWidth: prepared.pixelWidth,
@@ -131,6 +137,7 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
         from prepared: PreparedFile,
         maximumThumbnailPixelSize: Int = 120
     ) async -> Preview {
+        #if canImport(AVFoundation)
         let asset = AVURLAsset(url: prepared.fileURL)
         var durationSeconds: Double?
         if let duration = try? await asset.load(.duration) {
@@ -167,6 +174,16 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
             byteCount: prepared.byteCount,
             thumbnail: thumbnail,
             durationSeconds: durationSeconds)
+        #else
+        let video = await videoReader?(prepared.fileURL, maximumThumbnailPixelSize)
+        return Preview(
+            fileURL: prepared.fileURL,
+            pixelWidth: video?.pixelWidth ?? 0,
+            pixelHeight: video?.pixelHeight ?? 0,
+            byteCount: prepared.byteCount,
+            thumbnail: video?.thumbnail,
+            durationSeconds: video?.durationSeconds)
+        #endif
     }
 
     package static func title(at index: Int) -> String {
@@ -270,3 +287,31 @@ package struct ComposerImageAttachment: Identifiable, Equatable, Sendable {
         }
     }
 }
+
+#if !canImport(AVFoundation)
+extension ComposerImageAttachment {
+    /// What the host app read from a video file, each part nil or 0 where
+    /// it could not: its length, its displayed size, and its first frame.
+    package struct HostVideo: Sendable {
+        package let durationSeconds: Double?
+        package let pixelWidth: Int
+        package let pixelHeight: Int
+        package let thumbnail: HeelerPlatformImage?
+
+        package init(durationSeconds: Double?, pixelWidth: Int, pixelHeight: Int, thumbnail: HeelerPlatformImage?) {
+            self.durationSeconds = durationSeconds
+            self.pixelWidth = pixelWidth
+            self.pixelHeight = pixelHeight
+            self.thumbnail = thumbnail
+        }
+    }
+
+    /// Android has no AVFoundation. The host app installs `videoReader` at
+    /// launch (on Android, `MediaMetadataRetriever`): the rotation applied
+    /// to the size and the first frame, whose long edge fits the given
+    /// pixel size. Until it does, a video's pill has no thumbnail, length
+    /// or size, as when AVFoundation cannot read the file.
+    package nonisolated(unsafe) static var videoReader:
+        (@Sendable (_ file: URL, _ maximumThumbnailPixelSize: Int) async -> HostVideo)?
+}
+#endif

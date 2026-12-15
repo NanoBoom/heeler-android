@@ -22,6 +22,7 @@ package protocol PushRegistrationClient: Sendable {
     @MainActor func registerForRemoteNotifications()
 }
 
+#if canImport(UserNotifications)
 package struct SystemPushRegistrationClient: PushRegistrationClient {
     package func authorizationStatus() async -> UNAuthorizationStatus {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
@@ -38,6 +39,34 @@ package struct SystemPushRegistrationClient: PushRegistrationClient {
         #endif
     }
 }
+#else
+/// `UNAuthorizationStatus`'s cases, for platforms without UserNotifications.
+package enum UNAuthorizationStatus: Sendable {
+    case notDetermined, denied, authorized, provisional, ephemeral
+}
+
+/// Android and Linux have no `UNUserNotificationCenter`. The host app
+/// installs `backend` at launch (on Android, the POST_NOTIFICATIONS
+/// permission and its push registration, which hands the token to
+/// `PushRegistrationStore.deviceTokenDidArrive`). Until it does, nothing
+/// has been asked, asking throws, and nothing registers.
+package struct SystemPushRegistrationClient: PushRegistrationClient {
+    package nonisolated(unsafe) static var backend: (any PushRegistrationClient)?
+
+    package func authorizationStatus() async -> UNAuthorizationStatus {
+        await Self.backend?.authorizationStatus() ?? .notDetermined
+    }
+
+    package func requestAuthorization() async throws -> Bool {
+        guard let backend = Self.backend else { throw PlatformServiceUnavailable("Notifications") }
+        return try await backend.requestAuthorization()
+    }
+
+    @MainActor package func registerForRemoteNotifications() {
+        Self.backend?.registerForRemoteNotifications()
+    }
+}
+#endif
 
 /// App-side push bootstrap (#71): asks for notification permission, registers
 /// with APNs, and captures the device token that Notification Registration

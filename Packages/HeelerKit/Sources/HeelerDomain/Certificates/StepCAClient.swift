@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 #if canImport(Security)
 import Security
 #endif
@@ -41,6 +44,16 @@ package final class EphemeralStepCAHTTPTransport: StepCAHTTPTransport {
     }
 
     package func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        #if !canImport(Security)
+        // Corelibs URLSession gives the delegate no server-trust challenge:
+        // curl trusts the system's CAs and nothing else. Every other mode
+        // then accepts a subset of what it accepts on Apple platforms; a
+        // pinned root that must be the only anchor cannot be honored, so it
+        // fails closed. The host app can pass a `StepCAHTTPTransport` that pins.
+        if case .pinnedRoot(_, allowSystemTrust: false) = trustMode {
+            throw PlatformServiceUnavailable("Pinned certificate authority trust")
+        }
+        #endif
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
@@ -89,6 +102,7 @@ package final class EphemeralStepCAHTTPTransport: StepCAHTTPTransport {
             completionHandler(nil)
         }
 
+        #if canImport(Security)
         func urlSession(
             _ session: URLSession,
             didReceive challenge: URLAuthenticationChallenge,
@@ -132,6 +146,7 @@ package final class EphemeralStepCAHTTPTransport: StepCAHTTPTransport {
                 completionHandler(.performDefaultHandling, nil)
             }
         }
+        #endif
     }
 }
 

@@ -116,6 +116,7 @@ package enum AgentCloseRequest: Equatable, Sendable {
     }
 }
 
+#if canImport(SwiftUI)
 package struct AgentCloseConfirmation {
     package let title: String
     package let isPresented: Binding<Bool>
@@ -170,3 +171,4 @@ package struct AgentCloseConfirmation {
         }
     }
 }
+#endif

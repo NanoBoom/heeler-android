@@ -14,6 +14,7 @@ package struct TerminalSizeNotice: Equatable {
     package var server: TerminalSizeReport.Grid
     package var phase: Phase
 
+    #if canImport(SwiftUI)
     package static func edge(forViewport viewport: String) -> VerticalEdge {
         var totalRows = 1
         var lastTextRow = -1
@@ -32,6 +33,7 @@ package struct TerminalSizeNotice: Equatable {
         if hasNonWhitespace { lastTextRow = rowIndex }
         return lastTextRow < totalRows / 2 ? .bottom : .top
     }
+    #endif
 
     package init(
         server: TerminalSizeReport.Grid,

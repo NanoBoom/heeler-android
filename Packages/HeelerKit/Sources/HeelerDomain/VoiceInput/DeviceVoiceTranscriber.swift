@@ -51,6 +51,7 @@ package enum VoiceInputModelStatus: Equatable, Sendable {
     case installed
 }
 
+#if canImport(Speech)
 /// `DictationTranscriber`, the model behind the keyboard's dictation, with
 /// its short-dictation preset: punctuation, and words that are revised as
 /// more is heard. One language per recording; English words inside Chinese
@@ -211,3 +212,64 @@ package final class DeviceVoiceTranscriber: VoiceStreamRecognizer {
         return DictationTranscriber(locale: locale, preset: .progressiveShortDictation)
     }
 }
+#else
+/// Android and Linux have no `SpeechAnalyzer`. The host app installs
+/// `backend` at launch (on Android, an on-device `SpeechRecognizer`). Until
+/// it does, the device has no recognizer of its own: starting and
+/// downloading throw `.unavailable`, and no language is supported.
+@MainActor
+package final class DeviceVoiceTranscriber: VoiceStreamRecognizer {
+    /// The device's own recognition, as the host app supplies it.
+    @MainActor
+    package protocol Backend {
+        /// A recognizer for one recording in `language` (BCP 47), biased
+        /// toward `keywords`. It hears `VoicePCM` samples, and its `start`
+        /// throws `DeviceVoiceTranscriberError`.
+        func recognizer(language: String, keywords: [String]) -> any VoiceStreamRecognizer
+        func supportedLanguages() async -> [String]
+        func supportedLanguage(equivalentTo identifier: String) async -> String?
+        func modelStatus(for identifier: String) async -> VoiceInputModelStatus
+        func downloadModel(for identifier: String, progress: @escaping @MainActor (Double) -> Void) async throws
+    }
+
+    package static var backend: (any Backend)?
+
+    private let recognizer: (any VoiceStreamRecognizer)?
+
+    package init(language: String, keywords: [String]) {
+        recognizer = Self.backend?.recognizer(language: language, keywords: keywords)
+    }
+
+    package func start(onText: @escaping @MainActor (VoiceHeard) -> Void) async throws -> VoiceAudioSink {
+        guard let recognizer else { throw DeviceVoiceTranscriberError.unavailable }
+        return try await recognizer.start(onText: onText)
+    }
+
+    package func finish() async throws -> String {
+        try await recognizer?.finish() ?? ""
+    }
+
+    package func cancel() {
+        recognizer?.cancel()
+    }
+
+    package static func supportedLanguages() async -> [String] {
+        await backend?.supportedLanguages() ?? []
+    }
+
+    package static func supportedLanguage(equivalentTo identifier: String) async -> String? {
+        await backend?.supportedLanguage(equivalentTo: identifier)
+    }
+
+    package static func modelStatus(for identifier: String) async -> VoiceInputModelStatus {
+        await backend?.modelStatus(for: identifier) ?? .unsupported
+    }
+
+    package static func downloadModel(
+        for identifier: String, progress: @escaping @MainActor (Double) -> Void
+    ) async throws {
+        guard let backend else { throw DeviceVoiceTranscriberError.unavailable }
+        try await backend.downloadModel(for: identifier, progress: progress)
+    }
+}
+#endif

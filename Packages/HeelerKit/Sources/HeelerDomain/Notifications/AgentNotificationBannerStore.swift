@@ -213,3 +213,19 @@ package final class AgentNotificationBannerStore {
         }
     }
 }
+
+#if !canImport(AudioToolbox)
+extension AgentNotificationBannerStore {
+    /// Android has no AudioToolbox. The host app installs `alertSound` at
+    /// launch (on Android, the default notification tone). Until it does,
+    /// banners show without a sound.
+    package static var alertSound: (@MainActor () -> Void)?
+}
+
+/// The banner's default sound off Apple: the host's alert tone, whichever
+/// Apple system sound was named.
+@MainActor
+private func AudioServicesPlayAlertSound(_: UInt32) {
+    AgentNotificationBannerStore.alertSound?()
+}
+#endif

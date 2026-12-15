@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Synchronization
 
 /// One open WebSocket, so a streaming service's exchange is tested without
@@ -104,6 +107,15 @@ private final class VoiceWebSocketHandshake: NSObject, URLSessionWebSocketDelega
     ) {
         resume(.success(()))
     }
+
+    #if canImport(FoundationNetworking)
+    /// Corelibs requires this, which Apple's delegate leaves out. A close
+    /// after the handshake changes nothing here; `receive` reports it.
+    func urlSession(
+        _: URLSession, webSocketTask _: URLSessionWebSocketTask,
+        didCloseWith _: URLSessionWebSocketTask.CloseCode, reason _: Data?
+    ) {}
+    #endif
 
     func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         if let response = task.response as? HTTPURLResponse, response.statusCode != 101 {
