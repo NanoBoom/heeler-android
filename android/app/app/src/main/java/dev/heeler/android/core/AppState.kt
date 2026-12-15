@@ -43,6 +43,9 @@ object AppState : HeelerListener {
     val terminals: StateFlow<Map<Int, TerminalState>> = _terminals.asStateFlow()
     private val _chats = MutableStateFlow<Map<Int, ChatState>>(emptyMap())
     val chats: StateFlow<Map<Int, ChatState>> = _chats.asStateFlow()
+    /** `warning` events not yet dismissed, one per code. */
+    private val _warnings = MutableStateFlow<Map<String, String>>(emptyMap())
+    val warnings: StateFlow<Map<String, String>> = _warnings.asStateFlow()
 
     private val nextId = AtomicInteger(1)
     private val pending = mutableMapOf<Int, CompletableDeferred<JSONObject>>()
@@ -146,8 +149,19 @@ object AppState : HeelerListener {
                 _terminals.update { if (state.status == TerminalStatus.CLOSED) it - state.terminal else it + (state.terminal to state) }
             }
             "chat" -> Parse.chat(event).let { state -> _chats.update { it + (state.chat to state) } }
+            "warning" -> {
+                val code = event.optString("code")
+                _warnings.update { it + (code to (event.str("message") ?: warningText(code))) }
+            }
             else -> Log.i(TAG, "ignored event ${event.optString("type")}")
         }
+    }
+
+    fun dismissWarning(code: String) = _warnings.update { it - code }
+
+    private fun warningText(code: String) = when (code) {
+        "settingsNotPersisted" -> "Heeler could not save its settings. Hosts added now may be gone after a restart."
+        else -> "Heeler reported a problem ($code)."
     }
 
     /** Drops the last Add Host's snapshot, so the next one shown is the new run's. */

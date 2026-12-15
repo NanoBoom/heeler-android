@@ -14,6 +14,13 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -111,7 +118,9 @@ private fun Home(nav: NavHostController) {
     var tab by rememberSaveable { mutableStateOf(Tab.AGENTS) }
     Scaffold(
         bottomBar = {
-            NavigationBar {
+            Column {
+                Warnings()
+                NavigationBar {
                 Tab.entries.forEach {
                     NavigationBarItem(
                         selected = tab == it,
@@ -121,6 +130,7 @@ private fun Home(nav: NavHostController) {
                     )
                 }
             }
+            }
         },
     ) { padding ->
         val modifier = Modifier.padding(bottom = padding.calculateBottomPadding())
@@ -128,6 +138,20 @@ private fun Home(nav: NavHostController) {
             Tab.AGENTS -> AgentsTab(nav, modifier)
             Tab.TERMINALS -> TerminalsTab(nav, modifier)
             Tab.HOSTS -> HostsTab(nav, modifier)
+        }
+    }
+}
+
+/** The core's `warning` events, as banners that do not block anything. */
+@Composable
+private fun Warnings() {
+    val warnings by AppState.warnings.collectAsState()
+    warnings.forEach { (code, message) ->
+        Surface(color = MaterialTheme.colorScheme.errorContainer) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { AppState.dismissWarning(code) }) { Text("OK") }
+            }
         }
     }
 }
