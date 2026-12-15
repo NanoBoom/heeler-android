@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -141,6 +142,7 @@ private var fontSizePx = 0
 @Composable
 fun TerminalSurface(hostId: String, paneId: String, agent: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val window = LocalView.current
     val scope = rememberCoroutineScope()
     val modifiers = remember { Modifiers() }
     val remote = remember(hostId, paneId) { RemoteTerminal(hostId, paneId, scope) }
@@ -148,7 +150,14 @@ fun TerminalSurface(hostId: String, paneId: String, agent: Boolean, modifier: Mo
     val state = remote.number?.let { terminals[it] }
     var view by remember { mutableStateOf<TerminalView?>(null) }
 
-    DisposableEffect(remote) { onDispose { remote.close() } }
+    DisposableEffect(remote) {
+        onDispose {
+            remote.close()
+            // The keyboard belongs to the terminal view; leaving the screen must take it along.
+            // The terminal view is detached by now, so use the window's token.
+            context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(window.windowToken, 0)
+        }
+    }
 
     Column(modifier) {
         Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
