@@ -1,4 +1,8 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#else
+import Foundation
+#endif
 import Observation
 
 /// A picture of a terminal as it last drew, taken as its scene left the

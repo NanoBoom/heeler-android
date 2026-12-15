@@ -1,4 +1,10 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 
 /// Which end of a connection a codec serves. RFC 6455 has a client mask every

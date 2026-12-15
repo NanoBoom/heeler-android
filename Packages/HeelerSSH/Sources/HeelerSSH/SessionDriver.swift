@@ -1,6 +1,12 @@
 import CLibSSH2
 import CHeelerSSHSupport
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 import Synchronization
 
@@ -4963,7 +4969,7 @@ actor SessionDriver {
             let toInnerEmpty = toInnerOffset >= toInner.count
             let toOuterEmpty = toOuterOffset >= toOuter.count
             if outerEOF, toInnerEmpty {
-                _ = Darwin.shutdown(bridgeDescriptor, SHUT_WR)
+                _ = Darwin.shutdown(bridgeDescriptor, Int32(SHUT_WR))
             }
             if innerEOF, toOuterEmpty { return }
 

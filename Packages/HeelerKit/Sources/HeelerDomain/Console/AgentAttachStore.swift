@@ -3,7 +3,9 @@ import Observation
 #if canImport(UIKit)
 import UIKit
 #endif
+#if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
+#endif
 import HeelerCore
 
 package typealias AttachmentStageProgressHandler = @Sendable (AttachmentStageProgress) async -> Void

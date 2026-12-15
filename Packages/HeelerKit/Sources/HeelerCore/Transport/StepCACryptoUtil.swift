@@ -1,6 +1,12 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
+#if canImport(Security)
 import Security
+#endif
 
 package enum StepCACryptoUtil {
     package enum CryptoError: Error, Equatable, Sendable {

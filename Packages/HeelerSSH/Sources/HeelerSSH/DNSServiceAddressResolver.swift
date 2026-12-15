@@ -1,7 +1,15 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Dispatch
 import Foundation
+#if canImport(dnssd)
 import dnssd
+#endif
 
 protocol SocketAddressResolving: Sendable {
     func resolve(
@@ -9,6 +17,10 @@ protocol SocketAddressResolving: Sendable {
         until deadline: ContinuousClock.Instant
     ) async throws -> [SocketAddress]
 }
+
+#if canImport(dnssd)
+/// The address resolver of the platform.
+typealias SystemAddressResolver = DNSServiceAddressResolver
 
 struct DNSServiceAddressResolver: SocketAddressResolving {
     private let functions: DNSServiceFunctions
@@ -328,6 +340,78 @@ private let dnsServiceAddressCallback: DNSServiceGetAddrInfoReply = {
         .takeUnretainedValue()
         .receive(flags: flags, error: error, address: address)
 }
+#else
+/// The address resolver of the platform: `getaddrinfo` where Apple's DNS
+/// Service API does not exist (Android, Linux).
+typealias SystemAddressResolver = GetAddrInfoAddressResolver
+
+struct GetAddrInfoAddressResolver: SocketAddressResolving {
+    func resolve(
+        _ endpoint: SSHEndpoint,
+        until deadline: ContinuousClock.Instant
+    ) async throws -> [SocketAddress] {
+        if Task.isCancelled { throw SSHError.cancelled }
+        if ContinuousClock.now >= deadline { throw SSHError.timedOut }
+        if let numericAddress = SocketAddress.numeric(host: endpoint.host, port: endpoint.port) {
+            return [numericAddress]
+        }
+        // getaddrinfo blocks and cannot be cancelled, so it runs outside the
+        // task; whichever of the lookup and the deadline lands first answers.
+        let answer = ResumeOnce()
+        let (host, port) = (endpoint.host, endpoint.port)
+        return try await withCheckedThrowingContinuation { continuation in
+            answer.set(continuation)
+            DispatchQueue.global().async {
+                answer.resume(with: Self.lookUp(host: host, port: port))
+            }
+            let wait = ContinuousClock.now.duration(to: deadline).components
+            let nanoseconds = Int(wait.seconds) * 1_000_000_000 + Int(wait.attoseconds / 1_000_000_000)
+            DispatchQueue.global().asyncAfter(deadline: .now() + .nanoseconds(max(0, nanoseconds))) {
+                answer.resume(with: .failure(SSHError.timedOut))
+            }
+        }
+    }
+
+    private static func lookUp(host: String, port: UInt16) -> Result<[SocketAddress], Error> {
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = Int32(SOCK_STREAM)
+        var list: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &list) == 0 else {
+            return .failure(SSHError.connectionFailed)
+        }
+        defer { freeaddrinfo(list) }
+        var addresses: [SocketAddress] = []
+        var next = list
+        while let entry = next {
+            if let address = entry.pointee.ai_addr, let resolved = SocketAddress(address, port: port),
+                !addresses.contains(resolved)
+            {
+                addresses.append(resolved)
+            }
+            next = entry.pointee.ai_next
+        }
+        return addresses.isEmpty ? .failure(SSHError.connectionFailed) : .success(addresses)
+    }
+}
+
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<[SocketAddress], Error>?
+
+    func set(_ continuation: CheckedContinuation<[SocketAddress], Error>) {
+        lock.withLock { self.continuation = continuation }
+    }
+
+    func resume(with result: Result<[SocketAddress], Error>) {
+        let pending = lock.withLock { () -> CheckedContinuation<[SocketAddress], Error>? in
+            defer { continuation = nil }
+            return continuation
+        }
+        pending?.resume(with: result)
+    }
+}
+#endif
 
 private extension SocketAddress {
     init?(_ address: UnsafePointer<sockaddr>, port: UInt16) {
@@ -340,7 +424,7 @@ private extension SocketAddress {
             self.init(
                 family: AF_INET,
                 type: SOCK_STREAM,
-                protocol: IPPROTO_TCP,
+                protocol: Int32(IPPROTO_TCP),
                 bytes: Data(bytes: &value, count: MemoryLayout<sockaddr_in>.size))
         case AF_INET6:
             var value = UnsafeRawPointer(address)
@@ -350,7 +434,7 @@ private extension SocketAddress {
             self.init(
                 family: AF_INET6,
                 type: SOCK_STREAM,
-                protocol: IPPROTO_TCP,
+                protocol: Int32(IPPROTO_TCP),
                 bytes: Data(bytes: &value, count: MemoryLayout<sockaddr_in6>.size))
         default:
             return nil
@@ -361,28 +445,32 @@ private extension SocketAddress {
         var ipv4 = in_addr()
         if inet_pton(AF_INET, host, &ipv4) == 1 {
             var address = sockaddr_in()
+            #if canImport(Darwin)
             address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            #endif
             address.sin_family = sa_family_t(AF_INET)
             address.sin_port = port.bigEndian
             address.sin_addr = ipv4
             return SocketAddress(
                 family: AF_INET,
                 type: SOCK_STREAM,
-                protocol: IPPROTO_TCP,
+                protocol: Int32(IPPROTO_TCP),
                 bytes: Data(bytes: &address, count: MemoryLayout<sockaddr_in>.size))
         }
 
         var ipv6 = in6_addr()
         if inet_pton(AF_INET6, host, &ipv6) == 1 {
             var address = sockaddr_in6()
+            #if canImport(Darwin)
             address.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+            #endif
             address.sin6_family = sa_family_t(AF_INET6)
             address.sin6_port = port.bigEndian
             address.sin6_addr = ipv6
             return SocketAddress(
                 family: AF_INET6,
                 type: SOCK_STREAM,
-                protocol: IPPROTO_TCP,
+                protocol: Int32(IPPROTO_TCP),
                 bytes: Data(bytes: &address, count: MemoryLayout<sockaddr_in6>.size))
         }
         return nil

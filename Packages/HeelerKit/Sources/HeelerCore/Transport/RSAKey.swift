@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Security)
 import Security
+#endif
 
 /// An RSA SSH identity for Hosts that require RSA-SHA2 authentication. The
 /// private PKCS#1 bytes are persisted only by `RSAKeyStore`; this value keeps

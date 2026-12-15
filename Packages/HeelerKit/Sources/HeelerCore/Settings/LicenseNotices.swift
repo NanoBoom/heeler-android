@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 package enum PackedResourceArchive {
     package static func unpack(_ compressed: Data) -> [String: Data]? {

@@ -1,7 +1,15 @@
+#if canImport(AVFoundation)
 import AVFoundation
+#endif
+#if canImport(CoreGraphics)
 import CoreGraphics
+#else
 import Foundation
+#endif
+import Foundation
+#if canImport(ImageIO)
 import ImageIO
+#endif
 import HeelerCore
 
 /// One image or video attached to the Composer's draft, displayed as a compact

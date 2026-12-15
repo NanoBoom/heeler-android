@@ -1,6 +1,10 @@
+#if canImport(AVFoundation)
 @preconcurrency import AVFoundation
+#endif
 import Foundation
+#if canImport(Speech)
 @preconcurrency import Speech
+#endif
 
 /// Why the device's own recognition could not start.
 package enum DeviceVoiceTranscriberError: Error, Equatable, Sendable {

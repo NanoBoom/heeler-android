@@ -1,6 +1,8 @@
 import Foundation
 import Observation
+#if canImport(os)
 import os
+#endif
 import HeelerExtensionCore
 import HeelerCore
 import HeelerTransport

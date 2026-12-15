@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(OSLog)
 import OSLog
+#endif
 import HeelerCore
 
 /// Chat's on-device cache: one JSON document per conversation under

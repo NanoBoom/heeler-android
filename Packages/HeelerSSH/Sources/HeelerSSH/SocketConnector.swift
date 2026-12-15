@@ -1,4 +1,10 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Dispatch
 import Foundation
 import Synchronization
@@ -32,16 +38,11 @@ enum SocketConnector {
                     var one: Int32 = 1
                     _ = setsockopt(
                         descriptor,
-                        IPPROTO_TCP,
-                        TCP_NODELAY,
+                        Int32(IPPROTO_TCP),
+                        Int32(TCP_NODELAY),
                         &one,
                         socklen_t(MemoryLayout<Int32>.size))
-                    _ = setsockopt(
-                        descriptor,
-                        SOL_SOCKET,
-                        SO_NOSIGPIPE,
-                        &one,
-                        socklen_t(MemoryLayout<Int32>.size))
+                    _ = suppressSIGPIPE(descriptor)
                     _ = setsockopt(
                         descriptor,
                         SOL_SOCKET,
@@ -51,22 +52,22 @@ enum SocketConnector {
                     var keepIdle: Int32 = 15
                     _ = setsockopt(
                         descriptor,
-                        IPPROTO_TCP,
+                        Int32(IPPROTO_TCP),
                         TCP_KEEPALIVE,
                         &keepIdle,
                         socklen_t(MemoryLayout<Int32>.size))
                     var keepInterval: Int32 = 5
                     _ = setsockopt(
                         descriptor,
-                        IPPROTO_TCP,
-                        TCP_KEEPINTVL,
+                        Int32(IPPROTO_TCP),
+                        Int32(TCP_KEEPINTVL),
                         &keepInterval,
                         socklen_t(MemoryLayout<Int32>.size))
                     var keepCount: Int32 = 3
                     _ = setsockopt(
                         descriptor,
-                        IPPROTO_TCP,
-                        TCP_KEEPCNT,
+                        Int32(IPPROTO_TCP),
+                        Int32(TCP_KEEPCNT),
                         &keepCount,
                         socklen_t(MemoryLayout<Int32>.size))
                     #if canImport(Darwin)
@@ -129,7 +130,7 @@ enum SocketConnector {
         try await connect(
             to: endpoint,
             until: deadline,
-            resolver: DNSServiceAddressResolver(),
+            resolver: SystemAddressResolver(),
             operations: .live(),
             useAddressCache: true)
     }

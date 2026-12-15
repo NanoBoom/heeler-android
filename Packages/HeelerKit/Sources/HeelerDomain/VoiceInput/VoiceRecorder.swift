@@ -1,6 +1,10 @@
+#if canImport(AVFoundation)
 @preconcurrency import AVFoundation
+#endif
 import Foundation
+#if canImport(OSLog)
 import OSLog
+#endif
 import Synchronization
 
 /// One finished recording: 16 kHz mono 16-bit WAV, held in memory until its

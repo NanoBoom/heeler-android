@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 package enum DeviceKeyCertificateError: LocalizedError, Equatable, Sendable {

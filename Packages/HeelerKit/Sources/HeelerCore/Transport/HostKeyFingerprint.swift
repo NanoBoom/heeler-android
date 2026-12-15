@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 /// An OpenSSH-style host key fingerprint: SHA-256 over the SSH wire-format

@@ -1,6 +1,12 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#else
 import Foundation
+#endif
+import Foundation
+#if canImport(SwiftUI)
 import SwiftUI
+#endif
 
 package enum AgentComposerKeyboardPresentation: Equatable, Sendable {
     case hidden

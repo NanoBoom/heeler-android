@@ -1,4 +1,10 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 
 /// A connected byte stream to an SSH server that something outside this
@@ -20,17 +26,11 @@ public final class SSHExternalStream: SSHByteTransport, @unchecked Sendable {
     /// option cannot be set.
     public init(descriptor: Int32, release: (@Sendable () -> Void)? = nil) throws {
         guard descriptor >= 0 else { throw SSHError.connectionFailed }
-        var enabled: Int32 = 1
         let flags = fcntl(descriptor, F_GETFL, 0)
         guard
             flags >= 0,
             fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0,
-            setsockopt(
-                descriptor,
-                SOL_SOCKET,
-                SO_NOSIGPIPE,
-                &enabled,
-                socklen_t(MemoryLayout<Int32>.size)) == 0
+            suppressSIGPIPE(descriptor)
         else {
             Darwin.close(descriptor)
             release?()

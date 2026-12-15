@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// Whether the adapter can read a rollout, decided by its first line
 /// (docs/research/codex-rollout-format.md, "Dialect detection").

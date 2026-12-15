@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
+#endif
 
 package struct PreparedFile: Sendable, Equatable {
     package let fileURL: URL

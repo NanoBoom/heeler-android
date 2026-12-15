@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Security)
 import Security
+#endif
 
 /// Where secret bytes live. The real implementation is the Keychain; the
 /// protocol keeps key management testable where the real Keychain is
@@ -38,8 +40,14 @@ package final class VolatileSecretStore: SecretStore, @unchecked Sendable {
     }
 }
 
+#if !canImport(Security)
+package typealias OSStatus = Int32
+#endif
+
 package enum KeychainError: Error, Equatable {
     case unexpectedStatus(OSStatus)
+    /// No platform secret store was installed (Android and Linux only).
+    case noBackend
 }
 
 /// Optional hook installed by the main app under `--perf-trace` so synchronous
@@ -50,6 +58,7 @@ package enum KeychainSecretTrace {
         (@Sendable (_ service: String, _ isAll: Bool, _ body: () -> OSStatus) -> OSStatus)?
 }
 
+#if canImport(Security)
 /// Generic-password Keychain items under one service. Items are scoped to
 /// this device only (`ThisDeviceOnly`): the device key must never migrate to
 /// another device via backup or iCloud Keychain.
@@ -160,3 +169,41 @@ package struct KeychainSecretStore: SecretStore {
         self.accessGroup = accessGroup
     }
 }
+#else
+/// Android and Linux have no Keychain. The host app installs `backend` at
+/// launch (on Android, storage sealed by an Android Keystore key). Until it
+/// does, every call throws, so a secret is never kept somewhere weaker.
+package struct KeychainSecretStore: SecretStore {
+    package nonisolated(unsafe) static var backend:
+        (@Sendable (_ service: String, _ accessGroup: String?) -> any SecretStore)?
+
+    package let service: String
+    package var accessGroup: String?
+
+    package init(service: String, accessGroup: String? = nil) {
+        self.service = service
+        self.accessGroup = accessGroup
+    }
+
+    package func read(account: String) throws -> Data? {
+        try store().read(account: account)
+    }
+
+    package func readAll() throws -> [String: Data] {
+        try store().readAll()
+    }
+
+    package func write(_ secret: Data, account: String) throws {
+        try store().write(secret, account: account)
+    }
+
+    package func removeSecret(account: String) throws {
+        try store().removeSecret(account: account)
+    }
+
+    private func store() throws -> any SecretStore {
+        guard let backend = Self.backend else { throw KeychainError.noBackend }
+        return backend(service, accessGroup)
+    }
+}
+#endif

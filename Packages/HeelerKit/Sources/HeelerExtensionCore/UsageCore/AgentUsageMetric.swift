@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 package enum AgentUsageMetric: String, CaseIterable, Identifiable, Sendable {
     case cost

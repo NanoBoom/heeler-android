@@ -1,4 +1,10 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 
 final class SessionSocket: @unchecked Sendable {
@@ -36,7 +42,7 @@ final class SessionSocket: @unchecked Sendable {
             if waits == 0 {
                 Darwin.close(descriptor)
             } else {
-                Darwin.shutdown(descriptor, SHUT_RDWR)
+                Darwin.shutdown(descriptor, Int32(SHUT_RDWR))
             }
         }
     }

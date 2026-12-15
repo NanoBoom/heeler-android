@@ -1,4 +1,6 @@
+#if canImport(AudioToolbox)
 import AudioToolbox
+#endif
 import Foundation
 import Observation
 import HeelerExtensionCore

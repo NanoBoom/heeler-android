@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(OSLog)
 import OSLog
+#endif
 
 /// Which routes are worth a look for a Host that settled on a slower one
 /// (ADR 0058).

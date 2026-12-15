@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Network)
 import Network
+#endif
 import Observation
 
 /// A machine found on the local network by Bonjour. It names the service,

@@ -1,6 +1,12 @@
 import CHeelerSSHSupport
 import CLibSSH2
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Dispatch
 import Foundation
 import Synchronization

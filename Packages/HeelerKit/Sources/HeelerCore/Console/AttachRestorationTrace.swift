@@ -1,6 +1,8 @@
 #if DEBUG
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// Debug-only timing markers for one Agent Detail Attach pipeline.
 ///

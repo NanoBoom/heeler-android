@@ -1,4 +1,10 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 
 /// The package-private transport seam used by nested SSH sessions. The inner
@@ -114,15 +120,7 @@ final class DirectTCPIPByteTransport: SSHByteTransport, @unchecked Sendable {
     }
 
     private static func disableSIGPIPE(_ descriptor: Int32) throws {
-        var enabled: Int32 = 1
-        guard
-            setsockopt(
-                descriptor,
-                SOL_SOCKET,
-                SO_NOSIGPIPE,
-                &enabled,
-                socklen_t(MemoryLayout<Int32>.size)) == 0
-        else {
+        guard suppressSIGPIPE(descriptor) else {
             throw SSHError.connectionFailed
         }
     }

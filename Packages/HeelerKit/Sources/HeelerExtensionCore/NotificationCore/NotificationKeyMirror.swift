@@ -17,8 +17,14 @@ import Foundation
 /// Keychain remains the source of truth; the mirror is a best-effort cache
 /// and every failure degrades to "no mirrored records", never an error.
 package enum SharedAppGroupContainer {
+    #if canImport(Darwin)
     package static let sharedURL: URL? = FileManager.default.containerURL(
         forSecurityApplicationGroupIdentifier: NotificationKeyStore.sharedAccessGroup)
+    #else
+    /// Android has no app groups; the host app sets its private files
+    /// directory here at launch.
+    package nonisolated(unsafe) static var sharedURL: URL?
+    #endif
 }
 
 package struct NotificationKeyMirror: Sendable {

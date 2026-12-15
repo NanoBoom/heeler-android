@@ -1,6 +1,12 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
+#if canImport(OSLog)
 import OSLog
+#endif
 
 /// Whole Host files kept on this device once Files or a Chat preview has
 /// read them, so opening one again does not download it again (ADR 0059).

@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(OSLog)
 import OSLog
+#endif
 
 /// Drives the Console's Host connections from app activity: the one place
 /// that turns a suspension into a teardown and a foreground return into a

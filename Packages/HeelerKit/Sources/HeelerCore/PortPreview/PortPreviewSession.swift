@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// One open port preview: the sheet over a detail that shows a Host's
 /// `localhost` pages. It owns what the pages travel on, an SSH connection of

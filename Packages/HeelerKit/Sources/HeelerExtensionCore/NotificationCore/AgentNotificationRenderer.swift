@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(UserNotifications)
 import UserNotifications
+#endif
 
 /// What the Notification Service Extension ends up showing: either decrypted
 /// Agent Notification content or the generic fallback banner.
@@ -37,6 +39,7 @@ package enum AgentNotificationRenderer {
             workspace: payload.project, agentKind: payload.agentKind, status: payload.status)
     }
 
+    #if canImport(UserNotifications)
     /// What the extension hands back to iOS: the push's content with the
     /// alert rewritten and the default sound set. iOS plays nothing for an
     /// alert without a sound (#468); with it, the user can still turn sounds
@@ -57,6 +60,7 @@ package enum AgentNotificationRenderer {
         rewritten.sound = .default
         return rewritten
     }
+    #endif
 
     /// The one phrasing of an Agent Notification, shared by the push path
     /// above and the in-app foreground banner (#77) so the wording cannot

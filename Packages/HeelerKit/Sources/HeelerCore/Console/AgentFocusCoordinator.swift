@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 import HeelerExtensionCore
 
 /// One viewed Done cycle gets one attempt. Status transitions, re-entry and

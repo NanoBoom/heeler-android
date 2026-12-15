@@ -1,6 +1,8 @@
 import Foundation
 import Observation
+#if canImport(os)
 import os
+#endif
 import HeelerCore
 
 /// One Host's Accounts for every harness (#621): the one place they are

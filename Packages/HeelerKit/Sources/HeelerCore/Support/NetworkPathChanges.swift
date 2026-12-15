@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Network)
 import Network
+#endif
 import Synchronization
 
 /// The device's network changing under the app: Wi-Fi joined or left, the
@@ -24,6 +26,7 @@ package enum NetworkPathChanges {
             self.defaultInterface = defaultInterface
         }
 
+        #if canImport(Network)
         package init(_ path: NWPath) {
             self.init(
                 isSatisfied: path.status == .satisfied,
@@ -31,6 +34,7 @@ package enum NetworkPathChanges {
                 gateways: path.gateways.map { "\($0)" },
                 defaultInterface: path.status == .satisfied ? path.availableInterfaces.first?.name : nil)
         }
+        #endif
     }
 
     private static let latestDefaultInterface = Mutex<String?>(nil)
@@ -46,6 +50,7 @@ package enum NetworkPathChanges {
         return previous != next
     }
 
+    #if canImport(Network)
     package static func stream() -> AsyncStream<Signature> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let monitor = NWPathMonitor()
@@ -63,4 +68,33 @@ package enum NetworkPathChanges {
             monitor.start(queue: DispatchQueue(label: "dev.bybee.heeler.network-path"))
         }
     }
+    #else
+    private static let observers = Mutex<[UUID: @Sendable (Signature) -> Void]>([:])
+
+    /// Android and Linux have no `NWPathMonitor`, so the host app reports each
+    /// network path it observes (on Android, from `ConnectivityManager`).
+    package static func report(_ next: Signature) {
+        latestDefaultInterface.withLock { $0 = next.defaultInterface }
+        for observer in observers.withLock({ Array($0.values) }) {
+            observer(next)
+        }
+    }
+
+    package static func stream() -> AsyncStream<Signature> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let id = UUID()
+            let last = Mutex<Signature?>(nil)
+            observers.withLock {
+                $0[id] = { next in
+                    let changed = last.withLock { previous in
+                        defer { previous = next }
+                        return isChange(from: previous, to: next)
+                    }
+                    if changed { continuation.yield(next) }
+                }
+            }
+            continuation.onTermination = { _ in observers.withLock { $0[id] = nil } }
+        }
+    }
+    #endif
 }

@@ -1,7 +1,15 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#else
 import Foundation
+#endif
+import Foundation
+#if canImport(ImageIO)
 import ImageIO
+#endif
+#if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
+#endif
 
 package enum PreparedImageFormat: String, Sendable, Equatable {
     case jpeg

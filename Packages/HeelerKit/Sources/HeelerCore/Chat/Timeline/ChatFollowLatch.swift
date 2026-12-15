@@ -1,4 +1,8 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#else
+import Foundation
+#endif
 
 /// Decides whether the Chat timeline keeps itself pinned to the newest
 /// message.

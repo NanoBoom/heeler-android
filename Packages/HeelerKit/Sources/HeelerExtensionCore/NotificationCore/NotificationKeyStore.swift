@@ -1,6 +1,12 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
+#if canImport(Security)
 import Security
+#endif
 
 /// One Host's Notification Key plus what the service extension needs to name
 /// that Host in a rewritten alert. The key id is derived, never stored

@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 package struct AgentUsageReport: Codable, Equatable, Sendable {
     package struct Scan: Codable, Equatable, Sendable {

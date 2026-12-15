@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// The Host Helper version this app build bundles.
 package enum HostHelperCompatibility {

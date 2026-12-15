@@ -1,9 +1,13 @@
 import Foundation
+#if canImport(QuartzCore)
 import QuartzCore
+#endif
 #if canImport(UIKit)
 import UIKit
 #endif
+#if canImport(os)
 import os
+#endif
 import HeelerExtensionCore
 
 /// An opt-in trace for hunting dropped frames.

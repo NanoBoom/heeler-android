@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(SwiftUI)
 import SwiftUI
+#endif
 import HeelerCore
 
 /// One block of an assistant message's Markdown, in reading order: a

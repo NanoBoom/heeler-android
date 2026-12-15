@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Security)
 import Security
+#endif
 import HeelerCore
 
 /// Injectable HTTP transport so `StepCAClient` and `StepCAOIDCClient` are 100% unit-testable.

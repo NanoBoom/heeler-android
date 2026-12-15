@@ -2,6 +2,22 @@
 
 import PackageDescription
 
+// Stand-ins for Apple-only APIs on Android and Linux: swift-crypto for
+// CryptoKit, HeelerPlatformCompat for `os`, QuartzCore's clock and
+// `String(localized:)`. Every file there sees HeelerPlatformCompat without
+// importing it, so no Apple-path source changes to use it.
+let nonApple: TargetDependencyCondition? = .when(platforms: [.android, .linux])
+let nonAppleShims: [Target.Dependency] = [
+    .product(name: "Crypto", package: "swift-crypto", condition: nonApple),
+    .target(name: "HeelerPlatformCompat", condition: nonApple),
+]
+let heelerSwiftSettings: [SwiftSetting] = [
+    .swiftLanguageMode(.v6),
+    .unsafeFlags(
+        ["-Xfrontend", "-import-module", "-Xfrontend", "HeelerPlatformCompat"],
+        .when(platforms: [.android, .linux])),
+]
+
 let package = Package(
     name: "HeelerKit",
     platforms: [
@@ -17,51 +33,49 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../HeelerSSH"),
+        .package(url: "https://github.com/apple/swift-crypto.git", "3.0.0"..<"5.0.0"),
     ],
     targets: [
         .target(
-            name: "HeelerExtensionCore",
+            name: "HeelerPlatformCompat",
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]
+        ),
+        .target(
+            name: "HeelerExtensionCore",
+            dependencies: nonAppleShims,
+            swiftSettings: heelerSwiftSettings
         ),
         .target(
             name: "HeelerCore",
-            dependencies: ["HeelerExtensionCore"],
-            swiftSettings: [
-                .swiftLanguageMode(.v6),
-            ]
+            dependencies: nonAppleShims + ["HeelerExtensionCore"],
+            swiftSettings: heelerSwiftSettings
         ),
         .target(
             name: "HeelerChatCore",
-            dependencies: ["HeelerExtensionCore", "HeelerCore"],
-            swiftSettings: [
-                .swiftLanguageMode(.v6),
-            ]
+            dependencies: nonAppleShims + ["HeelerExtensionCore", "HeelerCore"],
+            swiftSettings: heelerSwiftSettings
         ),
         .target(
             name: "HeelerTransport",
-            dependencies: [
+            dependencies: nonAppleShims + [
                 "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",
                 .product(name: "HeelerSSH", package: "HeelerSSH"),
             ],
-            swiftSettings: [
-                .swiftLanguageMode(.v6),
-            ]
+            swiftSettings: heelerSwiftSettings
         ),
         .target(
             name: "HeelerDomain",
-            dependencies: [
+            dependencies: nonAppleShims + [
                 "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",
                 "HeelerTransport",
             ],
-            swiftSettings: [
-                .swiftLanguageMode(.v6),
-            ]
+            swiftSettings: heelerSwiftSettings
         ),
         .target(
             name: "HeelerCoreTestSupport",

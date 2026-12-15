@@ -1,4 +1,8 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#else
+import Foundation
+#endif
 
 /// The Chat timeline's vertical layout as plain numbers: one height per row,
 /// in display order.

@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 import HeelerCore
 
 /// What Chat's Stop presses in Antigravity CLI after its Esc, for the

@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Network)
 import Network
+#endif
 import Synchronization
 
 /// What carries a preview's pages. For each port a page is opened on, it

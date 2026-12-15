@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
+#endif
 import HeelerCore
 
 package enum ComposerDropItem: Equatable, Sendable {

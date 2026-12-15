@@ -3,7 +3,9 @@ import Observation
 #if canImport(UIKit)
 import UIKit
 #endif
+#if canImport(UserNotifications)
 import UserNotifications
+#endif
 import HeelerCore
 
 /// Which APNs environment this build's device tokens belong to — the `env`
