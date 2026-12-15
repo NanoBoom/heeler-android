@@ -64,7 +64,16 @@ snapshot. Pass the same configuration each time.
   pinned host keys (UserDefaults, under `filesDir/config`) and the sealed
   secrets (`filesDir/secrets`) there.
 - `cacheDir` is `Context.cacheDir`. Swift points `XDG_CACHE_HOME` at it and
-  `TMPDIR` at `cacheDir/tmp`. Kotlin does not set environment variables.
+  `TMPDIR` at `cacheDir/tmp`.
+- Kotlin must also set these environment variables itself, with
+  `android.system.Os.setenv`, **before** `System.loadLibrary("heelerandroid")`:
+  `XDG_CONFIG_HOME` = `filesDir/config`, `XDG_DATA_HOME` = `filesDir/data`,
+  `XDG_CACHE_HOME` = `cacheDir`, `TMPDIR` = `cacheDir/tmp` (directories created
+  first). CoreFoundation reads them when the library loads, so Swift's own
+  `setenv` in `start` comes too late for UserDefaults: it would target the
+  unwritable `/.config`, and every Host would be forgotten when the process
+  dies. Measured on Linux corelibs Foundation; seen on the emulator as Hosts
+  lost after a force-stop.
 - `secretKey` seals the secrets: passwords and the device's SSH key. Generate it
   once, keep it encrypted by an Android Keystore key, and pass the same key on
   every start. With another key, Swift cannot read the secrets written before.
