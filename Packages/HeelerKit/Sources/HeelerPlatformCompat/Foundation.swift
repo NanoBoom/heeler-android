@@ -21,6 +21,24 @@ extension URL {
     public func stopAccessingSecurityScopedResource() {}
 }
 
+// Apple's Foundation splits at the "\n" inside a "\r\n" when the separator is
+// exactly "\n" (a literal search it keeps for compatibility). Corelibs compares
+// whole characters, and "\r\n" is one, so CRLF text would stay one piece.
+// These overloads win over Foundation's generic one and answer as Apple does.
+extension String {
+    public func components(separatedBy separator: String) -> [String] {
+        guard separator == "\n" else { return components(separatedBy: separator[...]) }
+        return unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map { String(Substring($0)) }
+    }
+}
+
+extension Substring {
+    public func components(separatedBy separator: String) -> [String] {
+        guard separator == "\n" else { return components(separatedBy: separator[...]) }
+        return unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map { String(Substring($0)) }
+    }
+}
+
 /// A platform service this build has no implementation of, or whose
 /// implementation the host app has not installed.
 public struct PlatformServiceUnavailable: LocalizedError, Equatable, Sendable {
