@@ -1,0 +1,144 @@
+package dev.heeler.android.core
+
+import android.content.Context
+import android.util.Log
+import dev.heeler.android.BuildConfig
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicInteger
+
+sealed interface CoreState {
+    data object Starting : CoreState
+    data class Ready(val devicePublicKey: String) : CoreState
+    data class Fatal(val message: String) : CoreState
+}
+
+/** A reply with `ok: false` (BRIDGE.md, "Wire format"). */
+class BridgeException(val code: String, override val message: String) : Exception(message)
+
+/**
+ * The app's one view of the core: it starts the core, turns every snapshot
+ * into a [StateFlow], pairs replies with their commands, and routes terminal
+ * output to the open terminal views. Everything here runs on the main thread,
+ * where the core calls back.
+ */
+object AppState : HeelerListener {
+    private const val TAG = "HeelerApp"
+
+    private val _core = MutableStateFlow<CoreState>(CoreState.Starting)
+    val core: StateFlow<CoreState> = _core.asStateFlow()
+    private val _hosts = MutableStateFlow<List<HostRecord>>(emptyList())
+    val hosts: StateFlow<List<HostRecord>> = _hosts.asStateFlow()
+    private val _onboarding = MutableStateFlow<Onboarding?>(null)
+    val onboarding: StateFlow<Onboarding?> = _onboarding.asStateFlow()
+    private val _console = MutableStateFlow<List<ConsoleHost>>(emptyList())
+    val console: StateFlow<List<ConsoleHost>> = _console.asStateFlow()
+    private val _terminals = MutableStateFlow<Map<Int, TerminalState>>(emptyMap())
+    val terminals: StateFlow<Map<Int, TerminalState>> = _terminals.asStateFlow()
+    private val _chats = MutableStateFlow<Map<Int, ChatState>>(emptyMap())
+    val chats: StateFlow<Map<Int, ChatState>> = _chats.asStateFlow()
+
+    private val nextId = AtomicInteger(1)
+    private val pending = mutableMapOf<Int, CompletableDeferred<JSONObject>>()
+    private val sinks = mutableMapOf<Int, (ByteArray) -> Unit>()
+    /** Output that came before its view was bound, kept until it is. */
+    private val early = mutableMapOf<Int, MutableList<ByteArray>>()
+    private var started = false
+
+    /** Starts the core. Main thread, once per process. */
+    fun start(context: Context) {
+        if (started) return
+        started = true
+        val config = try {
+            JSONObject()
+                .put("protocol", 1)
+                .put("filesDir", context.filesDir.absolutePath)
+                .put("cacheDir", context.cacheDir.absolutePath)
+                .put("secretKey", SecretKeyFile.load(context.filesDir))
+        } catch (error: Exception) {
+            Log.e(TAG, "secret key", error)
+            _core.value = CoreState.Fatal("Heeler could not read its secret key: ${error.message}")
+            return
+        }
+        val code = try {
+            HeelerCore.start(config.toString(), this)
+        } catch (error: Throwable) {
+            Log.e(TAG, "start", error)
+            _core.value = CoreState.Fatal("Heeler's core did not load: ${error.message}")
+            return
+        }
+        if (code != 0) {
+            _core.value = CoreState.Fatal("Heeler's core did not start (code $code).")
+            return
+        }
+        NetworkMonitor(context) { send("network.path", it) }.start()
+    }
+
+    /** Sends a command and waits for its reply's `result`; throws [BridgeException] on `ok: false`. */
+    suspend fun request(cmd: String, args: JSONObject = JSONObject()): JSONObject {
+        val id = nextId.getAndIncrement()
+        val reply = CompletableDeferred<JSONObject>()
+        synchronized(pending) { pending[id] = reply }
+        HeelerCore.send(JSONObject(args.toString()).put("cmd", cmd).put("id", id).toString())
+        val body = reply.await()
+        if (body.optBoolean("ok")) return body.optJSONObject("result") ?: JSONObject()
+        val error = body.optJSONObject("error")
+        throw BridgeException(error?.optString("code") ?: "failed", error?.optString("message") ?: "unknown error")
+    }
+
+    /** Sends a command without an id: no reply, even on failure. */
+    fun send(cmd: String, args: JSONObject = JSONObject()) {
+        HeelerCore.send(JSONObject(args.toString()).put("cmd", cmd).toString())
+    }
+
+    /** Routes terminal [terminal]'s output to [sink], starting with what already came. */
+    fun bindTerminal(terminal: Int, sink: (ByteArray) -> Unit) {
+        sinks[terminal] = sink
+        early.remove(terminal)?.forEach(sink)
+    }
+
+    fun unbindTerminal(terminal: Int) {
+        sinks.remove(terminal)
+        early.remove(terminal)
+    }
+
+    override fun onTerminalOutput(terminal: Int, bytes: ByteArray) {
+        val sink = sinks[terminal]
+        if (sink != null) {
+            sink(bytes)
+            return
+        }
+        val queue = early.getOrPut(terminal) { mutableListOf() }
+        if (queue.sumOf { it.size } < 4 shl 20) queue.add(bytes)
+    }
+
+    override fun onEvent(json: String) {
+        if (BuildConfig.DEBUG) Log.d(TAG, json.take(400))
+        val event = JSONObject(json)
+        when (event.optString("type")) {
+            "reply" -> synchronized(pending) { pending.remove(event.optInt("id")) }?.complete(event)
+            "ready" -> _core.value = CoreState.Ready(event.optString("devicePublicKey"))
+            "fatal" -> _core.value = CoreState.Fatal(event.optString("message"))
+            "hosts" -> _hosts.value = event.optJSONArray("hosts").items(Parse::host)
+            "onboarding" -> _onboarding.value = Parse.onboarding(event)
+            "console" -> _console.value = event.optJSONArray("hosts").items(Parse::consoleHost)
+            "terminal" -> Parse.terminal(event).let { state ->
+                _terminals.update { if (state.status == TerminalStatus.CLOSED) it - state.terminal else it + (state.terminal to state) }
+            }
+            "chat" -> Parse.chat(event).let { state -> _chats.update { it + (state.chat to state) } }
+            else -> Log.i(TAG, "ignored event ${event.optString("type")}")
+        }
+    }
+
+    /** Drops the last Add Host's snapshot, so the next one shown is the new run's. */
+    fun clearOnboarding() {
+        _onboarding.value = null
+    }
+
+    /** Forgets a chat's last snapshot once its screen closed it. */
+    fun forgetChat(chat: Int) = _chats.update { it - chat }
+}

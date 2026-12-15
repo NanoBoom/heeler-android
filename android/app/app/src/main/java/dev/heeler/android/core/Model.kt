@@ -1,0 +1,282 @@
+package dev.heeler.android.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+// The snapshots of BRIDGE.md, parsed once where they arrive. Unknown enum
+// values map to a fallback so a newer library does not break the UI.
+
+data class HostRecord(
+    val hostId: String,
+    val machine: String,
+    val name: String,
+    val displayName: String,
+    val address: String,
+    val port: Int,
+    val username: String,
+    val auth: Auth,
+    val kind: String,
+    val sessionName: String,
+    val status: HostStatus,
+)
+
+enum class Auth(val wire: String) { PASSWORD("password"), DEVICE_KEY("deviceKey") }
+
+data class HostStatus(
+    val state: HostState,
+    val attempt: Int?,
+    val message: String?,
+    val hostKey: HostKeyIssue?,
+)
+
+enum class HostState { CONNECTING, CONNECTED, RECONNECTING, FAILED, SUSPENDED, ENDED, IDLE }
+
+data class HostKeyIssue(val known: String?, val presented: String)
+
+/** Records of one machine, shown as one Host (BRIDGE.md, `hosts`). */
+data class Machine(val records: List<HostRecord>) {
+    val primary get() = records.first()
+    val hostId get() = primary.hostId
+    /** The worst status among the records, so a problem on any server shows. */
+    val status: HostStatus
+        get() = records.map { it.status }.maxBy { severity(it) }
+
+    private fun severity(status: HostStatus) = when {
+        status.hostKey != null -> 6
+        status.state == HostState.FAILED -> 5
+        status.state == HostState.RECONNECTING -> 4
+        status.state == HostState.CONNECTING -> 3
+        status.state == HostState.ENDED || status.state == HostState.SUSPENDED -> 2
+        status.state == HostState.CONNECTED -> 1
+        else -> 0
+    }
+}
+
+fun List<HostRecord>.machines(): List<Machine> =
+    groupBy { it.machine }.values.map { Machine(it) }
+
+data class Fingerprint(val host: String, val port: Int, val display: String, val printCommand: String)
+data class FoundServer(
+    val kind: String, val name: String, val running: Boolean, val version: String?,
+    val checked: Boolean, val alreadyOn: Boolean,
+)
+data class MissingServer(val kind: String, val note: String?)
+data class Failure(val summary: String, val message: String)
+
+enum class OnboardingStep { IDLE, CONNECTING, TRUST, DECLINED, SERVERS, FAILED, SAVED, CLOSED }
+
+data class Onboarding(
+    val step: OnboardingStep,
+    val address: String?,
+    val hostId: String?,
+    val fingerprint: Fingerprint?,
+    val servers: List<FoundServer>,
+    val missing: List<MissingServer>,
+    val failure: Failure?,
+)
+
+enum class AgentStatus { IDLE, WORKING, BLOCKED, DONE, ERROR, UNKNOWN }
+
+data class Agent(
+    val hostId: String,
+    val paneId: String,
+    val kind: String,
+    val title: String,
+    val name: String?,
+    val status: AgentStatus,
+    val workspace: String?,
+    val workspaceId: String,
+    val tab: String?,
+    val cwd: String,
+    val chat: Boolean,
+)
+
+data class Pane(
+    val hostId: String,
+    val paneId: String,
+    val title: String,
+    val workspace: String?,
+    val workspaceId: String,
+    val tab: String?,
+    val cwd: String,
+    val command: String?,
+)
+
+data class ConsoleHost(val hostId: String, val agents: List<Agent>, val terminals: List<Pane>)
+
+enum class TerminalStatus { WAITING_FOR_SIZE, CONNECTING, LIVE, RECONNECTING, RESTARTING, ENDED, FINISHED, STOPPED, CLOSED }
+
+data class TerminalState(val terminal: Int, val status: TerminalStatus, val message: String?)
+
+enum class ChatPhase { LOCATING, FOLLOWING, UNAVAILABLE }
+
+enum class Role { USER, ASSISTANT, REASONING, TOOL, PLAN, QUESTIONS, NOTICE, DIVIDER }
+
+data class Block(val kind: String, val text: String, val level: Int?, val language: String?, val depth: Int?, val quoteDepth: Int?)
+
+data class Tool(
+    val name: String, val kind: String, val title: String, val subtitle: String?,
+    val status: String, val exitCode: Int?, val output: String?,
+)
+
+data class Message(val id: String, val role: Role, val text: String, val blocks: List<Block>, val tool: Tool?)
+
+data class BlockedOption(
+    val ordinal: Int, val number: Int?, val label: String, val detail: String?,
+    val role: String, val focused: Boolean,
+)
+
+data class Blocked(val kind: String, val title: String, val body: List<String>, val options: List<BlockedOption>, val multiSelect: Boolean)
+
+data class Sending(val text: String, val state: String)
+
+data class ChatState(
+    val chat: Int,
+    val hostId: String,
+    val paneId: String,
+    val phase: ChatPhase,
+    val reason: String?,
+    val title: String?,
+    val hasOlder: Boolean,
+    val messages: List<Message>,
+    val blocked: Blocked?,
+    val sending: List<Sending>,
+)
+
+// Parsing.
+
+/** A string field, or null when it is missing or JSON null. */
+fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key)
+fun JSONObject.int(key: String): Int? = if (isNull(key)) null else optInt(key)
+fun JSONObject.obj(key: String): JSONObject? = optJSONObject(key)
+fun <T> JSONArray?.items(parse: (JSONObject) -> T): List<T> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it)?.let(parse) }
+fun JSONArray?.strings(): List<String> =
+    if (this == null) emptyList() else (0 until length()).map { optString(it) }
+
+/** `connectedAgain` → CONNECTED_AGAIN, then the enum's entry or [fallback]. */
+inline fun <reified E : Enum<E>> wireEnum(value: String?, fallback: E): E {
+    val name = value?.replace(Regex("([a-z])([A-Z])"), "$1_$2")?.uppercase() ?: return fallback
+    return enumValues<E>().firstOrNull { it.name == name } ?: fallback
+}
+
+object Parse {
+    fun host(o: JSONObject) = HostRecord(
+        hostId = o.getString("hostId"),
+        machine = o.optString("machine"),
+        name = o.optString("name"),
+        displayName = o.optString("displayName"),
+        address = o.optString("address"),
+        port = o.optInt("port", 22),
+        username = o.optString("username"),
+        auth = if (o.optString("auth") == "deviceKey") Auth.DEVICE_KEY else Auth.PASSWORD,
+        kind = o.optString("kind"),
+        sessionName = o.optString("sessionName"),
+        status = o.obj("status").let { s ->
+            HostStatus(
+                state = wireEnum(s?.str("state"), HostState.IDLE),
+                attempt = s?.int("attempt"),
+                message = s?.str("message"),
+                hostKey = s?.obj("hostKey")?.let { HostKeyIssue(it.str("known"), it.optString("presented")) },
+            )
+        },
+    )
+
+    fun onboarding(o: JSONObject) = Onboarding(
+        step = wireEnum(o.str("step"), OnboardingStep.IDLE),
+        address = o.str("address"),
+        hostId = o.str("hostId"),
+        fingerprint = o.obj("fingerprint")?.let {
+            Fingerprint(it.optString("host"), it.optInt("port"), it.optString("display"), it.optString("printCommand"))
+        },
+        servers = o.optJSONArray("servers").items {
+            FoundServer(
+                it.optString("kind"), it.optString("name"), it.optBoolean("running"), it.str("version"),
+                it.optBoolean("checked"), it.optBoolean("alreadyOn"),
+            )
+        },
+        missing = o.optJSONArray("missing").items { MissingServer(it.optString("kind"), it.str("note")) },
+        failure = o.obj("failure")?.let { Failure(it.optString("summary"), it.optString("message")) },
+    )
+
+    fun consoleHost(o: JSONObject): ConsoleHost {
+        val hostId = o.getString("hostId")
+        return ConsoleHost(
+            hostId = hostId,
+            agents = o.optJSONArray("agents").items {
+                Agent(
+                    hostId = hostId,
+                    paneId = it.optString("paneId"),
+                    kind = it.optString("kind"),
+                    title = it.optString("title"),
+                    name = it.str("name"),
+                    status = wireEnum(it.str("status"), AgentStatus.UNKNOWN),
+                    workspace = it.str("workspace"),
+                    workspaceId = it.optString("workspaceId"),
+                    tab = it.str("tab"),
+                    cwd = it.optString("cwd"),
+                    chat = it.optBoolean("chat"),
+                )
+            },
+            terminals = o.optJSONArray("terminals").items {
+                Pane(
+                    hostId = hostId,
+                    paneId = it.optString("paneId"),
+                    title = it.optString("title"),
+                    workspace = it.str("workspace"),
+                    workspaceId = it.optString("workspaceId"),
+                    tab = it.str("tab"),
+                    cwd = it.optString("cwd"),
+                    command = it.str("command"),
+                )
+            },
+        )
+    }
+
+    fun terminal(o: JSONObject) = TerminalState(
+        terminal = o.getInt("terminal"),
+        status = wireEnum(o.str("status"), TerminalStatus.CONNECTING),
+        message = o.str("message"),
+    )
+
+    fun chat(o: JSONObject) = ChatState(
+        chat = o.getInt("chat"),
+        hostId = o.optString("hostId"),
+        paneId = o.optString("paneId"),
+        phase = wireEnum(o.str("phase"), ChatPhase.LOCATING),
+        reason = o.str("reason"),
+        title = o.str("title"),
+        hasOlder = o.optBoolean("hasOlder"),
+        messages = o.optJSONArray("messages").items { m ->
+            Message(
+                id = m.optString("id"),
+                role = wireEnum(m.str("role"), Role.NOTICE),
+                text = m.optString("text"),
+                blocks = m.optJSONArray("blocks").items {
+                    Block(it.optString("kind"), it.optString("text"), it.int("level"), it.str("language"), it.int("depth"), it.int("quoteDepth"))
+                },
+                tool = m.obj("tool")?.let {
+                    Tool(
+                        it.optString("name"), it.optString("kind"), it.optString("title"), it.str("subtitle"),
+                        it.optString("status"), it.int("exitCode"), it.str("output"),
+                    )
+                },
+            )
+        },
+        blocked = o.obj("blocked")?.let { b ->
+            Blocked(
+                kind = b.optString("kind"),
+                title = b.optString("title"),
+                body = b.optJSONArray("body").strings(),
+                options = b.optJSONArray("options").items {
+                    BlockedOption(
+                        it.optInt("ordinal"), it.int("number"), it.optString("label"), it.str("detail"),
+                        it.optString("role"), it.optBoolean("focused"),
+                    )
+                },
+                multiSelect = b.optBoolean("multiSelect"),
+            )
+        },
+        sending = o.optJSONArray("sending").items { Sending(it.optString("text"), it.optString("state")) },
+    )
+}
