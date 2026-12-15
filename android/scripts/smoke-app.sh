@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Drives the Android app on the emulator through the whole journey against the
+# test host (BRIDGE.md, "Test host"), unattended: install, add the host, trust
+# its key, see the stand-in agent, type into its terminal, read and send in its
+# chat. Prints PASS or FAIL; screenshots and UI dumps go to .work/logs/ui/smoke.
+# usage: smoke-app.sh [APK]          default: the debug APK from build-app.sh
+#        source it with SMOKE_LIB=1 to get the helpers only
+# Needs: emulator.sh start, test-host.sh start (port 2222 on the Mac).
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+export ANDROID_SERIAL="${ANDROID_SERIAL:-emulator-5554}"
+PACKAGE=dev.heeler.android
+UI="$WORK/logs/ui/smoke"
+mkdir -p "$UI"
+HOST_ADDRESS="${HEELER_SMOKE_ADDRESS:-10.0.2.2}"
+HOST_PORT="${HEELER_TEST_HOST_PORT:-2222}"
+
+# --- helpers -----------------------------------------------------------------
+
+log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
+fail() { log "FAIL: $*"; shot "fail"; echo FAIL; exit 1; }
+shot() { adb exec-out screencap -p >"$UI/$1.png"; }
+dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null | sed 's/UI hierchary dumped to.*//' >"$UI/last.xml"; }
+
+# find KEY: prints the centre "x y" of the first node whose resource-id,
+# content-desc or text equals KEY ("~KEY" matches a text that contains it).
+find_node() {
+  /usr/bin/python3 -I - "$UI/last.xml" "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+path, key = sys.argv[1], sys.argv[2]
+try:
+    root = ET.parse(path).getroot()
+except ET.ParseError:
+    sys.exit(1)
+contains = key.startswith("~")
+want = key[1:] if contains else key
+for node in root.iter("node"):
+    values = [node.get("resource-id", ""), node.get("content-desc", ""), node.get("text", "")]
+    if any((want in v) if contains else (v == want) for v in values):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        if x2 > x1 and y2 > y1:
+            print((x1 + x2) // 2, (y1 + y2) // 2)
+            sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# front: brings the app back if something else took the screen (the
+# emulator may be shared with other test runs).
+front() {
+  adb shell dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity | grep -q "$PACKAGE/" && return 0
+  log "(the app lost the screen; bringing it back)"
+  adb shell am start -n "$PACKAGE/.MainActivity" >/dev/null
+  sleep 1
+}
+
+# wait_for KEY [SECONDS]: waits until KEY is on screen.
+wait_for() {
+  local deadline=$((SECONDS + ${2:-20}))
+  while [ $SECONDS -lt $deadline ]; do
+    front
+    dump
+    find_node "$1" >/dev/null && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# tap KEY [SECONDS]: waits for KEY, then taps its centre.
+tap() {
+  wait_for "$1" "${2:-20}" || fail "no \"$1\" on screen"
+  # shellcheck disable=SC2046
+  adb shell input tap $(find_node "$1")
+}
+
+# type_text TEXT: types into the focused field (spaces as %s, as `input text` wants).
+type_text() {
+  adb shell input text "$(printf '%s' "$1" | sed -e 's/ /%s/g' -e "s/'/\\\\'/g")"
+}
+
+# fill TAG TEXT: focuses the field tagged TAG and types TEXT into it.
+fill() {
+  tap "$1"
+  sleep 0.3
+  type_text "$2"
+}
+
+back() { adb shell input keyevent KEYCODE_BACK; }
+
+[ "${SMOKE_LIB:-0}" = 1 ] && return 0
+
+# --- the journey ---------------------------------------------------------------
+
+APK="${1:-$ANDROID_DIR/app/app/build/outputs/apk/debug/app-debug.apk}"
+[ -f "$APK" ] || fail "no APK at $APK; run build-app.sh"
+adb get-state >/dev/null 2>&1 || fail "no emulator; run emulator.sh start"
+nc -z 127.0.0.1 "$HOST_PORT" 2>/dev/null || fail "no test host on port $HOST_PORT; run test-host.sh start"
+rm -f "$UI"/*.png
+TERMINAL="~id/terminal_view"
+
+log "install $(basename "$APK")"
+adb uninstall "$PACKAGE" >/dev/null 2>&1 || true
+adb install "$APK" >/dev/null || fail "install"
+adb logcat -c
+adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
+
+log "add host $HOST_ADDRESS:$HOST_PORT"
+tap "Hosts" 30
+tap "Add Host"
+fill field-address "$HOST_ADDRESS"
+tap field-port
+for _ in 1 2 3 4; do adb shell input keyevent KEYCODE_DEL; done
+type_text "$HOST_PORT"
+fill field-user heeler
+tap "Password"
+fill field-password heeler-pass
+back
+shot 01-connect
+tap "Connect"
+
+log "trust the host key"
+wait_for "Trust this Host?" 30 || fail "no trust prompt"
+wait_for "~SHA256:" 5 || fail "no fingerprint on the trust prompt"
+shot 02-trust
+tap "Trust and Continue"
+
+log "turn on its servers and save"
+wait_for "~Add Host with" 40 || fail "no servers step"
+shot 03-servers
+tap "~Add Host with"
+wait_for "~heeler@" 30 || fail "the host is not listed"
+wait_for "~Connected" 30 || fail "the host did not connect"
+shot 04-hosts
+
+log "see the agent"
+tap "Agents"
+wait_for "~Claude Code ·" 40 || fail "no agent listed"
+shot 05-agents
+tap "~Claude Code ·"
+
+log "type into its terminal"
+wait_for "~Claude Code v" 30 || fail "the agent's terminal shows nothing"
+tap "$TERMINAL"
+sleep 1
+type_text "echo heeler-ok"
+adb shell input keyevent KEYCODE_ENTER
+# The stand-in agent echoes what it is sent.
+wait_for "~Echo from the test host: echo heeler-ok" 20 || fail "the agent's terminal did not echo heeler-ok"
+shot 06-agent-terminal
+
+log "read its chat"
+tap "Show Chat"
+# The reply to what was typed above, read back from the agent's transcript.
+wait_for "~Echo from the test host: echo heeler-ok" 40 || fail "no transcript in chat"
+shot 07-chat
+
+log "send a message"
+wait_for "Message Agent" 20 || fail "no composer"
+fill composer "hello from android"
+tap "Send"
+wait_for "~Echo from the test host: hello from android" 40 || fail "no reply to the message in chat"
+shot 08-chat-sent
+tap "Show Agent Terminal"
+tap "Back"
+
+log "type into the shell"
+tap "Terminals"
+tap "~bash" 30
+wait_for "$TERMINAL" 20 || fail "no shell terminal"
+sleep 2
+tap "$TERMINAL"
+sleep 1
+type_text "echo heeler-ok"
+adb shell input keyevent KEYCODE_ENTER
+wait_for "~$(printf '\nheeler-ok')" 20 || fail "the shell did not echo heeler-ok"
+shot 09-shell
+
+echo PASS
