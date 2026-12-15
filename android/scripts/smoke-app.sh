@@ -189,7 +189,10 @@ log "restart: the host and its trusted key must survive the process"
 adb shell input keyevent KEYCODE_HOME
 sleep 3
 adb shell am force-stop "$PACKAGE"
-adb shell run-as "$PACKAGE" ls files/config | grep -q '\.plist$' || log "(no plist under files/config)"
+# A release build is not debuggable, so only a debug build can show the file.
+if adb shell run-as "$PACKAGE" true 2>/dev/null; then
+  adb shell run-as "$PACKAGE" ls files/config | grep -q 'defaults\.plist' || fail "no files/config/defaults.plist"
+fi
 adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
 tap "Hosts" 30
 wait_for "~heeler@" 20 || fail "the host was not kept across a restart (bridge-issues.md #2)"
