@@ -43,11 +43,14 @@ let package = Package(
             dependencies: [
                 .product(name: "cmark-gfm", package: "swift-cmark", condition: nonApple),
                 .product(name: "cmark-gfm-extensions", package: "swift-cmark", condition: nonApple),
+                .target(name: "CZlib", condition: nonApple),
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]
         ),
+        // The system zlib, for NSData compression off Apple (HeelerPlatformCompat).
+        .systemLibrary(name: "CZlib"),
         .target(
             name: "HeelerExtensionCore",
             dependencies: nonAppleShims,
