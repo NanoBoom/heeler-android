@@ -186,3 +186,67 @@ SwiftUI's in all 2,048 cases up to 7 elements, checked on macOS) and UTType's im
 
 Still unverified: no seam has an Android implementation yet; corelibs WebSocket over the SDK's curl is not
 exercised; HeelerDomain's tests do not run on Android.
+
+## HeelerKit tests on Linux
+
+`scripts/test-linux.sh` runs HeelerSSH's and HeelerKit's own suites on Linux glibc aarch64 (Debian 13,
+swift.org 6.4.3, the corelibs Foundation family Android uses) in the `heeler-swift-linux:6.4.3` image.
+libssh2 comes from the pin, built in that image against Debian's OpenSSL 3 (`build-native.sh linux`).
+The copy in `.work/linux-repo` keeps the repository's layout, because tests find `plugin/`,
+`integrations/` and the chat fixtures from `#filePath`. Build products stay in the `heeler-linux-tests`
+volume. With `-j 2`, a full rebuild took 268 s and 298 s, a rerun after a test edit 11 s to 2 minutes, and
+the parallel test phase about 15 s (124 s with `--no-parallel`).
+
+    scripts/test-linux.sh                                   # both packages
+    PACKAGES=HeelerKit scripts/test-linux.sh --filter HeelerCoreTests
+    PACKAGES=HeelerKit scripts/test-linux.sh --no-parallel  # what the parallel flakes below are checked against
+
+| Suite | macOS (upstream baseline) | Linux |
+| --- | --- | --- |
+| HeelerKit | 7,067 tests, 201 skipped, 12 fail | 7,055 run, 201 skipped, 6,843 pass, 11 fail |
+| HeelerSSH | 101 tests, 56 skipped | 43 run, 43 pass |
+
+The 11 HeelerKit failures are `RememberedHostFactsE2ETests`, which fail on macOS too without their SSH
+environment. The macOS baseline's 12th, `formatsDurationsAndExpirySummaries`, depends on the Mac's locale
+and passes on Linux, which formats in English. The 201 skipped are the same environment-gated E2E tests
+on both. 17 HeelerKit tests are left out off Apple (below); 5 are new. In parallel runs on the 4-CPU VM one
+more test fails now and then (below); `--no-parallel` runs show only the 11.
+
+Real bugs found and fixed:
+
+| Bug | Caught by | Fix |
+| --- | --- | --- |
+| HeelerSSH did not compile on glibc: `SOCK_STREAM`, `MSG_PEEK`, `MSG_DONTWAIT` are enums there (bionic and musl use `Int32`) | building the tests | `LibcPortability` shadows them on glibc |
+| `components(separatedBy: "\n")` left `"\r\n"` text in one piece: Apple searches literally for exactly `"\n"`, swift-foundation compares characters and `"\r\n"` is one | `CodexDialogParserTests` crashed indexing a capture's rows | `HeelerPlatformCompat` overloads answer as Apple does; 10 source call sites (Droid and Devin edit diffs, Droid background events, Pi session reads, title rename rows). `LineFeedSplitTests` |
+| No zlib: the Host Helper archive could not be packed or read, so installing the Helper failed | `HostHelperLaunchAgentTests` (48 issues, two tests hung awaiting a health check), `ClaudeCodeHooksFlowTests` | `NSData` `.zlib` in `HeelerPlatformCompat` over the system zlib (cherry-picked from `android-gaps`). `PackedResourceArchiveTests` reads an archive Apple packed |
+
+Left out off Apple, each with its reason in the test: Network.framework discovery (`NWEndpoint`,
+`resolveIPv4First`, 9), `UNNotificationContent` rewriting (3), `NSUserActivity` (1), SwiftUI-typed
+`AgentCloseConfirmation` (2) and `TerminalSizeNotice.edge` (1), and the AVAudioEngine recorder's decibel
+scale (1). In HeelerSSH, the dnssd resolver fixture (2) and the sshd E2E suite (skipped on macOS without
+its fixture too). Ported rather than left out: the RSA checks verify with `_CryptoExtras`, the OpenCode
+harness reads the system SQLite (`Tests/CSQLite`), and the PCM, frame and socket helpers have off-Apple
+branches.
+
+Corelibs differences left as they are:
+- `contains("\n")` and `range(of: "\n")` find the `"\n"` inside `"\r\n"` off Apple; Apple compares
+  characters and does not. The checks that refuse multi-line input (pairing line, certificate line, shell
+  command) also refuse CRLF input on Android, where Apple lets it through.
+- `JSONSerialization` drops a raw U+FEFF that follows an escape (`"a\n<U+FEFF>b"`), and keeps an escaped
+  U+FEFF at a string's start, which Apple drops. `JSONDecoder` keeps both on both. Agent transcripts parsed
+  with `JSONSerialization` lose such a zero-width no-break space on Android. One sidebar vector skips its
+  `JSONSerialization` oracle off Apple for this.
+- A `URLProtocol` cannot redirect (`wasRedirectedTo` traps). The Voice Input redirect test's stub returns
+  the 3xx, which is what corelibs hands back once the delegate refuses a redirect.
+- Not a port difference: HeelerDomainTests' parallel run stalls now and then with the same dozen or so
+  `@MainActor` store tests pending (`aBlockedAgentAsksNothingOfTheCore`, `aSendOpensAnAttachThatEnded`,
+  `timedOutAndSessionlessPrefetchesStop...`), every thread idle. It stalled in the first Linux run and in
+  two macOS runs at this head; upstream's own build (3fbcdec) stalls the same way on this Mac now, though
+  it passed at 16:07. `--no-parallel` passes on both (macOS: 3,565 tests). Cause not found.
+- Under the parallel run, `TmuxPaneAttachTests.resizesRideTheInputQueue...` sometimes times out waiting
+  for a resize read (passes alone and serially), and a `TmuxLaunchTests` round trip sometimes exits 126,
+  "Text file busy" (ETXTBSY): a test writes a script and execs it while a child another test just forked
+  still holds the script open for writing.
+
+Not covered: bionic and the SDK's BoringSSL (this is glibc with OpenSSL 3), the node differential in
+`WireDifferentialTests` (the image has no node, so it returns early), and the environment-gated E2E suites.
