@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Builds the Android app in android/app: the Swift core first (build-jni.sh,
+# into .work/jniLibs), then Gradle.
+# usage: build-app.sh [debug|release]     SKIP_JNI=1 reuses the last Swift build
+# Output: android/app/app/build/outputs/apk/<variant>/
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+case "${1:-debug}" in
+  debug) TASK=assembleDebug ;;
+  release) TASK=assembleRelease ;;
+  *) echo "usage: build-app.sh [debug|release]" >&2; exit 2 ;;
+esac
+if [ "${SKIP_JNI:-0}" != 1 ] && [ -x "$ANDROID_DIR/scripts/build-jni.sh" ]; then
+  "$ANDROID_DIR/scripts/build-jni.sh"
+fi
+export JAVA_HOME="$JDK" GRADLE_USER_HOME="$WORK/gradle-home"
+printf 'sdk.dir=%s\n' "$WORK/android-sdk" >"$ANDROID_DIR/app/local.properties"
+# Google's build-tools zip unpacks as android-15; AGP looks for its version.
+[ -e "$WORK/android-sdk/build-tools/35.0.0" ] || ln -s android-15 "$WORK/android-sdk/build-tools/35.0.0"
+(cd "$ANDROID_DIR/app" && ./gradlew --no-daemon -q "$TASK") >"$WORK/logs/gradle-$TASK.log" 2>&1 || {
+  grep -E '^e: |What went wrong|error:' -A3 "$WORK/logs/gradle-$TASK.log" | head -30
+  echo "gradle $TASK failed; log: $WORK/logs/gradle-$TASK.log" >&2
+  exit 1
+}
+ls -l "$ANDROID_DIR"/app/app/build/outputs/apk/*/*.apk
