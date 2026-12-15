@@ -5,6 +5,7 @@
 
     <application
         android:name=".HeelerApplication"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:allowBackup="false"
         android:supportsRtl="true"
