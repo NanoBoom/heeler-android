@@ -1,0 +1,347 @@
+package dev.heeler.android.ui
+
+import android.content.ClipboardManager
+import android.content.Context
+import android.util.Log
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.termux.terminal.KeyHandler
+import com.termux.terminal.TerminalEmulator
+import com.termux.terminal.TerminalSession
+import com.termux.terminal.TerminalSessionClient
+import com.termux.view.TerminalView
+import com.termux.view.TerminalViewClient
+import dev.heeler.android.R
+import dev.heeler.android.core.AppState
+import dev.heeler.android.core.BridgeException
+import dev.heeler.android.core.HeelerCore
+import dev.heeler.android.core.TerminalState
+import dev.heeler.android.core.TerminalStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+/**
+ * One attached pane: a Termux [TerminalSession] whose output comes from the
+ * bridge and whose input and size go back to it (BRIDGE.md, "Terminal bytes").
+ * The first size the view reports opens the terminal, as Swift wants the
+ * size with `terminal.open`.
+ */
+private class RemoteTerminal(
+    private val hostId: String,
+    private val paneId: String,
+    private val scope: CoroutineScope,
+) : TerminalSession.Transport {
+    var number by mutableStateOf<Int?>(null)
+        private set
+    var openError by mutableStateOf<String?>(null)
+        private set
+    private var opening = false
+    private var size: Pair<Int, Int>? = null
+    lateinit var session: TerminalSession
+
+    override fun write(data: ByteArray, offset: Int, count: Int) {
+        number?.let { HeelerCore.terminalInput(it, data.copyOfRange(offset, offset + count)) }
+    }
+
+    override fun resize(columns: Int, rows: Int) {
+        size = columns to rows
+        val number = number
+        when {
+            number != null -> HeelerCore.terminalResize(number, columns, rows)
+            !opening -> open()
+        }
+    }
+
+    fun open() {
+        val (columns, rows) = size ?: return
+        opening = true
+        openError = null
+        scope.launch {
+            try {
+                val args = JSONObject().put("hostId", hostId).put("columns", columns).put("rows", rows)
+                val result = if (paneId == NEW_TERMINAL) {
+                    AppState.request("terminal.new", args)
+                } else {
+                    AppState.request("terminal.open", args.put("paneId", paneId))
+                }
+                val opened = result.getInt("terminal")
+                AppState.bindTerminal(opened) { bytes -> session.append(bytes, bytes.size) }
+                number = opened
+                // The view may have changed size while the reply was on its way.
+                size?.let { (c, r) -> if (c != columns || r != rows) HeelerCore.terminalResize(opened, c, r) }
+            } catch (error: BridgeException) {
+                openError = error.message
+            } finally {
+                opening = false
+            }
+        }
+    }
+
+    fun close() {
+        number?.let {
+            AppState.unbindTerminal(it)
+            AppState.send("terminal.close", JSONObject().put("terminal", it))
+        }
+        number = null
+    }
+}
+
+/** Keys the soft keyboard lacks, in Termux's two rows; Ctrl and Alt apply to the next key. */
+private class Modifiers {
+    var ctrl by mutableStateOf(false)
+    var alt by mutableStateOf(false)
+
+    fun takeCtrl() = ctrl.also { ctrl = false }
+    fun takeAlt() = alt.also { alt = false }
+}
+
+private var fontSizePx = 0
+
+@Composable
+fun TerminalSurface(hostId: String, paneId: String, agent: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val modifiers = remember { Modifiers() }
+    val remote = remember(hostId, paneId) { RemoteTerminal(hostId, paneId, scope) }
+    val terminals by AppState.terminals.collectAsState()
+    val state = remote.number?.let { terminals[it] }
+    var view by remember { mutableStateOf<TerminalView?>(null) }
+
+    DisposableEffect(remote) { onDispose { remote.close() } }
+
+    Column(modifier) {
+        Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
+            AndroidView(
+                factory = { ctx -> makeTerminalView(ctx, remote, modifiers).also { view = it } },
+                modifier = Modifier.fillMaxSize().testTag("terminal-view"),
+            )
+            StatusOverlay(state, remote, agent)
+        }
+        ExtraKeys(modifiers) { key -> view?.let { key.send(it, modifiers) } }
+    }
+}
+
+private fun makeTerminalView(context: Context, remote: RemoteTerminal, modifiers: Modifiers): TerminalView {
+    val view = TerminalView(context, null)
+    view.id = R.id.terminal_view
+    if (fontSizePx == 0) fontSizePx = (10 * context.resources.displayMetrics.density).toInt()
+    var describing = false
+    val sessionClient = object : TerminalSessionClient {
+        override fun onTextChanged(changedSession: TerminalSession) {
+            view.onScreenUpdated()
+            // The visible screen as the content description, a moment after output
+            // settles, so tests and screen readers can read what the pane shows.
+            if (describing) return
+            describing = true
+            view.postDelayed({
+                describing = false
+                changedSession.emulator?.let { emulator ->
+                    view.contentDescription = emulator.screen.getSelectedText(0, 0, emulator.mColumns, emulator.mRows - 1)
+                }
+            }, 300)
+        }
+        override fun onTitleChanged(changedSession: TerminalSession) {}
+        override fun onSessionFinished(finishedSession: TerminalSession) {}
+        override fun onCopyTextToClipboard(session: TerminalSession, text: String) = copyText(context, "Terminal", text)
+        override fun onPasteTextFromClipboard(session: TerminalSession?) {
+            val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return
+            val text = clip.getItemAt(0)?.coerceToText(context)?.toString() ?: return
+            view.mEmulator?.paste(text)
+        }
+        override fun onBell(session: TerminalSession) {}
+        override fun onColorsChanged(session: TerminalSession) = view.invalidate()
+        override fun onTerminalCursorStateChange(state: Boolean) {}
+        override fun getTerminalCursorStyle(): Int = TerminalEmulator.DEFAULT_TERMINAL_CURSOR_STYLE
+        override fun logError(tag: String?, message: String?) { Log.e(tag, message.orEmpty()) }
+        override fun logWarn(tag: String?, message: String?) { Log.w(tag, message.orEmpty()) }
+        override fun logInfo(tag: String?, message: String?) {}
+        override fun logDebug(tag: String?, message: String?) {}
+        override fun logVerbose(tag: String?, message: String?) {}
+        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) { Log.e(tag, message, e) }
+        override fun logStackTrace(tag: String?, e: Exception?) { Log.e(tag, "", e) }
+    }
+    remote.session = TerminalSession(2000, sessionClient, remote)
+    view.setTerminalViewClient(object : TerminalViewClient {
+        override fun onScale(scale: Float): Float {
+            if (scale < 0.9f || scale > 1.1f) {
+                val density = context.resources.displayMetrics.density
+                fontSizePx = (fontSizePx + if (scale > 1f) 2 else -2).coerceIn((6 * density).toInt(), (24 * density).toInt())
+                view.setTextSize(fontSizePx)
+                return 1f
+            }
+            return scale
+        }
+        override fun onSingleTapUp(e: MotionEvent) {
+            view.requestFocus()
+            context.getSystemService(InputMethodManager::class.java).showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+        }
+        override fun shouldBackButtonBeMappedToEscape() = false
+        override fun shouldEnforceCharBasedInput() = true
+        override fun shouldUseCtrlSpaceWorkaround() = false
+        override fun isTerminalViewSelected() = true
+        override fun copyModeChanged(copyMode: Boolean) {}
+        override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession) = false
+        override fun onKeyUp(keyCode: Int, e: KeyEvent) = false
+        override fun onLongPress(event: MotionEvent) = false
+        override fun readControlKey() = modifiers.takeCtrl()
+        override fun readAltKey() = modifiers.takeAlt()
+        override fun readShiftKey() = false
+        override fun readFnKey() = false
+        override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession) = false
+        override fun onEmulatorSet() {}
+        override fun logError(tag: String?, message: String?) { Log.e(tag, message.orEmpty()) }
+        override fun logWarn(tag: String?, message: String?) { Log.w(tag, message.orEmpty()) }
+        override fun logInfo(tag: String?, message: String?) {}
+        override fun logDebug(tag: String?, message: String?) {}
+        override fun logVerbose(tag: String?, message: String?) {}
+        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) { Log.e(tag, message, e) }
+        override fun logStackTrace(tag: String?, e: Exception?) { Log.e(tag, "", e) }
+    })
+    view.setTextSize(fontSizePx)
+    view.attachSession(remote.session)
+    view.isFocusable = true
+    view.isFocusableInTouchMode = true
+    view.keepScreenOn = true
+    return view
+}
+
+private enum class ExtraKey(val title: String) {
+    ESC("ESC"), SHIFT_TAB("⇧TAB"), SLASH("/"), HOME("HOME"), UP("↑"), END("END"), PAGE_UP("PGUP"),
+    TAB("TAB"), CTRL("CTRL"), ALT("ALT"), LEFT("←"), DOWN("↓"), RIGHT("→"), PAGE_DOWN("PGDN");
+
+    fun send(view: TerminalView, modifiers: Modifiers) {
+        val mods = (if (modifiers.takeCtrl()) KeyHandler.KEYMOD_CTRL else 0) or
+            (if (modifiers.takeAlt()) KeyHandler.KEYMOD_ALT else 0)
+        when (this) {
+            CTRL -> modifiers.ctrl = !modifiers.ctrl
+            ALT -> modifiers.alt = !modifiers.alt
+            ESC -> view.handleKeyCode(KeyEvent.KEYCODE_ESCAPE, mods)
+            SLASH -> view.inputCodePoint('/'.code, mods and KeyHandler.KEYMOD_CTRL != 0, mods and KeyHandler.KEYMOD_ALT != 0)
+            SHIFT_TAB -> view.handleKeyCode(KeyEvent.KEYCODE_TAB, mods or KeyHandler.KEYMOD_SHIFT)
+            TAB -> view.handleKeyCode(KeyEvent.KEYCODE_TAB, mods)
+            HOME -> view.handleKeyCode(KeyEvent.KEYCODE_MOVE_HOME, mods)
+            END -> view.handleKeyCode(KeyEvent.KEYCODE_MOVE_END, mods)
+            PAGE_UP -> view.handleKeyCode(KeyEvent.KEYCODE_PAGE_UP, mods)
+            PAGE_DOWN -> view.handleKeyCode(KeyEvent.KEYCODE_PAGE_DOWN, mods)
+            UP -> view.handleKeyCode(KeyEvent.KEYCODE_DPAD_UP, mods)
+            DOWN -> view.handleKeyCode(KeyEvent.KEYCODE_DPAD_DOWN, mods)
+            LEFT -> view.handleKeyCode(KeyEvent.KEYCODE_DPAD_LEFT, mods)
+            RIGHT -> view.handleKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT, mods)
+        }
+    }
+}
+
+@Composable
+private fun ExtraKeys(modifiers: Modifiers, onKey: (ExtraKey) -> Unit) {
+    Surface(color = Color(0xFF1E1E1E)) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            ExtraKey.entries.chunked(7).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { key ->
+                        val armed = (key == ExtraKey.CTRL && modifiers.ctrl) || (key == ExtraKey.ALT && modifiers.alt)
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .background(if (armed) Color(0xFF4A4A4A) else Color.Transparent)
+                                .testTag("key-${key.name.lowercase()}")
+                                .clickable { onKey(key) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                key.title, color = if (armed) Color(0xFF8AB4F8) else Color.White,
+                                fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusOverlay(state: TerminalState?, remote: RemoteTerminal, agent: Boolean) {
+    val error = remote.openError
+    when {
+        error != null -> StatusCard("Couldn't Open Terminal", error, "Try Again") { remote.open() }
+        state == null || state.status == TerminalStatus.WAITING_FOR_SIZE || state.status == TerminalStatus.CONNECTING ->
+            StatusCard("Connecting…", null, null, busy = true) {}
+        state.status == TerminalStatus.RECONNECTING -> Banner("Reconnecting…")
+        state.status == TerminalStatus.RESTARTING ->
+            StatusCard("Restarting…", "The program was lost. A new shell takes its place in a moment.", null, busy = true) {}
+        state.status == TerminalStatus.ENDED || state.status == TerminalStatus.STOPPED ->
+            StatusCard("Session Ended", state.message ?: "The session ended.", "Reattach") {
+                AppState.send("terminal.retry", JSONObject().put("terminal", state.terminal))
+            }
+        state.status == TerminalStatus.FINISHED ->
+            StatusCard(if (agent) "Agent Ended" else "Terminal Ended", "Its program exited, so it will not come back.", null) {}
+        else -> {}
+    }
+}
+
+@Composable
+private fun Banner(text: String) {
+    Box(Modifier.fillMaxWidth().background(Color(0xCC000000)).padding(8.dp), contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(text, color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(title: String, message: String?, action: String?, busy: Boolean = false, onAction: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+        Card(Modifier.widthIn(max = 360.dp).padding(24.dp)) {
+            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (busy) CircularProgressIndicator(Modifier.size(24.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                message?.let { Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium) }
+                action?.let { Button(onClick = onAction) { Text(it) } }
+            }
+        }
+    }
+}
