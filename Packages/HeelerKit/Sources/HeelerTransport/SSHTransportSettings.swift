@@ -1,5 +1,9 @@
 import Foundation
 import HeelerCore
+#if canImport(Android)
+// inet_pton, which Foundation re-exports on Apple platforms and Linux.
+import Android
+#endif
 
 /// How to reach one Host, authenticate against it, and find its herdr socket.
 package struct SSHTransportSettings: Sendable {
