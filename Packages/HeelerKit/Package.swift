@@ -49,7 +49,11 @@ let package = Package(
         ),
         .target(
             name: "HeelerCore",
-            dependencies: nonAppleShims + ["HeelerExtensionCore"],
+            dependencies: nonAppleShims + [
+                "HeelerExtensionCore",
+                // RSA keys without Security.framework.
+                .product(name: "_CryptoExtras", package: "swift-crypto", condition: nonApple),
+            ],
             swiftSettings: heelerSwiftSettings
         ),
         .target(

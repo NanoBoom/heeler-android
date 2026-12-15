@@ -57,7 +57,14 @@ package enum AgentAccountError: Error, Equatable, Sendable {
 
     /// The harness's own files, as a list in the current language.
     private static func markerList(_ kind: SupportedAgentKind) -> String {
-        ListFormatter.localizedString(byJoining: kind.accountMarkers.map(\.label))
+        #if canImport(Darwin)
+        return ListFormatter.localizedString(byJoining: kind.accountMarkers.map(\.label))
+        #else
+        // Corelibs Foundation has no ListFormatter: an English list.
+        let labels = kind.accountMarkers.map(\.label)
+        guard labels.count > 2 else { return labels.joined(separator: " and ") }
+        return labels.dropLast().joined(separator: ", ") + ", and " + labels[labels.count - 1]
+        #endif
     }
 }
 

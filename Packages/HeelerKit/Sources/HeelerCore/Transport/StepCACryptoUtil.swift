@@ -4,6 +4,7 @@ import CryptoKit
 import Crypto
 #endif
 import Foundation
+import HeelerExtensionCore
 #if canImport(Security)
 import Security
 #endif
@@ -15,12 +16,18 @@ package enum StepCACryptoUtil {
 
     package static func randomBytes(count: Int) throws -> Data {
         guard count > 0 else { return Data() }
+        #if canImport(Security)
         var bytes = [UInt8](repeating: 0, count: count)
         let status = SecRandomCopyBytes(kSecRandomDefault, count, &bytes)
         guard status == errSecSuccess else {
             throw CryptoError.randomGenerationFailed(status)
         }
         return Data(bytes)
+        #else
+        // The system CSPRNG, which cannot fail.
+        var generator = SystemRandomNumberGenerator()
+        return Data((0..<count).map { _ in UInt8.random(in: .min ... .max, using: &generator) })
+        #endif
     }
 
     package static func base64URLEncode(_ data: Data) -> String {
@@ -91,7 +98,7 @@ package enum StepCACryptoUtil {
                 .components(separatedBy: .whitespacesAndNewlines)
                 .joined()
             if let der = Data(base64Encoded: body),
-               SecCertificateCreateWithData(nil, der as CFData) != nil
+               isCertificate(der)
             {
                 certs.append(der)
             }
@@ -99,6 +106,43 @@ package enum StepCACryptoUtil {
         }
         return certs
     }
+
+    #if canImport(Security)
+    private static func isCertificate(_ der: Data) -> Bool {
+        SecCertificateCreateWithData(nil, der as CFData) != nil
+    }
+    #else
+    /// Android and Linux have no X.509 parser here, so this checks the
+    /// certificate's outer DER shape: one SEQUENCE spanning `der` that holds
+    /// tbsCertificate (SEQUENCE), signatureAlgorithm (SEQUENCE) and
+    /// signatureValue (BIT STRING). The caller still pins the exact bytes.
+    private static func isCertificate(_ der: Data) -> Bool {
+        let bytes = [UInt8](der)
+        /// The tag, and where the element's value starts and ends.
+        func element(at start: Int, in end: Int) -> (tag: UInt8, value: Range<Int>)? {
+            guard start + 2 <= end else { return nil }
+            var offset = start + 2
+            var length = Int(bytes[start + 1])
+            if length & 0x80 != 0 {
+                let count = length & 0x7f
+                guard (1...4).contains(count), offset + count <= end else { return nil }
+                length = bytes[offset..<(offset + count)].reduce(0) { $0 << 8 | Int($1) }
+                offset += count
+            }
+            guard length <= end - offset else { return nil }
+            return (bytes[start], offset..<(offset + length))
+        }
+        guard let certificate = element(at: 0, in: bytes.count),
+              certificate.tag == 0x30, certificate.value.upperBound == bytes.count
+        else { return false }
+        var offset = certificate.value.lowerBound
+        for tag: UInt8 in [0x30, 0x30, 0x03] {
+            guard let field = element(at: offset, in: bytes.count), field.tag == tag else { return false }
+            offset = field.value.upperBound
+        }
+        return offset == bytes.count
+    }
+    #endif
 
     /// Decodes the JSON payload of a strict 3-part JWS (`header.payload.signature`)
     /// with a valid signed header (`alg` present and never `"none"`) and non-empty signature.

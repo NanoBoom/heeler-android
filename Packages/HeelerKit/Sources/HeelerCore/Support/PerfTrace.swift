@@ -303,7 +303,9 @@ package final class PerfTraceRecorder: NSObject {
     private var longestGap = 0.0
     private var busySeconds = 0.0
     private var wokeAt: CFTimeInterval?
+    #if canImport(Darwin)
     private var observer: CFRunLoopObserver?
+    #endif
 
     package func start() {
         #if canImport(UIKit)
@@ -338,6 +340,7 @@ package final class PerfTraceRecorder: NSObject {
     }
 
     package nonisolated static func installKeychainHook() {
+        #if canImport(Darwin)
         KeychainSecretTrace.wrapRead = { service, isAll, body in
             if pthread_main_np() != 0 {
                 let state = PerfTrace.signposter.beginInterval("keychain.main.read")
@@ -356,6 +359,7 @@ package final class PerfTraceRecorder: NSObject {
             PerfTrace.endInterval(interval)
             return result
         }
+        #endif
     }
 
     package func record(_ name: StaticString, seconds: Double) {
@@ -381,17 +385,20 @@ package final class PerfTraceRecorder: NSObject {
         return made
     }
 
+    #if canImport(Darwin)
     /// A frame that follows time away is not late.
     @objc private func pause() {
         lastTimestamp = 0
         wokeAt = nil
         PerfMainThreadSampler.pause()
     }
+    #endif
 
     /// The time the main run loop spends awake is the main thread's load,
     /// whether or not a frame came late for it. Last in line before the loop
     /// sleeps, so the frame's own layout and commit count as awake.
     private func observeRunLoop() {
+        #if canImport(Darwin)
         let activities: CFRunLoopActivity = [.afterWaiting, .beforeWaiting]
         let observer = CFRunLoopObserverCreateWithHandler(nil, activities.rawValue, true, .max) { _, activity in
             MainActor.assumeIsolated {
@@ -407,6 +414,7 @@ package final class PerfTraceRecorder: NSObject {
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
         self.observer = observer
+        #endif
     }
 
     #if canImport(UIKit)

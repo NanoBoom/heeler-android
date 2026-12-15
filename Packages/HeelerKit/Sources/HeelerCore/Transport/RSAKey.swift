@@ -1,6 +1,9 @@
 import Foundation
 #if canImport(Security)
 import Security
+#else
+import Crypto
+import _CryptoExtras
 #endif
 
 /// An RSA SSH identity for Hosts that require RSA-SHA2 authentication. The
@@ -17,6 +20,7 @@ package struct RSAKey: Sendable {
     private let modulus: Data
 
     package init(privateKeyDER: Data) throws {
+        #if canImport(Security)
         var error: Unmanaged<CFError>?
         guard let privateKey = SecKeyCreateWithData(
             privateKeyDER as CFData,
@@ -39,6 +43,17 @@ package struct RSAKey: Sendable {
         else {
             throw RSAKeyError.invalidPrivateKey
         }
+        #else
+        // swift-crypto reads and writes PKCS#1 DER, as Security does.
+        guard let privateKey = try? _RSA.Signing.PrivateKey(derRepresentation: privateKeyDER) else {
+            throw RSAKeyError.invalidPrivateKey
+        }
+        let publicKeyData = privateKey.publicKey.pkcs1DERRepresentation
+        let keySize = privateKey.keySizeInBits
+        guard keySize == Self.requiredKeySizeInBits else {
+            throw RSAKeyError.invalidPrivateKey
+        }
+        #endif
 
         let components = try RSAPublicKeyDER.parse(publicKeyData)
         self.privateKeyDER = privateKeyDER
@@ -49,6 +64,7 @@ package struct RSAKey: Sendable {
     }
 
     package static func generate() throws -> RSAKey {
+        #if canImport(Security)
         var error: Unmanaged<CFError>?
         guard let privateKey = SecKeyCreateRandomKey(
             [
@@ -60,6 +76,14 @@ package struct RSAKey: Sendable {
         else {
             throw RSAKeyError.generationFailed
         }
+        #else
+        guard let privateKeyData = try? _RSA.Signing.PrivateKey(
+            keySize: _RSA.Signing.KeySize(bitCount: Self.requiredKeySizeInBits)
+        ).derRepresentation
+        else {
+            throw RSAKeyError.generationFailed
+        }
+        #endif
         return try RSAKey(privateKeyDER: privateKeyData)
     }
 
@@ -84,6 +108,7 @@ package struct RSAKey: Sendable {
     /// Signs the SSH user-auth payload with RSA-SHA2-512. This intentionally
     /// has no legacy ssh-rsa/SHA-1 fallback.
     package func signature(for data: Data) throws -> Data {
+        #if canImport(Security)
         var error: Unmanaged<CFError>?
         guard let privateKey = SecKeyCreateWithData(
             privateKeyDER as CFData,
@@ -103,6 +128,14 @@ package struct RSAKey: Sendable {
             throw RSAKeyError.signingFailed
         }
         return signature
+        #else
+        guard let privateKey = try? _RSA.Signing.PrivateKey(derRepresentation: privateKeyDER),
+              let signature = try? privateKey.signature(for: SHA512.hash(data: data), padding: .insecurePKCS1v1_5)
+        else {
+            throw RSAKeyError.signingFailed
+        }
+        return signature.rawRepresentation
+        #endif
     }
 }
 

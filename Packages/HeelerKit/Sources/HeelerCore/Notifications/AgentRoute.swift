@@ -97,6 +97,7 @@ package struct AgentRoute: Codable, Hashable, Sendable {
         self.init(hostID: hostID, paneID: paneID)
     }
 
+    #if canImport(Darwin)
     package init?(userActivity: NSUserActivity) {
         self.init(activityType: userActivity.activityType, userInfo: userActivity.userInfo)
     }
@@ -109,6 +110,7 @@ package struct AgentRoute: Codable, Hashable, Sendable {
         activity.targetContentIdentifier = targetContentIdentifier
         return activity
     }
+    #endif
 }
 
 /// Where a window's Agent came from when the window first appeared.

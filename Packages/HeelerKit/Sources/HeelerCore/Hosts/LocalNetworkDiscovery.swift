@@ -86,6 +86,7 @@ package enum DiscoveredAddress {
     /// is refused: the SSH layer's numeric address parser cannot carry a
     /// scope, so the Route would not connect. A name (`box.local`) is
     /// refused: it would need mDNS on every later connection.
+    #if canImport(Network)
     package static func address(for host: NWEndpoint.Host) -> Result<String, LocalDiscoveryError> {
         switch host {
         case .ipv4(let address):
@@ -99,6 +100,7 @@ package enum DiscoveredAddress {
             return .failure(.noAddress)
         }
     }
+    #endif
 
     private static func bare(_ text: String) -> String {
         text.split(separator: "%", maxSplits: 1).first.map(String.init) ?? text
@@ -112,6 +114,7 @@ package enum DiscoveredAddress {
     }
 }
 
+#if canImport(Network)
 /// Bonjour search for `_ssh._tcp`, using `NWBrowser` and `NWConnection`.
 package struct BonjourServiceBrowser: LocalServiceBrowsing {
     package static let serviceType = "_ssh._tcp"
@@ -276,6 +279,31 @@ package struct BonjourServiceBrowser: LocalServiceBrowsing {
 
     package init() {}
 }
+#else
+/// Android and Linux have no `NWBrowser`. The host app installs `backend` at
+/// launch (on Android, an `NsdManager` search for `serviceType`). Until it
+/// does, the search fails.
+package struct BonjourServiceBrowser: LocalServiceBrowsing {
+    package static let serviceType = "_ssh._tcp"
+    package nonisolated(unsafe) static var backend: (any LocalServiceBrowsing)?
+
+    package func updates() -> AsyncThrowingStream<LocalBrowseUpdate, Error> {
+        guard let backend = Self.backend else {
+            return AsyncThrowingStream { $0.finish(throwing: Self.unavailable) }
+        }
+        return backend.updates()
+    }
+
+    package func resolve(_ machine: DiscoveredMachine) async throws -> ResolvedMachine {
+        guard let backend = Self.backend else { throw Self.unavailable }
+        return try await backend.resolve(machine)
+    }
+
+    private static let unavailable = PlatformServiceUnavailable("Local network search")
+
+    package init() {}
+}
+#endif
 
 /// Resumes the connection's continuation once, whichever of ready, failure,
 /// timeout and cancellation comes first, even before the continuation exists.

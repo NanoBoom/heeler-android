@@ -47,6 +47,7 @@ package enum PerfMainThreadSampler {
 
     private static let samples = Mutex<[Sample]>([])
 
+    #if canImport(Darwin)
     /// Called on the main thread, once.
     package static func start() {
         guard !perfSamplerStarted.exchange(true, ordering: .relaxed) else { return }
@@ -168,6 +169,19 @@ package enum PerfMainThreadSampler {
         perfSampleState.store(PerfSampleState.idle, ordering: .sequentiallyConsistent)
         return Sample(overdue: Double(overdue) / 1_000_000_000, pc: pc, frames: frames)
     }
+    #else
+    /// The sampler reads Darwin's thread context and uptime clock; elsewhere
+    /// it starts nothing and takes no stacks.
+    package static func start() {}
+
+    package static func noteFrame(interval: Double) {}
+
+    package static func pause() {}
+
+    package static func takeSamples() -> [Sample] {
+        []
+    }
+    #endif
 
     /// The stack as text, innermost first, without the handler's own frames.
     /// A SwiftUI update under a collection view layout runs hundreds of
@@ -191,6 +205,7 @@ package enum PerfMainThreadSampler {
 
     /// `image symbol+offset`, the symbol still mangled, or the offset into
     /// the image where it has no symbol, which `atos` resolves with a dSYM.
+    #if canImport(Darwin)
     package static func describe(_ address: UInt) -> String {
         var info = Dl_info()
         guard dladdr(UnsafeRawPointer(bitPattern: address), &info) != 0 else {
@@ -204,8 +219,14 @@ package enum PerfMainThreadSampler {
         }
         return "\(image) 0x" + String(address &- UInt(bitPattern: info.dli_fbase), radix: 16)
     }
+    #else
+    package static func describe(_ address: UInt) -> String {
+        "0x" + String(address, radix: 16)
+    }
+    #endif
 }
 
+#if canImport(Darwin)
 private enum PerfSampleState {
     static var idle: UInt8 { 0 }
     static var requested: UInt8 { 1 }
@@ -235,3 +256,4 @@ private func perfProgramCounter(_ context: UnsafeMutableRawPointer?) -> UInt {
         return 0
     #endif
 }
+#endif

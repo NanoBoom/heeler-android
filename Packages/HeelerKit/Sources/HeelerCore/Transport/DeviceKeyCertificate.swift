@@ -254,6 +254,7 @@ package struct DeviceKeyCertificate: Sendable, Equatable {
         if seconds < 60 {
             return String(localized: "less than 1 minute")
         }
+        #if canImport(Darwin)
         let formatter = DateComponentsFormatter()
         formatter.unitsStyle = .full
         formatter.maximumUnitCount = 2
@@ -274,6 +275,23 @@ package struct DeviceKeyCertificate: Sendable, Equatable {
             components.minute = minutes
         }
         return formatter.string(from: components) ?? formatDuration(seconds: rawSeconds)
+        #else
+        // Corelibs Foundation has no DateComponentsFormatter: the same two
+        // largest units, in English.
+        let days = seconds / 86_400
+        let hours = (seconds % 86_400) / 3_600
+        let minutes = (seconds % 3_600) / 60
+        func spoken(_ count: Int, _ unit: String) -> String {
+            "\(count) \(unit)\(count == 1 ? "" : "s")"
+        }
+        if days > 0 {
+            return hours > 0 ? "\(spoken(days, "day")), \(spoken(hours, "hour"))" : spoken(days, "day")
+        }
+        if hours > 0 {
+            return minutes > 0 ? "\(spoken(hours, "hour")), \(spoken(minutes, "minute"))" : spoken(hours, "hour")
+        }
+        return spoken(minutes, "minute")
+        #endif
     }
 
     /// Spoken VoiceOver status string matching `expirySummary(at:)`.

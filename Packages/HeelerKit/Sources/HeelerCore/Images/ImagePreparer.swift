@@ -22,12 +22,14 @@ package enum PreparedImageFormat: String, Sendable, Equatable {
         }
     }
 
+    #if canImport(ImageIO)
     fileprivate var typeIdentifier: CFString {
         switch self {
         case .jpeg: UTType.jpeg.identifier as CFString
         case .png: UTType.png.identifier as CFString
         }
     }
+    #endif
 }
 
 /// App-owned normalized image file ready for transport. The random local name
@@ -182,6 +184,7 @@ package actor ImagePreparer: ImagePreparing {
         }
         defer { try? fileManager.removeItem(at: sourceURL) }
 
+        #if canImport(ImageIO)
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard
             let source = CGImageSourceCreateWithURL(sourceURL as CFURL, sourceOptions),
@@ -228,6 +231,25 @@ package actor ImagePreparer: ImagePreparing {
             pixelWidth: encoded.image.width,
             pixelHeight: encoded.image.height,
             byteCount: Int64(encoded.data.count))
+        #else
+        guard let encoder = Self.encoder else { throw PlatformServiceUnavailable("Image preparation") }
+        let encoded = try encoder(sourceURL, configuration)
+        try Task.checkCancellation()
+
+        let outputURL = directory.appendingPathComponent(
+            "\(UUID().uuidString.lowercased()).\(encoded.format.fileExtension)")
+        do {
+            try Self.writeProtected(encoded.data, to: outputURL, fileManager: fileManager)
+        } catch {
+            throw ImagePreparationError.localStorageFailed
+        }
+        return PreparedImage(
+            fileURL: outputURL,
+            format: encoded.format,
+            pixelWidth: encoded.pixelWidth,
+            pixelHeight: encoded.pixelHeight,
+            byteCount: Int64(encoded.data.count))
+        #endif
     }
 
     package static func cleanupRemnants(
@@ -307,6 +329,7 @@ package actor ImagePreparer: ImagePreparing {
         }
     }
 
+    #if canImport(ImageIO)
     private static func sourceDimensions(_ source: CGImageSource) throws -> (Int, Int) {
         guard
             let properties = CGImageSourceCopyPropertiesAtIndex(
@@ -463,4 +486,34 @@ package actor ImagePreparer: ImagePreparing {
         }
         return scaled
     }
+    #endif
 }
+
+#if !canImport(ImageIO)
+extension ImagePreparer {
+    /// An image the host app decoded and re-encoded from its pixels.
+    package struct HostEncodedImage: Sendable {
+        package let data: Data
+        package let format: PreparedImageFormat
+        package let pixelWidth: Int
+        package let pixelHeight: Int
+
+        package init(data: Data, format: PreparedImageFormat, pixelWidth: Int, pixelHeight: Int) {
+            self.data = data
+            self.format = format
+            self.pixelWidth = pixelWidth
+            self.pixelHeight = pixelHeight
+        }
+    }
+
+    /// Android has no ImageIO. The host app installs `encoder` at launch (on
+    /// Android, `BitmapFactory` and `Bitmap.compress`). Given the selection's
+    /// file, it does what ImageIO does here on Apple platforms: refuses a
+    /// source past `maximumSourcePixelCount`, applies the orientation, fits
+    /// the long edge in `maximumLongEdge`, and encodes the pixels alone (PNG
+    /// when they have alpha, else JPEG) in at most `maximumEncodedByteCount`
+    /// bytes, throwing `ImagePreparationError`. Until it does, `prepare` throws.
+    package nonisolated(unsafe) static var encoder:
+        (@Sendable (_ source: URL, _ configuration: Configuration) throws -> HostEncodedImage)?
+}
+#endif

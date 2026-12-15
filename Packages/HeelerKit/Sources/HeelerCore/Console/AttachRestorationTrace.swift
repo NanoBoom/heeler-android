@@ -24,22 +24,27 @@ package final class AttachRestorationTrace {
         case firstOutputBytes
     }
 
+    #if canImport(os)
     private static let log = OSLog(
         subsystem: "dev.bybee.heeler",
         category: "attach-restoration")
 
     private let traceID: String
     private let signpostID: OSSignpostID
+    #endif
     private var state = AttachRestorationTraceState()
 
     package init(traceID: UUID = UUID()) {
+        #if canImport(os)
         let identifier = traceID.uuidString.lowercased()
         self.traceID = identifier
         signpostID = OSSignpostID(log: Self.log)
+        #endif
     }
 
     package func emit(_ phase: Phase, generation: UInt64? = nil) {
         guard state.record(phase) else { return }
+        #if canImport(os)
         let generation = generation.map { String($0) } ?? "none"
         switch phase {
         case .foregroundRecoveryStarted:
@@ -77,6 +82,7 @@ package final class AttachRestorationTrace {
             os_signpost(.event, log: Self.log, name: "first_output_bytes", signpostID: signpostID,
                 "trace_id=%{public}s generation=%{public}s", traceID, generation)
         }
+        #endif
     }
 
     package var recordedPhases: Set<Phase> { state.emittedPhases }

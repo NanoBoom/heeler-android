@@ -176,10 +176,25 @@ package struct LatestCommit: Sendable, Equatable {
     /// device clock reads as "just now" rather than as a future time.
     package func age(relativeTo now: Date, locale: Locale = .current) -> String {
         guard committedAt < now.addingTimeInterval(-59) else { return String(localized: "just now") }
+        #if canImport(Darwin)
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = locale
         formatter.unitsStyle = .full
         return formatter.localizedString(for: committedAt, relativeTo: now)
+        #else
+        // Corelibs Foundation has no RelativeDateTimeFormatter: the largest
+        // whole unit, in English.
+        let parts = Calendar.current.dateComponents(
+            [.year, .month, .weekOfMonth, .day, .hour, .minute], from: committedAt, to: now)
+        let units = [
+            (parts.year, "year"), (parts.month, "month"), (parts.weekOfMonth, "week"),
+            (parts.day, "day"), (parts.hour, "hour"), (parts.minute, "minute"),
+        ]
+        for case let (count?, unit) in units where count > 0 {
+            return "\(count) \(unit)\(count == 1 ? "" : "s") ago"
+        }
+        return "1 minute ago"
+        #endif
     }
 
     package init(subject: String, committedAt: Date) {

@@ -3,19 +3,30 @@ import Foundation
 import os
 #endif
 
+/// Corelibs Foundation (Android, Linux) has no `NSData` compression, so
+/// there every archive fails to pack or unpack: a notice reads as missing and
+/// the Host Helper as unreadable.
 package enum PackedResourceArchive {
     package static func unpack(_ compressed: Data) -> [String: Data]? {
+        #if canImport(Darwin)
         guard let raw = try? (compressed as NSData).decompressed(using: .lzma) as Data else {
             return nil
         }
         return decodeEntries(raw)
+        #else
+        return nil
+        #endif
     }
 
     package static func unpackZlib(_ compressed: Data) -> [String: Data]? {
+        #if canImport(Darwin)
         guard let raw = try? (compressed as NSData).decompressed(using: .zlib) as Data else {
             return nil
         }
         return decodeEntries(raw)
+        #else
+        return nil
+        #endif
     }
 
     package static func packZlib(_ files: [String: Data]) -> Data? {
@@ -33,7 +44,11 @@ package enum PackedResourceArchive {
             withUnsafeBytes(of: &dataLength) { raw.append(contentsOf: $0) }
             raw.append(data)
         }
+        #if canImport(Darwin)
         return try? (raw as NSData).compressed(using: .zlib) as Data
+        #else
+        return nil
+        #endif
     }
 
     private static func decodeEntries(_ raw: Data) -> [String: Data]? {

@@ -21,6 +21,7 @@ package final class PortPreviewRelay: Sendable {
         }
     }
 
+    #if canImport(Network)
     private struct Ports {
         /// Every port asked for, listening or not: what `listenAgain` restores.
         var wanted: Set<UInt16> = []
@@ -295,8 +296,26 @@ package final class PortPreviewRelay: Sendable {
             }
         }
     }
+    #else
+    /// Android and Linux have no `NWListener`: nothing listens on this
+    /// device, so every port is refused and no page loads.
+    package init(link: PortPreviewLink, onLinkLost: @escaping @Sendable () -> Void) {}
+
+    package func listen(on port: UInt16) async throws {
+        throw PlatformServiceUnavailable("Port preview")
+    }
+
+    package func listenAgain() async {}
+
+    package func recentFailure(port: Int) -> PortPreviewFailure? {
+        nil
+    }
+
+    package func stop() {}
+    #endif
 }
 
+#if canImport(Network)
 /// One accepted connection, as a sequence of awaits.
 private struct RelayClient: Sendable {
     let connection: NWConnection
@@ -355,3 +374,4 @@ private final class Flag: Sendable {
         state.withLock { $0 = true }
     }
 }
+#endif
