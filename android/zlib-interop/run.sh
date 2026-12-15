@@ -11,7 +11,7 @@ COMPAT="$REPO/Packages/HeelerKit/Sources"
 rm -rf "$OUT" && mkdir -p "$OUT/data"
 xcrun swiftc -O "$HERE/main.swift" -o "$OUT/apple" 2>"$WORK/logs/zlib-interop-apple.log"
 "$OUT/apple" compress "$OUT/data" apple
-docker run --rm -v "$HERE:/src:ro" -v "$COMPAT:/compat:ro" -v "$OUT:/out" "${HEELER_LINUX_IMAGE:-heeler-swift-linux:6.4.3}" bash -c '
+docker run --rm -v "$HERE:/src:ro" -v "$COMPAT:/compat:ro" -v "$OUT:/out" "$LINUX_IMAGE" bash -c '
   swiftc -O -I /compat/CZlib -module-name ZlibInterop /compat/HeelerPlatformCompat/Compression.swift /src/main.swift -o /tmp/compat 2>/dev/null &&
   /tmp/compat compress /out/data compat && /tmp/compat check /out/data apple'
 "$OUT/apple" check "$OUT/data" compat

@@ -6,7 +6,7 @@
 # Set APT_MIRROR (e.g. http://mirrors.ustc.edu.cn) when deb.debian.org is slow.
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
-IMAGE="${HEELER_LINUX_IMAGE:-heeler-swift-linux:$SWIFT_VERSION}"
+IMAGE="$LINUX_IMAGE"
 docker image inspect "$IMAGE" >/dev/null 2>&1 && { echo "$IMAGE exists"; exit 0; }
 
 DL="$WORK/downloads/swift-linux"; mkdir -p "$DL"

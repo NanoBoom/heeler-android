@@ -40,7 +40,9 @@ Downloads and build output go to `android/.work` (git-ignored; override with
 | `scripts/build-native.sh android` / `musl` / `linux` | libssh2 from the pin in `Packages/HeelerSSH/Sources.lock`, on the SDK's BoringSSL (Android), the sysroot's OpenSSL (musl) or Debian's OpenSSL 3 in docker (glibc) |
 | `scripts/build-core.sh [TARGET] [--files]` | cross-compiles a HeelerKit target (default `HeelerDomain`) and summarizes errors; `PLATFORM=musl` for Linux |
 | `scripts/smoke-linux.sh` | HeelerSSH on Linux musl in docker against OpenSSH: DNS, auth, exec, direct-streamlocal |
-| `scripts/test-linux.sh [swift test args]` | HeelerSSH's and HeelerKit's own unit tests on Linux glibc aarch64 (corelibs Foundation) in the `heeler-swift-linux:6.4.3` image; `PACKAGES=HeelerKit` for one package, logs in `.work/logs/linux-tests-*.log` |
+| `scripts/linux-image.sh` | builds the local `heeler-swift-linux:6.4.3` docker image (Debian stable, swift.org's PGP-verified toolchain) without Docker Hub; `APT_MIRROR` for a closer Debian mirror |
+| `zlib-interop/run.sh` | NSData `.zlib` both ways between Apple's Foundation and HeelerPlatformCompat (Linux) |
+| `scripts/test-linux.sh [swift test args]` | HeelerSSH's and HeelerKit's own unit tests on Linux glibc aarch64 (corelibs Foundation) in the image from `linux-image.sh`; `PACKAGES=HeelerKit` for one package, logs in `.work/logs/linux-tests-*.log` |
 | `scripts/smoke-device.sh` | the same plus a URLSession request, on the connected phone as a command-line binary |
 | `markdown-diff/run.sh [CORPUS]`, `markdown-diff/blocks.sh [CORPUS]` | Chat's Markdown off Apple (Linux musl in docker) against Apple's Foundation, run for run and block for block; `markdown-diff/docs-corpus.py DIR` writes the repository-docs and deep-nesting corpora |
 | `scripts/build-apk.sh`, `scripts/smoke-apk.sh` | builds the spike APK (no Gradle) with the whole core linked in, then runs Chat's Markdown parser, the SSH steps and a URLSession request inside the app |
