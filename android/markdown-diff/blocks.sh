@@ -27,6 +27,7 @@ target = '''        .executableTarget(
 open(path, "w").write(src[:end] + target + src[end:])
 PY
 
+reset_stale_module_cache "$WORK/build-mdblocks-linux"
 swift build --package-path "$WORK/pkgs-mdblocks/HeelerKit" --scratch-path "$WORK/build-mdblocks-macos" \
   --product ChatMarkdownDump >"$WORK/logs/mdblocks-macos.log" 2>&1
 "$TC/swift" build --build-system native --package-path "$WORK/pkgs-mdblocks/HeelerKit" --scratch-path "$WORK/build-mdblocks-linux" \

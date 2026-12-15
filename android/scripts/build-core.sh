@@ -13,6 +13,7 @@ LOG="$WORK/logs/$PLATFORM-$TARGET.log"
 if [ "$PLATFORM" = android ]; then SDK=(--swift-sdk "$ANDROID_SDK_NAME" --triple "$ANDROID_TRIPLE" --static-swift-stdlib)
 else SDK=(--swift-sdk "$MUSL_SDK_NAME" --triple "$MUSL_TRIPLE"); fi
 # The native build system reports every error in a module, not only the first.
+reset_stale_module_cache "$WORK/build-$PLATFORM"
 "$TC/swift" build --build-system native --package-path "$PKGS/HeelerKit" --scratch-path "$WORK/build-$PLATFORM" \
   "${SDK[@]}" --target "$TARGET" -Xswiftc -continue-building-after-errors >"$LOG" 2>&1
 status=$?

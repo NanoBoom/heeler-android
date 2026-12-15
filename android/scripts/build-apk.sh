@@ -34,6 +34,7 @@ src = src.replace("    targets: [\n", """    targets: [
 """, 1)
 open(path, "w").write(src)
 PY2
+reset_stale_module_cache "$WORK/build-apk-swift"
 "$TC/swift" build --build-system native --package-path "$KIT" --scratch-path "$WORK/build-apk-swift" \
   --swift-sdk "$ANDROID_SDK_NAME" --triple "$ANDROID_TRIPLE" --static-swift-stdlib \
   -Xswiftc -static-stdlib -Xswiftc -resource-dir -Xswiftc "$ANDROID_RESOURCES/swift_static-aarch64" \

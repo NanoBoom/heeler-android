@@ -9,6 +9,7 @@ OUT="$WORK/markdown-diff"
 CORPUS="$(cd "$(dirname "${1:-$HERE/corpus.md}")" && pwd)/$(basename "${1:-$HERE/corpus.md}")"
 mkdir -p "$OUT"
 
+reset_stale_module_cache "$WORK/build-markdown-diff-linux"
 swift build --package-path "$HERE" --scratch-path "$WORK/build-markdown-diff-macos" -c release \
   >"$WORK/logs/markdown-diff-macos.log" 2>&1
 "$TC/swift" build --package-path "$HERE" --scratch-path "$WORK/build-markdown-diff-linux" \

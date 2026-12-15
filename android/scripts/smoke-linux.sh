@@ -5,6 +5,7 @@
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 "$ANDROID_DIR/scripts/prepare-packages.sh" musl "$WORK/pkgs-musl"
+reset_stale_module_cache "$WORK/build-smoke-musl"
 HEELER_ANDROID_PKGS="$WORK/pkgs-musl" "$TC/swift" build --build-system native \
   --package-path "$ANDROID_DIR/smoke" --scratch-path "$WORK/build-smoke-musl" \
   --swift-sdk "$MUSL_SDK_NAME" --triple "$MUSL_TRIPLE" >"$WORK/logs/smoke-musl.log" 2>&1

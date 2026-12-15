@@ -7,6 +7,7 @@ set -euo pipefail
 source "$(dirname "$0")/common.sh"
 DIR=/data/local/tmp/heeler-smoke
 "$ANDROID_DIR/scripts/prepare-packages.sh" android "$WORK/pkgs-android"
+reset_stale_module_cache "$WORK/build-smoke-android"
 HEELER_ANDROID_PKGS="$WORK/pkgs-android" "$TC/swift" build --build-system native \
   --package-path "$ANDROID_DIR/smoke-android" --scratch-path "$WORK/build-smoke-android" \
   --swift-sdk "$ANDROID_SDK_NAME" --triple "$ANDROID_TRIPLE" --static-swift-stdlib -Xlinker -lssl \

@@ -20,3 +20,15 @@ BUILD_TOOLS="$WORK/android-sdk/build-tools/android-15"
 ANDROID_JAR="$WORK/android-sdk/platforms/android-35/android.jar"
 JDK="${HEELER_JDK:-/opt/homebrew/opt/openjdk@17}"
 mkdir -p "$WORK/logs"
+
+# Clang module caches record absolute paths. After the work directory, the NDK
+# or the toolchain moves, a stale cache fails the build with "module ... is
+# defined in both". Each build directory remembers the paths it was built
+# with and drops its module caches when they change.
+reset_stale_module_cache() { # build directory
+  local stamp="$1/.heeler-paths" want="$WORK|$ANDROID_NDK_HOME|$TC"
+  if [ -d "$1" ] && [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
+    find "$1" -type d -name ModuleCache -prune -exec rm -rf {} +
+  fi
+  mkdir -p "$1" && printf '%s' "$want" >"$stamp"
+}
