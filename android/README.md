@@ -23,7 +23,8 @@ to the rewritten history).
 | `@MainActor` work on Android | main-queue Looper hook in `CHeelerAndroid`; runs on the emulator (`smoke-bridge.sh`) |
 | Kotlin bridge (`HeelerAndroid`, `BRIDGE.md`) | hosts, console, terminals and chat over JSON and JNI; end to end on Linux against tmux, Herdr TUI and Herdr Core test hosts (`test-bridge.sh`) and through JNI on the emulator (`smoke-bridge.sh`) |
 | iOS app | builds for Simulator with the CI flags; `make check-invariants` and the other CI checks pass |
-| Android UI, push (FCM), widgets, Live Activity equivalents | not started |
+| Android app (`app/`) | Compose UI for hosts, agents, terminals (Termux's libraries) and chat; the release APK passes `smoke-app.sh` on an Android 15 emulator against tmux, Herdr TUI and Herdr Core test hosts, including Hosts kept across a force-stop. Quick start in Chinese: `QUICKSTART.zh.md` |
+| Push, widgets, Live Activity equivalents | not planned (`PLAN.md`, Decided) |
 
 ## Setup
 
