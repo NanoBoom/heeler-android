@@ -188,6 +188,56 @@ data class ListItem(
     val checkouts: List<CheckoutLine>,
 )
 
+/** The Terminals list as the bridge lays it out (BRIDGE.md, `terminalList`). */
+data class TerminalList(
+    val mode: String,
+    val modes: List<Pair<String, String>>,
+    val isFiltered: Boolean,
+    val hostChoices: List<FilterChoice>,
+    val items: List<TerminalListItem>,
+    val offersNew: Boolean,
+)
+
+/** A shell's row: [copyPaneId] and [closes] are what its screen's menu offers. */
+data class ShellRow(
+    val hostId: String, val paneId: String, val title: String, val subtitle: String, val command: String?,
+    val copyPaneId: String?, val closes: Boolean,
+)
+
+/** A By Host header (`host`) or a workspace's header and card (`workspace`). */
+data class TerminalListItem(
+    val kind: String,
+    val hostId: String,
+    val workspaceId: String?,
+    val title: String,
+    val detail: String?,
+    val icon: String?,
+    val tone: Tone,
+    val readiness: String?,
+    val collapsed: Boolean,
+    val count: String?,
+    val running: String?,
+    val nested: Boolean,
+    val directory: String?,
+    val newTerminal: Boolean,
+    val terminals: List<ShellRow>,
+)
+
+/** iOS's New Terminal form, as NewTerminalStore holds it (BRIDGE.md, `newTerminal`). */
+data class NewTerminalForm(
+    val open: Boolean,
+    val hosts: List<FormChoice>,
+    val servers: List<FormChoice>,
+    val workspaces: List<FormChoice>,
+    val newWorkspace: Boolean,
+    val directory: String,
+    val offersWorkspaceName: Boolean,
+    val offersTabName: Boolean,
+    val canCreate: Boolean,
+    val state: String,
+    val failure: String?,
+)
+
 /** A picker's choice in the New Agent form. */
 data class FormChoice(val id: String, val title: String, val detail: String?, val selected: Boolean)
 
@@ -599,6 +649,44 @@ object Parse {
         offersArguments = o.optBoolean("offersArguments"),
         argumentsError = o.str("argumentsError"),
         canStart = o.optBoolean("canStart"),
+        state = o.optString("state", "editing"),
+        failure = o.str("failure"),
+    )
+
+    fun terminalList(o: JSONObject) = TerminalList(
+        mode = o.optString("mode", "byWorkspace"),
+        modes = o.optJSONArray("modes").items { it.optString("mode") to it.optString("title") },
+        isFiltered = o.optBoolean("isFiltered"),
+        hostChoices = o.optJSONArray("hosts").items { FilterChoice(it.optString("hostId"), it.optString("name"), it.optBoolean("selected")) },
+        items = o.optJSONArray("items").items { i ->
+            val hostId = i.optString("hostId")
+            TerminalListItem(
+                kind = i.optString("kind"), hostId = hostId, workspaceId = i.str("workspaceId"), title = i.optString("title"),
+                detail = i.str("detail"), icon = i.str("icon"), tone = wireEnum(i.str("tone"), Tone.CONNECTED),
+                readiness = i.str("readiness"), collapsed = i.optBoolean("collapsed"), count = i.str("count"),
+                running = i.str("running"), nested = i.optBoolean("nested"), directory = i.str("directory"),
+                newTerminal = i.optBoolean("newTerminal"),
+                terminals = i.optJSONArray("terminals").items {
+                    ShellRow(
+                        hostId, it.optString("paneId"), it.optString("title"), it.optString("subtitle"), it.str("command"),
+                        it.str("copyPaneId"), it.optBoolean("closes"),
+                    )
+                },
+            )
+        },
+        offersNew = o.optBoolean("offersNew"),
+    )
+
+    fun newTerminal(o: JSONObject) = NewTerminalForm(
+        open = o.optBoolean("open"),
+        hosts = choices(o.optJSONArray("hosts")),
+        servers = choices(o.optJSONArray("servers")),
+        workspaces = choices(o.optJSONArray("workspaces")),
+        newWorkspace = o.optBoolean("newWorkspace"),
+        directory = o.optString("directory"),
+        offersWorkspaceName = o.optBoolean("offersWorkspaceName"),
+        offersTabName = o.optBoolean("offersTabName"),
+        canCreate = o.optBoolean("canCreate"),
         state = o.optString("state", "editing"),
         failure = o.str("failure"),
     )

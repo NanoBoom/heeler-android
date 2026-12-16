@@ -33,6 +33,8 @@ struct BridgeEndToEndTests {
         try await newAgentStartsOnTheHost(bridge, hostID: hostID)
         try await agentDetailChromeAndMenu(bridge, host, hostID: hostID, agentPane: agentPane)
         let shellPane = try await consoleListsTheShell(bridge, host, hostID: hostID)
+        try await terminalListModesAndSearch(bridge, hostID: hostID, shellPane: shellPane)
+        try await newTerminalFormOpensAShellAndCloseEndsIt(bridge, hostID: hostID)
         try await shellTerminalRoundTrips(bridge, hostID: hostID, paneID: shellPane)
         try await deviceKeyLogsIn(bridge, host, hostID: hostID, shellPane: shellPane, key: devicePublicKey)
         try await agentTerminalShowsTheAgent(bridge, hostID: hostID, paneID: agentPane)
@@ -219,6 +221,52 @@ struct BridgeEndToEndTests {
         #expect(agent["folder"] as? String == "probe-claude")
         #expect(agent[path: "mark", "asset"] as? String == "claude")
         return try #require(agent["paneId"] as? String)
+    }
+
+    /// The Terminals list as iOS lays it out: By Workspace cards ending in
+    /// New Terminal, By Host under a header that folds, and search.
+    private func terminalListModesAndSearch(_ bridge: BridgeHarness, hostID: String, shellPane: String) async throws {
+        func workspaces(_ list: JSON) -> [JSON] {
+            list.objects("items").filter { $0["kind"] as? String == "workspace" && $0["hostId"] as? String == hostID }
+        }
+        func lists(_ list: JSON, _ pane: String) -> Bool {
+            workspaces(list).contains { $0.objects("terminals").contains { $0["paneId"] as? String == pane } }
+        }
+        let byWorkspace = try await bridge.latest("terminalList") { $0["mode"] as? String == "byWorkspace" && lists($0, shellPane) }
+        let card = try #require(workspaces(byWorkspace).first { $0.objects("terminals").contains { $0["paneId"] as? String == shellPane } })
+        #expect(card["newTerminal"] as? Bool == true)
+        #expect((card["detail"] as? String)?.isEmpty == false)
+        #expect(byWorkspace["offersNew"] as? Bool == true)
+
+        try await bridge.call("list.mode", ["list": "terminals", "mode": "byHost"])
+        let byHost = try await bridge.latest("terminalList") { $0["mode"] as? String == "byHost" && lists($0, shellPane) }
+        #expect(byHost.objects("items").first?["kind"] as? String == "host")
+        try await bridge.call("list.toggleSection", ["list": "terminals", "hostId": hostID])
+        let folded = try await bridge.latest("terminalList") { !lists($0, shellPane) }
+        #expect(folded.objects("items").first?["collapsed"] as? Bool == true)
+        #expect((folded.objects("items").first?["count"] as? String)?.contains("terminal") == true)
+        try await bridge.call("list.toggleSection", ["list": "terminals", "hostId": hostID])
+        try await bridge.call("list.mode", ["list": "terminals", "mode": "byWorkspace"])
+
+        try await bridge.call("list.search", ["list": "terminals", "query": "no such shell"])
+        _ = try await bridge.latest("terminalList") { workspaces($0).isEmpty }
+        try await bridge.call("list.search", ["list": "terminals", "query": ""])
+        _ = try await bridge.latest("terminalList") { $0["mode"] as? String == "byWorkspace" && lists($0, shellPane) }
+    }
+
+    /// New Terminal's form (NewTerminalStore) opens a shell in the chosen
+    /// workspace; the shell screen's Close Terminal closes its pane.
+    private func newTerminalFormOpensAShellAndCloseEndsIt(_ bridge: BridgeHarness, hostID: String) async throws {
+        try await bridge.call("newTerminal.open", ["hostId": hostID])
+        let form = try await bridge.latest("newTerminal") { $0["open"] as? Bool == true && $0["canCreate"] as? Bool == true }
+        #expect(form.objects("hosts").contains { $0["selected"] as? Bool == true })
+        let created = try await bridge.call("newTerminal.create", timeout: .seconds(90))
+        let pane = try #require(created["paneId"] as? String)
+        #expect(created["hostId"] as? String == hostID)
+        _ = try await bridge.latest("newTerminal") { $0["open"] as? Bool == false }
+        _ = try await bridge.latest("console") { snapshot in terminals(snapshot, hostID).contains { $0["paneId"] as? String == pane } }
+        try await bridge.call("terminal.closePane", ["hostId": hostID, "paneId": pane])
+        _ = try await bridge.latest("console") { snapshot in !terminals(snapshot, hostID).contains { $0["paneId"] as? String == pane } }
     }
 
     static let probeFolder = "/private/tmp/heeler-tmp-chat/probe-claude"

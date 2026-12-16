@@ -64,6 +64,18 @@ extension HeelerBridge {
                 .terminal(identity.terminalID), hostID: host.id, paneID: identity.paneID,
                 columns: arguments.columns, rows: arguments.rows, core)
             return BridgeWire.encode(Opened(terminal: number, paneId: identity.paneID))
+        case "terminal.closePane":
+            // The shell screen's Close Terminal: the pane on the Host, ending what runs in it.
+            let arguments = try BridgeWire.decode(PaneReference.self, from: data)
+            let host = try record(arguments.hostId, core)
+            guard core.console.capabilities(for: host.id).closeTab else {
+                throw BridgeError(code: "refused", message: "this Host cannot close terminals")
+            }
+            do {
+                try await core.console.closePane(arguments.paneId, on: host.id, keepingTo: core.console.corePin(on: host.id))
+            } catch {
+                throw BridgeError(code: "failed", message: AttachTerminalStore.message(for: error))
+            }
         case "terminal.retry":
             try terminal(try BridgeWire.decode(TerminalReference.self, from: data).terminal).store.retry()
         case "terminal.close":
@@ -137,6 +149,11 @@ extension HeelerBridge {
         let cwd: String?
         let columns: Int
         let rows: Int
+    }
+
+    private struct PaneReference: Decodable {
+        let hostId: String
+        let paneId: String
     }
 
     private struct TerminalReference: Decodable {

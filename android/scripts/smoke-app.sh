@@ -290,8 +290,18 @@ tap "Terminals"
 # The test hosts list one plain shell, the agent's pane being an agent.
 wait_for terminal-row 15 || fail "no shell listed"
 shot 08d-terminals
+# By Host, as on iOS: the Host's header over its workspaces.
+tap "Terminal list presentation"
+tap "By Host"
+wait_for terminal-host-section 10 || fail "no Host header in the Terminals list By Host"
+tap "Terminal list presentation"
+tap "By Workspace"
 tap terminal-row
 wait_for "$TERMINAL" 20 || fail "no shell terminal"
+# No title over the shell, as on iOS; its menu closes it.
+tap More
+wait_for "Close Terminal" 10 || fail "no Close Terminal in the shell's menu"
+back
 sleep 2
 tap "$TERMINAL"
 sleep 1

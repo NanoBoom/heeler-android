@@ -35,6 +35,8 @@ package final class HeelerBridge {
     /// The open New Agent form, and the tasks that follow its Host.
     let newAgentSlot = Slot<StartAgentStore>()
     var newAgentWatches: [any Resendable] = []
+    /// The open New Terminal form.
+    let newTerminalSlot = Slot<NewTerminalStore>()
     var terminals: [Int: BridgeTerminal] = [:]
     var chats: [Int: BridgeChat] = [:]
     private var watches: [any Resendable] = []
@@ -57,8 +59,9 @@ package final class HeelerBridge {
         let removals: HostRemovalStore
         let removalDependencies: HostRemovalDependencies
         let devicePublicKey: String
-        /// The Agents list's mode, filters and folds, kept as iOS keeps them.
+        /// The Agents and Terminals lists' modes, filters and folds, kept as iOS keeps them.
         let agentList: ConsoleListPresentationStore
+        let terminalList: TerminalListPresentationStore
         let queries: BridgeListQueries
     }
 
@@ -182,6 +185,9 @@ package final class HeelerBridge {
         }
         if command.hasPrefix("newAgent.") {
             return try await performNewAgentCommand(command, data, core)
+        }
+        if command.hasPrefix("newTerminal.") {
+            return try await performNewTerminalCommand(command, data, core)
         }
         throw BridgeError.unknownCommand(command)
     }
@@ -319,7 +325,8 @@ package final class HeelerBridge {
             knownHosts: knownHosts, credentials: credentials,
             removals: HostRemovalStore(store: hostStore), removalDependencies: removalDependencies,
             devicePublicKey: devicePublicKey,
-            agentList: ConsoleListPresentationStore(defaults: .standard), queries: BridgeListQueries())
+            agentList: ConsoleListPresentationStore(defaults: .standard),
+            terminalList: TerminalListPresentationStore(defaults: .standard), queries: BridgeListQueries())
     }
 
     /// What `HeelerAppModel.start()` does that applies here: hand the catalog
@@ -372,7 +379,9 @@ package final class HeelerBridge {
         feed { [weak self] in self?.hostsSnapshot(core) ?? Data() }
         feed { [weak self] in self?.consoleSnapshot(core) ?? Data() }
         feed { [weak self] in self?.agentListSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.terminalListSnapshot(core) ?? Data() }
         feed { [weak self] in self?.newAgentSnapshot() ?? Data() }
+        feed { [weak self] in self?.newTerminalSnapshot() ?? Data() }
         feed { [weak self] in self?.onboardingSnapshot() ?? Data() }
     }
 

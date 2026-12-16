@@ -297,10 +297,10 @@ fun FormSection(
 }
 
 @Composable
-private fun RowDivider() = Box(Modifier.fillMaxWidth().padding(start = 20.dp).height(0.5.dp).background(LocalIos.current.separator))
+fun RowDivider() = Box(Modifier.fillMaxWidth().padding(start = 20.dp).height(0.5.dp).background(LocalIos.current.separator))
 
 @Composable
-private fun FormError(message: String) {
+fun FormError(message: String) {
     val ios = LocalIos.current
     FormSection(null, null) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -340,7 +340,7 @@ fun PickerRow(label: String, value: String, detail: String?, choices: List<FormC
 }
 
 @Composable
-private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val ios = LocalIos.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = IosType.body, color = ios.label, modifier = Modifier.weight(1f))

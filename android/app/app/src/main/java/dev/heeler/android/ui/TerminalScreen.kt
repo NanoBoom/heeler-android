@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,9 +82,13 @@ private class RemoteTerminal(
     private val hostId: String,
     private val paneId: String,
     private val workspaceId: String?,
+    private val cwd: String?,
     private val scope: CoroutineScope,
 ) : TerminalSession.Transport {
     var number by mutableStateOf<Int?>(null)
+        private set
+    /** The pane attached to: [paneId], or the one `terminal.new` opened. */
+    var openedPane by mutableStateOf<String?>(null)
         private set
     var openError by mutableStateOf<String?>(null)
         private set
@@ -113,11 +118,13 @@ private class RemoteTerminal(
                 val args = JSONObject().put("hostId", hostId).put("columns", columns).put("rows", rows)
                 val result = if (paneId == NEW_TERMINAL) {
                     workspaceId?.let { args.put("workspaceId", it) }
+                    cwd?.let { args.put("cwd", it) }
                     AppState.request("terminal.new", args)
                 } else {
                     AppState.request("terminal.open", args.put("paneId", paneId))
                 }
                 val opened = result.getInt("terminal")
+                openedPane = result.optString("paneId").ifEmpty { paneId }
                 AppState.bindTerminal(opened) { bytes -> session.append(bytes, bytes.size) }
                 number = opened
                 // The view may have changed size while the reply was on its way.
@@ -159,6 +166,7 @@ private var fontSizePx = 0
 @Composable
 fun TerminalSurface(
     hostId: String, paneId: String, agent: Boolean, modifier: Modifier = Modifier, workspaceId: String? = null,
+    cwd: String? = null, onPane: (String) -> Unit = {},
     above: @Composable () -> Unit = {},
     below: @Composable (keyboardUp: Boolean, toggleKeyboard: () -> Unit) -> Unit = { _, _ -> },
 ) {
@@ -166,7 +174,8 @@ fun TerminalSurface(
     val window = LocalView.current
     val scope = rememberCoroutineScope()
     val modifiers = remember { Modifiers() }
-    val remote = remember(hostId, paneId) { RemoteTerminal(hostId, paneId, workspaceId, scope) }
+    val remote = remember(hostId, paneId) { RemoteTerminal(hostId, paneId, workspaceId, cwd, scope) }
+    remote.openedPane?.let { pane -> LaunchedEffect(pane) { onPane(pane) } }
     val terminals by AppState.terminals.collectAsState()
     val state = remote.number?.let { terminals[it] }
     var view by remember { mutableStateOf<TerminalView?>(null) }

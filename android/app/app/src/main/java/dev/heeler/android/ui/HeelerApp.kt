@@ -53,8 +53,11 @@ object Routes {
     /** New Agent; beside an agent ([besideHost], [besidePane]) it starts in that agent's workspace and folder. */
     fun newAgent(hostId: String? = null, besideHost: String? = null, besidePane: String? = null) =
         "newAgent?host=${hostId.orEmpty()}&besideHost=${besideHost.orEmpty()}&besidePane=${Uri.encode(besidePane.orEmpty())}"
-    fun shell(hostId: String, paneId: String, workspaceId: String? = null) =
-        "shell/$hostId/${Uri.encode(paneId)}" + (workspaceId?.let { "?workspace=${Uri.encode(it)}" } ?: "")
+    /** A shell; with [NEW_TERMINAL] as [paneId], a new one in [workspaceId], in [cwd] when given. */
+    fun shell(hostId: String, paneId: String, workspaceId: String? = null, cwd: String? = null) =
+        "shell/$hostId/${Uri.encode(paneId)}?workspace=${Uri.encode(workspaceId.orEmpty())}&cwd=${Uri.encode(cwd.orEmpty())}"
+    fun newTerminal(hostId: String? = null, workspaceId: String? = null) =
+        "newTerminal?host=${hostId.orEmpty()}&workspace=${Uri.encode(workspaceId.orEmpty())}"
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -126,14 +129,34 @@ private fun Navigation(nav: NavHostController) {
             )
         }
         composable(
-            "shell/{hostId}/{paneId}?workspace={workspace}",
-            arguments = listOf(navArgument("workspace") { type = NavType.StringType; nullable = true; defaultValue = null }),
+            "shell/{hostId}/{paneId}?workspace={workspace}&cwd={cwd}",
+            arguments = listOf("workspace", "cwd").map { name ->
+                navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
+            },
         ) { entry ->
             ShellScreen(
                 hostId = entry.arguments?.getString("hostId").orEmpty(),
                 paneId = entry.arguments?.getString("paneId").orEmpty(),
-                workspaceId = entry.arguments?.getString("workspace"),
+                workspaceId = entry.arguments?.getString("workspace")?.takeIf { it.isNotEmpty() },
+                cwd = entry.arguments?.getString("cwd")?.takeIf { it.isNotEmpty() },
                 onBack = { nav.leave(entry) },
+            )
+        }
+        composable(
+            "newTerminal?host={host}&workspace={workspace}",
+            arguments = listOf("host", "workspace").map { name ->
+                navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
+            },
+        ) { entry ->
+            NewTerminalScreen(
+                hostId = entry.arguments?.getString("host")?.takeIf { it.isNotEmpty() },
+                workspaceId = entry.arguments?.getString("workspace")?.takeIf { it.isNotEmpty() },
+                onClose = { nav.leave(entry) },
+                onCreated = { hostId, paneId ->
+                    if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        nav.navigate(Routes.shell(hostId, paneId)) { popUpTo(Routes.HOME) }
+                    }
+                },
             )
         }
     }

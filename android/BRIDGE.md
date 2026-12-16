@@ -180,6 +180,11 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 | --- | --- | --- |
 | `terminal.open` | `hostId`, `paneId`, `columns`, `rows` | `{"terminal": 3}`. Attaches to an agent's pane or a plain terminal listed in `console`. Output starts with a full repaint of the pane. |
 | `terminal.new` | `hostId`, `columns`, `rows`, `workspaceId` (optional, default the Host's first session), `cwd` (optional, default the directory of a pane in that session) | `{"terminal": 4, "paneId": "%7"}`. Opens a shell in a new tmux window, Herdr tab or Herdr Core terminal and attaches to it. |
+| `terminal.closePane` | `hostId`, `paneId` | `{}`. The shell screen's Close Terminal: closes the pane on the Host, ending what runs in it. `refused` where the Host cannot close terminals (a row's `closes` is false). |
+| `newTerminal.open` | `hostId`, `workspaceId` (both optional) | `{}`. Opens iOS's New Terminal form over HeelerKit's `NewTerminalStore`; its state comes as `newTerminal` snapshots. |
+| `newTerminal.set` | any of `host`, `server`, `workspaceId`, `newWorkspace` (true), `directory`, `workspaceLabel`, `tabLabel` | `{}`. Changes the form. |
+| `newTerminal.create` | none | `{"hostId", "paneId"}` of the new shell once it is listed (open it with `terminal.open`); the form closes. A `failed` error carries the form's message. |
+| `newTerminal.close` | none | `{}`. Closes the form. |
 | `terminal.retry` | `terminal` | `{}`. Reattaches a terminal whose status is `ended`. |
 | `terminal.close` | `terminal` | `{}`. Detaches. The pane keeps running on the Host. |
 
@@ -209,6 +214,10 @@ search). The `agentList` snapshot follows each change.
 | `list.toggleStatus` | `status` (`blocked`, `working`, `done` or `idle`) | `{}`. Adds the status to the status filter, or drops it. |
 | `list.clearStatuses` | none | `{}`. All Status. |
 | `list.toggleSection` | `hostId`, `workspaceId` (optional) | `{}`. Folds or opens a By Host section (`hostId` alone) or a By Workspace card or worktree (with `workspaceId`). Ignored while searching. |
+
+With `"list": "terminals"`, `list.mode` (`byWorkspace` or `byHost`),
+`list.search` and `list.toggleSection` act on the Terminals list
+(`TerminalListPresentationStore`) instead; the Host filter is shared.
 
 ### New Agent
 
@@ -431,6 +440,40 @@ The Agents list as iOS draws it, in order:
   `action` (`showAllStatuses`, `showAllHosts`, `newAgent`) with its
   `actionTitle`.
 - `offersNew`: some Host can start an agent.
+
+### `terminalList`
+
+The Terminals list as iOS draws it, in order:
+
+```json
+{"type": "terminalList", "mode": "byWorkspace", "modes": [...], "isFiltered": false, "hosts": [],
+ "query": "", "offersNew": true,
+ "items": [{"kind": "workspace", "hostId": "...", "workspaceId": "$0", "title": "main",
+            "detail": "Studio Mac", "collapsed": false, "running": null, "nested": false,
+            "directory": "/home/heeler", "newTerminal": true,
+            "terminals": [{"paneId": "%1", "title": "bash", "subtitle": "~", "command": null,
+                           "copyPaneId": "%1", "closes": true}]}]}
+```
+
+- `workspace` items are a header (`title`, then `detail` in a quieter color:
+  the Host By Workspace, and the shell count while `collapsed`; `running`,
+  "2 running", while folded) over a card of `terminals` that ends in New
+  Terminal when `newTerminal`. A workspace with a `directory` opens New
+  Terminal there (`terminal.new` with `workspaceId` and `cwd`); without one
+  the form asks. `nested` workspaces sit under a By Host header.
+- `host` items (By Host) are a Host's header: `title`, `icon`, `tone`,
+  `readiness` (absent while connected), `collapsed`, and while folded
+  `count` ("3 terminals") and `running`.
+- Each terminal row carries what its screen's menu offers: `copyPaneId`
+  and `closes` (Close Terminal).
+
+### `newTerminal`
+
+The open New Terminal form (`{"type": "newTerminal", "open": false}` when
+none): `hosts`, `servers`, `workspaces` (choices as `newAgent`'s),
+`newWorkspace`, `directory`, `offersWorkspaceName`, `offersTabName`,
+`canCreate`, `state` (`editing`, `creating`, `created`, `failed` with
+`failure`).
 
 ### `newAgent`
 

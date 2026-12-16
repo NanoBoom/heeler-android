@@ -1,0 +1,403 @@
+package dev.heeler.android.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
+import dev.heeler.android.core.AppState
+import dev.heeler.android.core.BridgeException
+import dev.heeler.android.core.FormChoice
+import dev.heeler.android.core.ShellRow
+import dev.heeler.android.core.TerminalList
+import dev.heeler.android.core.TerminalListItem
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+// The Terminals tab as iOS lays it out (TerminalListView): Filter by Host,
+// the presentation (By Workspace, By Host) and New Terminal in the toolbar;
+// a card per workspace, each ending in New Terminal; By Host under each
+// Host's header. The rows come from the bridge (BRIDGE.md, `terminalList`).
+
+private fun terminals(vararg pairs: Pair<String, Any?>) =
+    JSONObject().put("list", "terminals").also { o -> pairs.forEach { (k, v) -> o.put(k, v) } }
+
+@Composable
+fun TerminalsTab(nav: NavHostController, modifier: Modifier) {
+    val list by AppState.terminalList.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
+    val items = list?.items.orEmpty()
+    ConsoleTab(
+        "Terminals", nav, modifier,
+        toolbar = { TerminalsToolbar(list, nav) },
+        header = {
+            item(key = "search") {
+                SearchField(query, {
+                    query = it
+                    AppState.send("list.search", terminals("query" to it))
+                }, "Search Terminals")
+            }
+        },
+        empty = if (items.isNotEmpty()) null else {
+            {
+                EmptyState("No Terminals", "Shell panes on your Hosts appear here, grouped by Workspace.", Modifier.heightIn(min = 320.dp)) {
+                    if (list?.offersNew == true) Button(onClick = { nav.navigate(Routes.newTerminal()) }) { Text("New Terminal") }
+                }
+            }
+        },
+    ) {
+        for (entry in items) {
+            val key = "${entry.hostId}/${entry.workspaceId}"
+            when (entry.kind) {
+                "host" -> item(key = "host:$key") { TerminalHostHeader(entry) }
+                else -> {
+                    item(key = "h:$key") { TerminalWorkspaceHeader(entry) }
+                    if (!entry.collapsed) item(key = "c:$key") { TerminalWorkspaceCard(entry, nav) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TerminalsToolbar(list: TerminalList?, nav: NavHostController) {
+    var menu by remember { mutableStateOf<String?>(null) }
+    GlassCapsule {
+        if (list?.hostChoices?.isNotEmpty() == true) {
+            Box {
+                Box(Modifier.width(52.dp).height(44.dp).clickable { menu = "filter" }, contentAlignment = Alignment.Center) {
+                    FilterGlyph(list.isFiltered)
+                }
+                IosMenu(
+                    menu == "filter", { menu = null },
+                    listOf(
+                        MenuSection(
+                            listOf(MenuItem("All Hosts", checked = list.hostChoices.none { it.selected }, keepsOpen = true) { AppState.send("list.clearHosts") }) +
+                                list.hostChoices.map { host ->
+                                    MenuItem(host.title, checked = host.selected, keepsOpen = true) {
+                                        AppState.send("list.toggleHost", JSONObject().put("hostId", host.id))
+                                    }
+                                },
+                            title = "Host",
+                        ),
+                    ),
+                )
+            }
+        }
+        Box {
+            GlassButton(modeIcon(list?.mode ?: "byWorkspace"), "Terminal list presentation") { menu = "mode" }
+            IosMenu(
+                menu == "mode", { menu = null },
+                listOf(
+                    MenuSection(
+                        list?.modes.orEmpty().map { (mode, title) ->
+                            MenuItem(title, modeIcon(mode), checked = mode == list?.mode) { AppState.send("list.mode", terminals("mode" to mode)) }
+                        },
+                    ),
+                ),
+            )
+        }
+        if (list?.offersNew != false) GlassButton(Icons.Default.Add, "New Terminal") { nav.navigate(Routes.newTerminal()) }
+    }
+}
+
+/** A By Host section's header, as the Agents tab's, with the folded Host's counts. */
+@Composable
+private fun TerminalHostHeader(item: TerminalListItem) {
+    val ios = LocalIos.current
+    Row(
+        Modifier.fillMaxWidth().clickable { AppState.send("list.toggleSection", terminals("hostId" to item.hostId)) }
+            .testTag("terminal-host-section").padding(horizontal = 20.dp).heightIn(min = 44.dp).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HostStatusGlyph(item.icon ?: "server", item.tone, cutout = ios.groupedBackground)
+        Text(item.title, style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        item.readiness?.let { Text(it, style = IosType.footnote, color = toneInk(item.tone), maxLines = 1) }
+        Spacer(Modifier.weight(1f))
+        item.count?.let {
+            Text(
+                it, style = IosType.caption2, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel,
+                modifier = Modifier.clip(CircleShape).background(ios.tertiaryFill).padding(horizontal = 7.dp, vertical = 2.dp),
+            )
+        }
+        item.running?.let { RunningBadge(it, command = false) }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp).rotate(if (item.collapsed) 0f else 90f), tint = ios.secondaryLabel)
+    }
+}
+
+/** A workspace's header (TerminalWorkspaceHeader): its title, the Host and, folded, its count; the chevron folds it. */
+@Composable
+private fun TerminalWorkspaceHeader(item: TerminalListItem) {
+    val ios = LocalIos.current
+    Row(
+        Modifier.fillMaxWidth().clickable {
+            AppState.send("list.toggleSection", terminals("hostId" to item.hostId, "workspaceId" to item.workspaceId))
+        }.testTag("terminal-workspace").padding(start = if (item.nested) 32.dp else 20.dp, end = 20.dp).heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            item.title, style = IosType.subheadline, fontWeight = if (item.nested) FontWeight.Medium else FontWeight.SemiBold,
+            color = if (item.nested) ios.secondaryLabel else ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        item.detail?.let { Text(it, style = IosType.subheadline, color = ios.tertiaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
+        item.running?.let { RunningBadge(it, command = false) }
+        Spacer(Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp).rotate(if (item.collapsed) 0f else 90f), tint = ios.secondaryLabel)
+    }
+}
+
+/** TerminalRunningBadge: a working arc and the command (or the count) on the working tint. */
+@Composable
+private fun RunningBadge(text: String, command: Boolean) {
+    val ios = LocalIos.current
+    Row(
+        Modifier.widthIn(max = 140.dp).clip(CircleShape).background(ios.orange.copy(alpha = 0.15f)).padding(start = 5.dp, end = 7.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        CircularProgressIndicator(Modifier.size(10.dp), color = ios.workingInk, strokeWidth = 1.5.dp)
+        Text(
+            text, style = IosType.caption2, fontFamily = if (command) FontFamily.Monospace else null, fontWeight = FontWeight.Medium,
+            color = ios.workingInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** A workspace's card: its shells, then New Terminal where the Host starts terminals. */
+@Composable
+private fun TerminalWorkspaceCard(item: TerminalListItem, nav: NavHostController) {
+    InsetCard(Modifier.padding(bottom = 8.dp)) {
+        item.terminals.forEachIndexed { index, row ->
+            if (index > 0) RowSeparator(start = 62.dp)
+            ShellRowView(row) { nav.navigate(Routes.shell(row.hostId, row.paneId)) }
+        }
+        if (item.newTerminal) {
+            if (item.terminals.isNotEmpty()) RowSeparator(start = 62.dp)
+            NewTerminalRow {
+                // A workspace that names its folder opens the shell there; else the form asks.
+                val directory = item.directory
+                if (directory != null && item.workspaceId != null) {
+                    nav.navigate(Routes.shell(item.hostId, NEW_TERMINAL, item.workspaceId, directory))
+                } else {
+                    nav.navigate(Routes.newTerminal(item.hostId, item.workspaceId))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShellRowView(row: ShellRow, onClick: () -> Unit) {
+    val ios = LocalIos.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("terminal-row").padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(ios.tertiaryFill), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Terminal, null, Modifier.size(17.dp), tint = ios.secondaryLabel)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    row.title, style = IosType.subheadline, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium,
+                    color = ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                row.command?.let { RunningBadge(it, command = true) }
+            }
+            Text(row.subtitle, style = IosType.footnote, color = ios.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(6.dp))
+        Chevron()
+    }
+}
+
+@Composable
+private fun NewTerminalRow(onClick: () -> Unit) {
+    val ios = LocalIos.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("new-terminal").padding(start = 20.dp, end = 14.dp).heightIn(min = 52.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Add, null, Modifier.size(20.dp), tint = ios.secondaryLabel)
+        }
+        Spacer(Modifier.width(12.dp))
+        Text("New Terminal", style = IosType.subheadline, color = ios.secondaryLabel)
+    }
+}
+
+/** Sends one field of the open New Terminal form. */
+private fun setTerminal(field: String, value: Any) = AppState.send("newTerminal.set", JSONObject().put(field, value))
+
+/** New Terminal (NewTerminalView): Host, Workspace and Tab, over the bridge's NewTerminalStore. */
+@Composable
+fun NewTerminalScreen(hostId: String?, workspaceId: String?, onClose: () -> Unit, onCreated: (String, String) -> Unit) {
+    val ios = LocalIos.current
+    val scope = rememberCoroutineScope()
+    val form by AppState.newTerminal.collectAsState()
+    var opened by remember { mutableStateOf(false) }
+    var created by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var directory by remember { mutableStateOf("") }
+    var label by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf("") }
+    DisposableEffect(Unit) {
+        scope.launch {
+            val args = JSONObject()
+            hostId?.let { args.put("hostId", it) }
+            workspaceId?.let { args.put("workspaceId", it) }
+            try {
+                AppState.request("newTerminal.open", args)
+                opened = true
+            } catch (error: BridgeException) {
+                failure = error.message
+            }
+        }
+        onDispose { if (!created) AppState.send("newTerminal.close") }
+    }
+    val current = form?.takeIf { opened && it.open }
+    val creating = current?.state == "creating"
+    Column(Modifier.fillMaxSize().background(ios.groupedBackground).windowInsetsPadding(WindowInsets.statusBars).navigationBarsPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Cancel", style = IosType.body, color = if (creating) ios.tertiaryLabel else ios.accent,
+                modifier = Modifier.clip(CircleShape).clickable(enabled = !creating, onClick = onClose).padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+            Text("New Terminal", style = IosType.headline, color = ios.label, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            Box(Modifier.widthIn(min = 64.dp), contentAlignment = Alignment.Center) {
+                if (creating) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
+                } else {
+                    val enabled = current?.canCreate == true
+                    Text(
+                        "Open", style = IosType.body, fontWeight = FontWeight.SemiBold, color = if (enabled) ios.accent else ios.tertiaryLabel,
+                        modifier = Modifier.clip(CircleShape).testTag("new-terminal-open").clickable(enabled = enabled) {
+                            failure = null
+                            scope.launch {
+                                try {
+                                    val result = AppState.request("newTerminal.create")
+                                    created = true
+                                    onCreated(result.getString("hostId"), result.getString("paneId"))
+                                } catch (error: BridgeException) {
+                                    failure = error.message
+                                }
+                            }
+                        }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        if (current == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (failure != null) Text(failure.orEmpty(), color = ios.errorInk, style = IosType.body)
+                else CircularProgressIndicator(Modifier.size(24.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
+            }
+            return@Column
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            FormSection("Host", null) {
+                PickerRow("Host", current.hosts.firstOrNull { it.selected }?.title ?: "Select a Host", null, current.hosts) { setTerminal("host", it.id) }
+                if (current.servers.isNotEmpty()) {
+                    RowDivider()
+                    PickerRow("Server", current.servers.firstOrNull { it.selected }?.title.orEmpty(), null, current.servers) { setTerminal("server", it.id) }
+                }
+            }
+            val selected = current.workspaces.firstOrNull { it.selected }
+            FormSection(
+                "Workspace",
+                when {
+                    current.newWorkspace && current.offersWorkspaceName -> "Creates a fresh Workspace on the Host. An empty name uses the directory's name."
+                    current.newWorkspace -> "Creates a Workspace in this directory, named after its folder."
+                    selected != null -> "Opens a new shell tab in ${selected.title}. Choose New Workspace in the menu to start somewhere else."
+                    else -> null
+                },
+            ) {
+                val options = current.workspaces + FormChoice(NEW_WORKSPACE_CHOICE, "New Workspace", null, current.newWorkspace)
+                PickerRow(
+                    "Workspace",
+                    when {
+                        current.newWorkspace -> "New Workspace"
+                        selected != null -> selected.title
+                        else -> "Home"
+                    },
+                    if (current.newWorkspace) current.directory.ifEmpty { null } else selected?.detail, options,
+                ) { if (it.id == NEW_WORKSPACE_CHOICE) setTerminal("newWorkspace", true) else setTerminal("workspaceId", it.id) }
+                if (current.newWorkspace) {
+                    RowDivider()
+                    FormField(directory, { directory = it; setTerminal("directory", it) }, "Directory (optional)", monospace = true)
+                    if (current.offersWorkspaceName) {
+                        RowDivider()
+                        FormField(label, { label = it; setTerminal("workspaceLabel", it) }, "Workspace name (optional)")
+                    }
+                    if (directory.isEmpty()) {
+                        RowDivider()
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Home, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Directory: the Host's home directory", style = IosType.callout, color = ios.secondaryLabel)
+                        }
+                    }
+                }
+            }
+            if (current.offersTabName) {
+                FormSection("Tab", "Leave empty to use the Server's default tab name.") {
+                    FormField(tab, { tab = it; setTerminal("tabLabel", it) }, "Tab name (optional)")
+                }
+            }
+            (failure ?: current.failure)?.let { FormError(it) }
+        }
+    }
+}
+
+private const val NEW_WORKSPACE_CHOICE = "\u0000new"

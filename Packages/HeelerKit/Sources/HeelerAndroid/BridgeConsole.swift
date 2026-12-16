@@ -61,7 +61,7 @@ extension HeelerBridge {
                         command: terminal.foregroundCommand ?? terminal.runningCommand)
                 })
         }
-        let workspaces = TerminalListPresentationStore(defaults: .standard)
+        let workspaces = core.terminalList
             .projection(hosts: core.hostStore.hosts, console: console)
             .workspaces()
             .map { group in

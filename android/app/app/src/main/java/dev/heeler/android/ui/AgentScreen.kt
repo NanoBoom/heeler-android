@@ -47,6 +47,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.heeler.android.core.Agent
 import dev.heeler.android.core.AppState
+import dev.heeler.android.core.BridgeException
+import dev.heeler.android.core.ShellRow
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.VerticalAlignTop
+import androidx.compose.material.icons.outlined.WebAsset
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 // Agent detail (AgentDetailView): one surface at a time, the live terminal or
 // Chat, under iOS's floating header: a glass back circle, the title capsule,
@@ -218,23 +230,97 @@ private fun AgentSubtitle(agent: Agent, modelLine: String?) {
     }
 }
 
+/**
+ * A shell (ShellTerminalView): the terminal under no title, as on iOS. The
+ * header floats over it: Back while expanded, and the "…" menu.
+ */
 @Composable
-fun ShellScreen(hostId: String, paneId: String, workspaceId: String?, onBack: () -> Unit) {
-    val console by AppState.console.collectAsState()
-    val workspaces by AppState.terminalWorkspaces.collectAsState()
-    val pane = console.firstOrNull { it.hostId == hostId }?.terminals?.firstOrNull { it.paneId == paneId }
-    val row = workspaces.firstNotNullOfOrNull { w -> w.terminals.firstOrNull { it.hostId == hostId && it.paneId == paneId } }
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
-        DetailHeader(
-            title = row?.title ?: pane?.title ?: "Terminal",
-            subtitle = row?.subtitle?.takeIf { it.isNotEmpty() }?.let {
-                { Text(it, fontSize = 12.sp, color = LocalIos.current.label.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            },
-            onBack = onBack,
+fun ShellScreen(hostId: String, paneId: String, workspaceId: String?, cwd: String?, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    var expanded by remember { mutableStateOf(prefs.getBoolean(HEADER_EXPANDED, true)) }
+    var pane by remember { mutableStateOf(paneId.takeIf { it != NEW_TERMINAL }) }
+    val list by AppState.terminalList.collectAsState()
+    val row = list?.items.orEmpty().flatMap { it.terminals }.firstOrNull { it.hostId == hostId && it.paneId == pane }
+    val header: @Composable (Modifier) -> Unit = { modifier ->
+        Row(
+            modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (expanded) GlassCircle(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", onClick = onBack)
+            Spacer(Modifier.weight(1f))
+            ShellMoreMenu(hostId, row, expanded, onBack) {
+                expanded = !expanded
+                prefs.edit().putBoolean(HEADER_EXPANDED, expanded).apply()
+            }
+        }
+    }
+    // Expanded, the header sits above the output; folded, its "…" floats over it.
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Column(Modifier.fillMaxSize()) {
+            if (expanded) header(Modifier) else Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars))
+            TerminalSurface(
+                hostId, paneId, agent = false, workspaceId = workspaceId, cwd = cwd, onPane = { pane = it },
+                modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding(),
+            )
+        }
+        if (!expanded) header(Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/** The shell's "…" menu: Back to Console, Copy Pane ID, Close Terminal, and the header's fold. */
+@Composable
+private fun ShellMoreMenu(hostId: String, row: ShellRow?, expanded: Boolean, onBack: () -> Unit, onToggleHeader: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    Box {
+        GlassCircle(MoreGlyph, "More") { open = true }
+        IosMenu(
+            open, { open = false },
+            listOf(
+                MenuSection(listOf(MenuItem("Back to Console", Icons.AutoMirrored.Filled.ArrowBack, onClick = onBack))),
+                MenuSection(
+                    listOfNotNull(
+                        row?.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Icons.Outlined.Tag, subtitle = id) { copyText(context, "Pane ID", id) } },
+                        MenuItem("Close Terminal", Icons.Outlined.Delete, destructive = true) { confirming = true }.takeIf { row?.closes == true },
+                    ),
+                    title = row?.title,
+                ),
+                MenuSection(
+                    listOf(
+                        if (expanded) MenuItem("Collapse", Icons.Outlined.VerticalAlignTop, onClick = onToggleHeader)
+                        else MenuItem("Expand", Icons.Outlined.WebAsset, onClick = onToggleHeader),
+                    ),
+                ),
+            ),
         )
-        TerminalSurface(
-            hostId, paneId, agent = false, workspaceId = workspaceId,
-            modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding(),
+    }
+    if (confirming && row != null) {
+        IosConfirmation(
+            "Close Terminal?", "This closes the pane on the Host, ending anything running in it. Going Back instead leaves it for desktop handoff.",
+            "Close Terminal",
+            onConfirm = {
+                scope.launch {
+                    try {
+                        AppState.request("terminal.closePane", JSONObject().put("hostId", hostId).put("paneId", row.paneId))
+                        onBack()
+                    } catch (error: BridgeException) {
+                        failure = error.message
+                    }
+                }
+            },
+            onDismiss = { confirming = false },
+        )
+    }
+    failure?.let {
+        AlertDialog(
+            onDismissRequest = { failure = null },
+            title = { Text("Couldn't Close Terminal") },
+            text = { Text(it) },
+            confirmButton = { TextButton(onClick = { failure = null }) { Text("OK") } },
         )
     }
 }

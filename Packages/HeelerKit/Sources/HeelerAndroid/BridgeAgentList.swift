@@ -101,6 +101,11 @@ extension HeelerBridge {
 
     func performListCommand(_ command: String, _ data: Data, _ core: Core) async throws -> Data {
         let list = core.agentList
+        if try BridgeWire.decode(ListArgument.self, from: data).list == "terminals",
+            ["list.mode", "list.search", "list.toggleSection"].contains(command)
+        {
+            return try performTerminalListCommand(command, data, core)
+        }
         switch command {
         case "list.mode":
             let mode = try BridgeWire.decode(ModeArgument.self, from: data).mode
@@ -145,6 +150,8 @@ extension HeelerBridge {
 
     // MARK: Wire types
 
+    /// `agents` (the default) or `terminals`.
+    private struct ListArgument: Decodable { let list: String? }
     private struct ModeArgument: Decodable { let mode: String }
     private struct SearchArgument: Decodable { let query: String }
     private struct HostArgument: Decodable { let hostId: String }

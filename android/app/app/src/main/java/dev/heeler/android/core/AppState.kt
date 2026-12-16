@@ -51,6 +51,11 @@ object AppState : HeelerListener {
     private val _agentList = MutableStateFlow<AgentList?>(null)
     /** The Agents list's rows in iOS's order, mode and filters. */
     val agentList: StateFlow<AgentList?> = _agentList.asStateFlow()
+    private val _terminalList = MutableStateFlow<TerminalList?>(null)
+    /** The Terminals list's rows in iOS's order and mode. */
+    val terminalList: StateFlow<TerminalList?> = _terminalList.asStateFlow()
+    private val _newTerminal = MutableStateFlow<NewTerminalForm?>(null)
+    val newTerminal: StateFlow<NewTerminalForm?> = _newTerminal.asStateFlow()
     private val _newAgent = MutableStateFlow<NewAgentForm?>(null)
     val newAgent: StateFlow<NewAgentForm?> = _newAgent.asStateFlow()
     private val _terminals = MutableStateFlow<Map<Int, TerminalState>>(emptyMap())
@@ -170,6 +175,8 @@ object AppState : HeelerListener {
             }
             "agentList" -> _agentList.value = Parse.agentList(event)
             "newAgent" -> _newAgent.value = Parse.newAgent(event)
+            "terminalList" -> _terminalList.value = Parse.terminalList(event)
+            "newTerminal" -> _newTerminal.value = Parse.newTerminal(event)
             "terminal" -> Parse.terminal(event).let { state ->
                 _terminals.update { if (state.status == TerminalStatus.CLOSED) it - state.terminal else it + (state.terminal to state) }
             }

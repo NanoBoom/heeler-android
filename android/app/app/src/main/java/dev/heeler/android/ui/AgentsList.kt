@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.SpaceDashboard
@@ -141,6 +142,7 @@ fun modeIcon(mode: String) = when (mode) {
 @Composable
 private fun AgentsToolbar(list: AgentList?, nav: NavHostController) {
     var menu by remember { mutableStateOf<String?>(null) }
+    val terminals by AppState.terminalList.collectAsState()
     GlassCapsule {
         Box {
             ToolbarButton("Filter Agents", { menu = "filter" }) { FilterGlyph(list?.isFiltered == true) }
@@ -195,6 +197,8 @@ private fun AgentsToolbar(list: AgentList?, nav: NavHostController) {
                         MenuSection(
                             listOfNotNull(
                                 MenuItem("New Agent", Icons.Default.Add) { nav.navigate(Routes.newAgent()) },
+                                MenuItem("New Terminal", Icons.Default.Terminal) { nav.navigate(Routes.newTerminal()) }
+                                    .takeIf { terminals?.offersNew == true },
                             ),
                         ),
                     ),
