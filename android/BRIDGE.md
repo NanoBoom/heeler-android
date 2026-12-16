@@ -58,7 +58,8 @@ snapshot. Pass the same configuration each time.
 ```json
 {"protocol": 1, "filesDir": "/data/user/0/dev.heeler.android/files",
  "cacheDir": "/data/user/0/dev.heeler.android/cache",
- "secretKey": "<base64 of 32 random bytes>"}
+ "secretKey": "<base64 of 32 random bytes>",
+ "resourcesDir": "/data/user/0/dev.heeler.android/no_backup/resources"}
 ```
 
 - `filesDir` is `Context.filesDir`. Swift keeps its settings, the Host catalog
@@ -83,6 +84,9 @@ snapshot. Pass the same configuration each time.
 - `secretKey` seals the secrets: passwords and the device's SSH key. Generate it
   once, keep it encrypted by an Android Keystore key, and pass the same key on
   every start. With another key, Swift cannot read the secrets written before.
+- `resourcesDir` (optional) holds `helper.zlib`, the Host Helper's files
+  (Host Helper, below). Without it the Helper cannot be installed: the sheet
+  says this build does not carry it.
 
 `start` returns 0 when the main-queue hook is in place and the listener is
 kept. A negative value means Swift will send nothing: -1 to -3 the Looper hook
@@ -838,6 +842,73 @@ address or name. `hosts` entries carry `overlayNetworkId` and `networkName`
 - `machines`: the tailnet's other devices while online, online first. `hostId`
   names the Host already routed to that machine through this network.
 
+## Host Helper
+
+On a Herdr Core, Tmux or Rex Host, Usage reads through the Host Helper, a
+background service Heeler installs on the Host (a systemd user service on
+Linux, a LaunchAgent on macOS; `docs/guides/herdr-core.md#host-helper`). Host
+detail shows it as the iOS Server page does: a Host Helper row that opens the
+install sheet (`HostHelperSheet`), which lists what an install writes, then
+installs, updates, repairs, turns linger on, or removes it. The store is iOS's
+`HostHelperStore`, one per Host, reading through the Console's connection
+while there is one and dialing its own otherwise (pinned keys only).
+
+| Piece | Where |
+| --- | --- |
+| Swift | `HeelerAndroid/BridgeHostHelper.swift` |
+| The Helper's files | `helper.zlib`, packed as the iOS app packs it (`scripts/pack-bundled-resources.py`, through `android/scripts/pack-helper.py`). `build-app.sh` puts it in the APK's assets; at each start Kotlin copies it to `noBackupFilesDir/resources` and passes that folder as `resourcesDir`. Swift reads it with `HostHelperBundle.load(from: Bundle(path: resourcesDir))`: HeelerKit has no SwiftPM resources (no `Bundle.module`), and `Bundle.main` is the app process, so the folder is named explicitly. The Linux tests do the same (`test-bridge.sh`). |
+
+### Commands
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `helper.open` | `hostId` (any record of the Host) | `{}`. Host detail shows: `hostHelper` snapshots now follow this Host, and Swift reads its Helper again (each open reads, as each visit to iOS's Server page does). `notFound` for an unknown record. |
+| `helper.close` | `hostId` (optional) | `{}`. Host detail went away; ignored when `hostId` is not the one open. |
+| `helper.install` | `hostId` | `{}` once the sheet's `install` action (Install, Update or Repair, whatever its `title` says) finished; how it went is in the snapshot (`failure`). `refused` when the sheet offers none, or while an action runs. |
+| `helper.linger` | `hostId` | `{}` once Turn On Linger finished. `refused` when not offered. |
+| `helper.remove` | `hostId` | `{}` once Remove finished. Ask first with `remove`'s `title`, `message`, `confirm` and `cancel`. `refused` when not offered. |
+
+After an action, the Console reads by the Helper's new state and, once the
+Usage tab was opened, reads that Host's Usage again.
+
+### `hostHelper`
+
+```json
+{"type": "hostHelper", "hostId": "...",
+ "row": {"title": "Host Helper", "value": "Not Installed", "mark": null},
+ "sheet": {"title": "Host Helper", "done": "Done", "checking": false, "status": "Not Installed",
+  "needsAttention": false, "detail": "A background service for Agent Notifications, Live Activity, Usage, and Pi and Oh My Pi Chat.",
+  "install": {"title": "Install", "running": false}, "busy": false, "running": null,
+  "linger": null, "failure": null,
+  "files": {"header": "Files This Writes", "locations": [{"title": "Helper", "summary": "~/.local/share/heeler/host-helper",
+   "kind": "helper", "count": "87 files",
+   "folder": {"name": "", "displayPath": "~/.local/share/heeler/host-helper", "count": "87",
+              "folders": [{"name": "app", "displayPath": "...", "count": "85", "folders": [], "files": ["main.js"]}], "files": ["installed.json"]}}]},
+  "remove": null}}
+```
+
+- `hostId` is the record `helper.open` named, null after `helper.close`.
+  `row` and `sheet` are absent when no Server of the Host uses the Helper (a
+  Herdr TUI Host has the Heeler plugin instead): show no row.
+- `row`: the Server page's row. `mark`: `progress` (an action runs),
+  `update` (iOS's blue arrow: a newer Helper is bundled) or `warning` (orange
+  triangle: the Helper needs attention).
+- `sheet`: the install sheet, section by section. `checking` shows a spinner
+  in place of the `status` capsule (orange when `needsAttention`). `install`
+  is the big button (`running` adds its spinner); `busy` disables every
+  action. `linger` is the Systemd Linger section (`header`, `button`,
+  `footer`), on Linux while linger is off. `failure` is why the last action
+  failed, in red. `files` is Files This Writes: each location's row (`kind`
+  `helper`, `service` or `extensions` picks iOS's folder, gear or puzzle
+  glyph) opens its `folder`, whose `folders` come first and open in turn, then
+  its `files`; `displayPath` goes under the list. `remove` is the red Remove
+  row and its confirmation.
+
+Usage leads here: a `usage` snapshot's `message` and a Hosts card row carry
+`hostHelper` (a record's ID) when that Host's Usage waits on what this sheet
+does (install, update or repair the Helper, or why it could not report).
+Open that Host's detail with the sheet up.
+
 ## Platform services
 
 | Service | How |
@@ -853,7 +924,7 @@ Bonjour and the banner sound stay unavailable, as README describes.
 
 ## Test host
 
-`android/scripts/test-host.sh start [tmux|herdr|core]` builds (first run) and
+`android/scripts/test-host.sh start [tmux|herdr|core|systemd]` builds (first run) and
 starts a Debian 13 container with OpenSSH and one backend. Each backend's
 binary is the official one, checked against the SHA-256 its release lists.
 
@@ -862,6 +933,7 @@ binary is the official one, checked against the SHA-256 its release lists.
 | `tmux` (the default) | `heeler-android-host` | 2222 | tmux 3.5a, session `main` | window 0 | window 1 |
 | `herdr` | `heeler-android-herdr` | 2224 | Herdr TUI 0.9.5 (`herdr server`, headless) with the Heeler plugin, workspace `main` | tab 1, `w1:p1` | tab 2, `w1:p2` |
 | `core` | `heeler-android-core` | 2225 | Herdr Core 0.1.23 at `~/.local/bin/herdr-core`, no desktop app | terminal `claude` | terminal `shell` |
+| `systemd` | `heeler-android-systemd` | 2226 | tmux 3.5a as on `tmux`, on a host whose PID 1 is systemd, with Node.js 20, where the Host Helper installs | window 0 | window 1 |
 
 | | |
 | --- | --- |
@@ -936,6 +1008,14 @@ Helper, a systemd user service, and these containers have no systemd. The
 app lists the Host Helper as not available there, and Usage says it needs
 the Host Helper.
 
+The `systemd` host is where the Host Helper installs: systemd runs as PID 1
+(the container is privileged, with a cgroup namespace of its own and 768 MB),
+sshd is its `ssh.service`, Debian's Node.js 20 is on the PATH, and a polkit
+rule lets `heeler` turn linger on for itself, which starts off. Its tmux
+fixture is the `tmux` host's, with the Herdr TUI host's 30 days of
+transcripts and Usage Limits stand-ins (`testhost/systemd-start.sh`), so
+Usage reads figures once the Helper is installed.
+
 `test-host.sh stop [tmux|herdr|core]` removes the container. Each start
 begins from the same state: the transcript, the panes, the status counts and
 the Usage files are fresh.
@@ -948,7 +1028,16 @@ starts each test host (`BACKENDS`, default `tmux herdr core`) and runs
 `HeelerAndroidTests` against it on Linux (the `heeler-swift-linux:6.4.3`
 image, corelibs Foundation as on Android) joined to the `heeler-android`
 network, one process per host. The tests drive `HeelerBridge` through JSON
-commands exactly as Kotlin does and read what it sends back.
+commands exactly as Kotlin does and read what it sends back. The bridge
+reads the Host Helper from a `helper.zlib` packed by `pack-helper.py`, as
+the app does.
+
+    BACKENDS=systemd android/scripts/test-bridge.sh
+
+runs only `BridgeHostHelperEndToEndTests` on the `systemd` host: Host detail
+reads the Helper as not installed and Usage leads there, the sheet lists the
+files and installs it, linger goes on, Usage reads its figures through the
+Helper, and Remove takes it away.
 
     android/scripts/smoke-bridge.sh
 

@@ -40,6 +40,7 @@ package final class HeelerBridge {
     var terminals: [Int: BridgeTerminal] = [:]
     var chats: [Int: BridgeChat] = [:]
     let usageView = BridgeUsageView()
+    let hostHelpers = BridgeHostHelpers()
     private var watches: [any Resendable] = []
     private var nextNumber = 1
     /// Where UserDefaults is kept; nil when the saved file could not be read,
@@ -65,6 +66,8 @@ package final class HeelerBridge {
         let terminalList: TerminalListPresentationStore
         let queries: BridgeListQueries
         let overlays: TailscaleNetworks
+        /// The Host Helper's files, from the app's `resourcesDir`.
+        let helperBundle: @Sendable () throws -> HostHelperBundle
     }
 
     package init(configurationJSON: String, emit: @escaping @MainActor (Output) -> Void) {
@@ -197,6 +200,9 @@ package final class HeelerBridge {
         if command.hasPrefix("usage.") {
             return try await performUsageCommand(command, data, core)
         }
+        if command.hasPrefix("helper.") {
+            return try await performHostHelperCommand(command, data, core)
+        }
         throw BridgeError.unknownCommand(command)
     }
 
@@ -319,6 +325,7 @@ package final class HeelerBridge {
                 stateRoot: files.appendingPathComponent("overlay/tailscale", isDirectory: true), native: tailscale))
         OverlayRouteDefaults.register(overlays.runtime)
 
+        let helperBundle = BridgeHostHelpers.bundle(in: configuration.resourcesDir)
         let credentials = HostCredentialsProvider()
         let devicePublicKey = try credentials.deviceKey().authorizedKeysLine(comment: "heeler")
         let knownHosts = UserDefaultsKnownHostsStore.shared
@@ -330,7 +337,8 @@ package final class HeelerBridge {
             coreHostMemory: HerdrCoreHostMemory(
                 defaults: .standard, saveDebounce: HerdrCoreHostMemory.defaultSaveDebounce),
             harnessEdits: HarnessConfigEditStore(defaults: .standard),
-            pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard))
+            pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard),
+            hostHelperBundle: helperBundle)
         // Usage is on, as iOS has it by default; earlier builds turned it off.
         console.setUsageEnabled(true)
         console.setGitHubEnabled(false)
@@ -348,7 +356,7 @@ package final class HeelerBridge {
             devicePublicKey: devicePublicKey,
             agentList: ConsoleListPresentationStore(defaults: .standard),
             terminalList: TerminalListPresentationStore(defaults: .standard), queries: BridgeListQueries(),
-            overlays: overlays)
+            overlays: overlays, helperBundle: helperBundle)
     }
 
     /// What `HeelerAppModel.start()` does that applies here: hand the catalog
@@ -414,6 +422,7 @@ package final class HeelerBridge {
         feed { [weak self] in self?.newTerminalSnapshot() ?? Data() }
         feed { [weak self] in self?.onboardingSnapshot() ?? Data() }
         feed { [weak self] in self?.overlaysSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.hostHelperSnapshot(core) ?? Data() }
         observeUsage(core)
     }
 
@@ -424,9 +433,11 @@ package final class HeelerBridge {
         let filesDir: String
         let cacheDir: String
         let secretKey: String
+        /// Where the app put `helper.zlib` (BRIDGE.md, "Host Helper").
+        let resourcesDir: String?
 
         private enum CodingKeys: String, CodingKey {
-            case protocolVersion = "protocol", filesDir, cacheDir, secretKey
+            case protocolVersion = "protocol", filesDir, cacheDir, secretKey, resourcesDir
         }
     }
 

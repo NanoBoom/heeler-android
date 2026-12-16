@@ -46,6 +46,8 @@ struct TestHost {
     let port: Int
     let hostKey: String
     let backend: Backend
+    /// The host runs systemd and Node.js, so the Host Helper installs there.
+    var runsHostHelper = false
     let username = "heeler"
     let password = "heeler-pass"
 
@@ -55,7 +57,8 @@ struct TestHost {
             let backend = Backend(rawValue: environment["HEELER_ANDROID_TEST_BACKEND"] ?? "tmux")
         else { return nil }
         return TestHost(
-            address: address, port: Int(environment["HEELER_ANDROID_TEST_PORT"] ?? "") ?? 22, hostKey: key, backend: backend)
+            address: address, port: Int(environment["HEELER_ANDROID_TEST_PORT"] ?? "") ?? 22, hostKey: key, backend: backend,
+            runsHostHelper: environment["HEELER_ANDROID_TEST_HELPER"] == "1")
     }()
 }
 
@@ -72,12 +75,16 @@ final class BridgeHarness {
 
     /// A bridge over `directory` (files and cache under it) and a fixed key.
     init(directory: URL, protocolVersion: Int = 1) {
-        let configuration: JSON = [
+        var configuration: JSON = [
             "protocol": protocolVersion,
             "filesDir": directory.appendingPathComponent("files").path,
             "cacheDir": directory.appendingPathComponent("cache").path,
             "secretKey": Data(repeating: 7, count: 32).base64EncodedString(),
         ]
+        // helper.zlib, as the app copies it (test-bridge.sh packs it).
+        if let resources = ProcessInfo.processInfo.environment["HEELER_ANDROID_TEST_RESOURCES"] {
+            configuration["resourcesDir"] = resources
+        }
         let text = String(decoding: try! JSONSerialization.data(withJSONObject: configuration), as: UTF8.self)
         bridge = HeelerBridge(configurationJSON: text) { [weak self] output in self?.record(output) }
     }
