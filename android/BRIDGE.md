@@ -588,7 +588,7 @@ binary is the official one, checked against the SHA-256 its release lists.
 | Backend | Container | Mac port | Server | Agent pane | Shell pane |
 | --- | --- | --- | --- | --- | --- |
 | `tmux` (the default) | `heeler-android-host` | 2222 | tmux 3.5a, session `main` | window 0 | window 1 |
-| `herdr` | `heeler-android-herdr` | 2224 | Herdr TUI 0.9.5 (`herdr server`, headless), workspace `main` | tab 1, `w1:p1` | tab 2, `w1:p2` |
+| `herdr` | `heeler-android-herdr` | 2224 | Herdr TUI 0.9.5 (`herdr server`, headless) with the Heeler plugin, workspace `main` | tab 1, `w1:p1` | tab 2, `w1:p2` |
 | `core` | `heeler-android-core` | 2225 | Herdr Core 0.1.23 at `~/.local/bin/herdr-core`, no desktop app | terminal `claude` | terminal `shell` |
 
 | | |
@@ -631,9 +631,40 @@ group. Both agents' folders are Git checkouts (branches `main` and
   session as herdr's Claude Code integration does, and herdr reads the status
   off the screen; on Herdr Core it writes OSC 7501 Program Status reports.
 
+Only the Herdr TUI host has Usage, and it gets it as a real Host does. Its
+image (`heeler-android-herdr:2`, built on `:1`) adds Node.js 20 and npm. Each
+start copies the repository's `plugin/` to `~/heeler-plugin`, builds it with
+the manifest's `npm ci --omit=dev` (from the image's npm cache) and runs
+`herdr plugin link` before the server starts. The plugin's startup hook
+then records its runtime, so the app's Usage read (`plugin.list` for the
+root, `usage-query.js` over SSH) runs the plugin's own scan and limits code.
+
+`android/testhost/usage-fixture.py` writes 30 days of Claude Code, Codex and
+Antigravity CLI transcripts in each program's format: one heavier day 3 days
+back, and about 2% of the tokens on models outside `pricing.json`. Its token
+counts come from a seed alone; `usage-fixture.py --totals` prints each
+program's 30-day totals. Day k sits in the 5 minutes before the start time
+minus k days, so in any time zone each of the 30 days has usage until the
+next midnight there (unless the host started in the 5 minutes after one).
+Each stand-in chat reply adds 2 Claude Code tokens.
+`android/testhost/cli` is the `claude`, `codex` and `agy` the plugin finds
+(`~/.local/bin`, `~/.antigravity/bin`), and answers their Usage Limits
+requests: Claude Code (plan max 5x, read only with Claude Code limits on)
+5-hour 12% and weekly 30%, Codex (plus) 5-hour 22% and weekly 57%,
+Antigravity Gemini 5-hour 9% and weekly 36% and Claude & GPT 5-hour 4% and
+weekly 18%. 5-hour windows reset 2 hours after the read, weekly ones 3 days
+after. `claude` with any other arguments runs the agent stand-in.
+`docker exec -u heeler heeler-android-herdr /opt/testhost/check-usage.py
+[ZONE]` reads Usage as the app does and fails unless all of this is there.
+
+On the tmux and Herdr Core hosts the app reads Usage through the Host
+Helper, a systemd user service, and these containers have no systemd. The
+app lists the Host Helper as not available there, and Usage says it needs
+the Host Helper.
+
 `test-host.sh stop [tmux|herdr|core]` removes the container. Each start
-begins from the same state: the transcript, the panes and the status counts
-are fresh.
+begins from the same state: the transcript, the panes, the status counts and
+the Usage files are fresh.
 
 ## Tests
 

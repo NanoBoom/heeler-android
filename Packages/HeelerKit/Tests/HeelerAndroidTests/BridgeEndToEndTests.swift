@@ -204,16 +204,22 @@ struct BridgeEndToEndTests {
         #expect(agent["chat"] as? Bool == true)
         #expect(agent["cwd"] as? String == Self.probeFolder)
         #expect(agent["workspace"] as? String == host.backend.workspace(startedIn: "/private/tmp/heeler-tmp-chat/probe-claude"))
-        // Named as the iOS Agents list names it: no sidebar plugin on the test
-        // hosts, so Row 1 is the terminal title with the Host on the right,
-        // Row 2 the workspace.
+        // Named as the iOS Agents list names it. Without a sidebar plugin Row
+        // 1 is the terminal title with the Host on the right, Row 2 the
+        // workspace. The Herdr TUI host runs the Heeler plugin, which hands
+        // over Herdr's own sidebar rows: the workspace and tab, then the agent.
         let hostName = "\(host.username)@\(host.address)"
         #expect(agent["hostName"] as? String == hostName)
         #expect((agent[path: "card", "title"] as? String)?.isEmpty == false)
         #expect((agent[path: "card", "trailing"] as? [JSON])?.first?["text"] as? String == hostName)
         #expect((agent["detailTitle"] as? String)?.isEmpty == false)
         let line = (agent[path: "card", "lines"] as? [JSON])?.first
-        #expect(line?["text"] as? String == agent["workspace"] as? String)
+        if host.backend == .herdr {
+            #expect((agent[path: "card", "title"] as? String)?.hasPrefix("\(agent["workspace"] ?? "") · ") == true)
+            #expect(line?["text"] as? String == "claude")
+        } else {
+            #expect(line?["text"] as? String == agent["workspace"] as? String)
+        }
         #expect(agent["folder"] as? String == "probe-claude")
         #expect(agent[path: "mark", "asset"] as? String == "claude")
         return try #require(agent["paneId"] as? String)
