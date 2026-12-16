@@ -194,7 +194,9 @@ tap "Back"
 log "type into the shell"
 tap "Terminals"
 # The test hosts list one plain shell, the agent's pane being an agent.
-tap terminal-row 15
+wait_for terminal-row 15 || fail "no shell listed"
+shot 08b-terminals
+tap terminal-row
 wait_for "$TERMINAL" 20 || fail "no shell terminal"
 sleep 2
 tap "$TERMINAL"

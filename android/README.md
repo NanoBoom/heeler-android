@@ -23,7 +23,7 @@ to the rewritten history).
 | `@MainActor` work on Android | main-queue Looper hook in `CHeelerAndroid`; runs on the emulator (`smoke-bridge.sh`) |
 | Kotlin bridge (`HeelerAndroid`, `BRIDGE.md`) | hosts, console, terminals and chat over JSON and JNI; end to end on Linux against tmux, Herdr TUI and Herdr Core test hosts (`test-bridge.sh`) and through JNI on the emulator (`smoke-bridge.sh`) |
 | iOS app | builds for Simulator with the CI flags; `make check-invariants` and the other CI checks pass |
-| Android app (`app/`) | Compose UI for hosts, agents, terminals (Termux's libraries) and chat; the release APK passes `smoke-app.sh` on an Android 15 emulator against tmux, Herdr TUI and Herdr Core test hosts, including Hosts kept across a force-stop. Quick start in Chinese: `QUICKSTART.zh.md` |
+| Android app (`app/`) | Compose UI for hosts, agents, terminals (Termux's libraries) and chat, drawn as the iOS app is (its colors, large titles, floating tab bar, status rings and program marks) in light and dark; the release APK passes `smoke-app.sh` on an Android 15 emulator against tmux, Herdr TUI and Herdr Core test hosts, including Hosts kept across a force-stop. Quick start in Chinese: `QUICKSTART.zh.md` |
 | Push, widgets, Live Activity equivalents | not planned (`PLAN.md`, Decided) |
 
 ## Setup
@@ -50,6 +50,7 @@ Downloads and build output go to `android/.work` (git-ignored; override with
 | `scripts/test-linux.sh [swift test args]` | HeelerSSH's and HeelerKit's own unit tests on Linux glibc aarch64 (corelibs Foundation) in the image from `linux-image.sh`; `PACKAGES=HeelerKit` for one package, logs in `.work/logs/linux-tests-*.log` |
 | `scripts/smoke-device.sh` | the same plus a URLSession request, on the connected phone as a command-line binary |
 | `markdown-diff/run.sh [CORPUS]`, `markdown-diff/blocks.sh [CORPUS]` | Chat's Markdown off Apple (Linux musl in docker) against Apple's Foundation, run for run and block for block; `markdown-diff/docs-corpus.py DIR` writes the repository-docs and deep-nesting corpora |
+| `scripts/agent-marks.py [--check]` | the iOS app's program marks (`Sources/Heeler/Resources/AgentMarks.xcassets/AgentMark`) as the app's vector drawables and their table (`ui/AgentMarks.kt`) |
 | `scripts/build-jni.sh` | `libheelerandroid.so` and `libc++_shared.so` for the Gradle app, in `.work/jniLibs/arm64-v8a` |
 | `scripts/test-host.sh start\|stop [tmux\|herdr\|core]` | a test host the bridge tests and the app use (OpenSSH, tmux, Herdr TUI or Herdr Core, a stand-in Claude Code; `BRIDGE.md`, "Test host") |
 | `scripts/test-bridge.sh` | `HeelerAndroidTests` on Linux glibc against the tmux, Herdr TUI and Herdr Core test hosts |

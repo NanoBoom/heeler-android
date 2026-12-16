@@ -2,23 +2,22 @@ package dev.heeler.android.ui
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
@@ -30,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.Lifecycle
@@ -39,14 +37,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.CoreState
-
-enum class Tab(val title: String, val icon: ImageVector) {
-    AGENTS("Agents", Icons.Default.SmartToy),
-    TERMINALS("Terminals", Icons.Default.Terminal),
-    HOSTS("Hosts", Icons.Default.Dns),
-}
 
 /** Where each screen lives. Pane IDs (`%3`) are encoded, as `%` is special in routes; Navigation decodes them. */
 object Routes {
@@ -56,7 +50,8 @@ object Routes {
     fun host(hostId: String) = "host/$hostId"
     fun editHost(hostId: String) = "editHost/$hostId"
     fun agent(hostId: String, paneId: String) = "agent/$hostId/${Uri.encode(paneId)}"
-    fun shell(hostId: String, paneId: String) = "shell/$hostId/${Uri.encode(paneId)}"
+    fun shell(hostId: String, paneId: String, workspaceId: String? = null) =
+        "shell/$hostId/${Uri.encode(paneId)}" + (workspaceId?.let { "?workspace=${Uri.encode(it)}" } ?: "")
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -71,7 +66,7 @@ fun HeelerApp() {
 @Composable
 private fun Root() {
     when (val core = AppState.core.collectAsState().value) {
-        CoreState.Starting -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CoreState.Starting -> Box(Modifier.fillMaxSize().background(LocalIos.current.background), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
         is CoreState.Fatal -> EmptyState("Heeler Could Not Start", core.message)
@@ -103,10 +98,14 @@ private fun Navigation(nav: NavHostController) {
                 onBack = { nav.leave(entry) },
             )
         }
-        composable("shell/{hostId}/{paneId}") { entry ->
+        composable(
+            "shell/{hostId}/{paneId}?workspace={workspace}",
+            arguments = listOf(navArgument("workspace") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) { entry ->
             ShellScreen(
                 hostId = entry.arguments?.getString("hostId").orEmpty(),
                 paneId = entry.arguments?.getString("paneId").orEmpty(),
+                workspaceId = entry.arguments?.getString("workspace"),
                 onBack = { nav.leave(entry) },
             )
         }
@@ -115,29 +114,27 @@ private fun Navigation(nav: NavHostController) {
 
 @Composable
 private fun Home(nav: NavHostController) {
-    var tab by rememberSaveable { mutableStateOf(Tab.AGENTS) }
-    Scaffold(
-        bottomBar = {
-            Column {
-                Warnings()
-                NavigationBar {
-                Tab.entries.forEach {
-                    NavigationBarItem(
-                        selected = tab == it,
-                        onClick = { tab = it },
-                        icon = { Icon(it.icon, contentDescription = null) },
-                        label = { Text(it.title) },
-                    )
-                }
-            }
-            }
-        },
-    ) { padding ->
-        val modifier = Modifier.padding(bottom = padding.calculateBottomPadding())
+    var tab by rememberSaveable { mutableStateOf(HomeTab.AGENTS) }
+    val ios = LocalIos.current
+    Box(Modifier.fillMaxSize().background(if (tab == HomeTab.AGENTS) ios.background else ios.groupedBackground)) {
         when (tab) {
-            Tab.AGENTS -> AgentsTab(nav, modifier)
-            Tab.TERMINALS -> TerminalsTab(nav, modifier)
-            Tab.HOSTS -> HostsTab(nav, modifier)
+            HomeTab.AGENTS -> AgentsTab(nav, Modifier.fillMaxSize())
+            HomeTab.TERMINALS -> TerminalsTab(nav, Modifier.fillMaxSize())
+            HomeTab.HOSTS -> HostsTab(nav, Modifier.fillMaxSize())
+        }
+        Column(Modifier.align(Alignment.BottomCenter)) {
+            Warnings()
+            FloatingTabBar(
+                tab,
+                icons = {
+                    when (it) {
+                        HomeTab.AGENTS -> Icons.Default.AutoAwesome
+                        HomeTab.TERMINALS -> Icons.Default.Terminal
+                        HomeTab.HOSTS -> Icons.Default.Dns
+                    }
+                },
+                onSelect = { tab = it },
+            )
         }
     }
 }
@@ -146,12 +143,15 @@ private fun Home(nav: NavHostController) {
 @Composable
 private fun Warnings() {
     val warnings by AppState.warnings.collectAsState()
+    val ios = LocalIos.current
     warnings.forEach { (code, message) ->
-        Surface(color = MaterialTheme.colorScheme.errorContainer) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { AppState.dismissWarning(code) }) { Text("OK") }
-            }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 21.dp, vertical = 4.dp).clip(RoundedCornerShape(20.dp))
+                .background(ios.card).border(1.dp, ios.glassRim, RoundedCornerShape(20.dp)).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(message, style = IosType.footnote, color = ios.errorInk, modifier = Modifier.weight(1f))
+            TextButton(onClick = { AppState.dismissWarning(code) }) { Text("OK") }
         }
     }
 }

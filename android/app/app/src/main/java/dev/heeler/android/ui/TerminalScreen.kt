@@ -1,5 +1,11 @@
 package dev.heeler.android.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import dev.heeler.android.core.Tone
 import android.content.ClipboardManager
 import android.content.Context
 import android.util.Log
@@ -71,6 +77,7 @@ import org.json.JSONObject
 private class RemoteTerminal(
     private val hostId: String,
     private val paneId: String,
+    private val workspaceId: String?,
     private val scope: CoroutineScope,
 ) : TerminalSession.Transport {
     var number by mutableStateOf<Int?>(null)
@@ -102,6 +109,7 @@ private class RemoteTerminal(
             try {
                 val args = JSONObject().put("hostId", hostId).put("columns", columns).put("rows", rows)
                 val result = if (paneId == NEW_TERMINAL) {
+                    workspaceId?.let { args.put("workspaceId", it) }
                     AppState.request("terminal.new", args)
                 } else {
                     AppState.request("terminal.open", args.put("paneId", paneId))
@@ -140,12 +148,12 @@ private class Modifiers {
 private var fontSizePx = 0
 
 @Composable
-fun TerminalSurface(hostId: String, paneId: String, agent: Boolean, modifier: Modifier = Modifier) {
+fun TerminalSurface(hostId: String, paneId: String, agent: Boolean, modifier: Modifier = Modifier, workspaceId: String? = null) {
     val context = LocalContext.current
     val window = LocalView.current
     val scope = rememberCoroutineScope()
     val modifiers = remember { Modifiers() }
-    val remote = remember(hostId, paneId) { RemoteTerminal(hostId, paneId, scope) }
+    val remote = remember(hostId, paneId) { RemoteTerminal(hostId, paneId, workspaceId, scope) }
     val terminals by AppState.terminals.collectAsState()
     val state = remote.number?.let { terminals[it] }
     var view by remember { mutableStateOf<TerminalView?>(null) }
@@ -255,16 +263,19 @@ private fun makeTerminalView(context: Context, remote: RemoteTerminal, modifiers
     return view
 }
 
-private enum class ExtraKey(val title: String) {
-    ESC("ESC"), SHIFT_TAB("⇧TAB"), SLASH("/"), HOME("HOME"), UP("↑"), END("END"), PAGE_UP("PGUP"),
-    TAB("TAB"), CTRL("CTRL"), ALT("ALT"), LEFT("←"), DOWN("↓"), RIGHT("→"), PAGE_DOWN("PGDN");
+/** The keys the soft keyboard lacks, in the order of iOS's shortcut strip; Ctrl and Alt apply to the next key. */
+private enum class ExtraKey(val title: String, val width: Int) {
+    ESC("Esc", 38), TAB("Tab", 38), SHIFT_TAB("⇧Tab", 46), CTRL("Ctrl", 42), ALT("Alt", 38),
+    UP("↑", 30), DOWN("↓", 30), LEFT("←", 30), RIGHT("→", 30),
+    HOME("Home", 48), END("End", 42), PAGE_UP("PgUp", 48), PAGE_DOWN("PgDn", 48), SLASH("/", 30),
+    BACKSPACE("Backspace", 72), ENTER("Enter", 46);
 
     fun send(view: TerminalView, modifiers: Modifiers) {
+        if (this == CTRL) { modifiers.ctrl = !modifiers.ctrl; return }
+        if (this == ALT) { modifiers.alt = !modifiers.alt; return }
         val mods = (if (modifiers.takeCtrl()) KeyHandler.KEYMOD_CTRL else 0) or
             (if (modifiers.takeAlt()) KeyHandler.KEYMOD_ALT else 0)
         when (this) {
-            CTRL -> modifiers.ctrl = !modifiers.ctrl
-            ALT -> modifiers.alt = !modifiers.alt
             ESC -> view.handleKeyCode(KeyEvent.KEYCODE_ESCAPE, mods)
             SLASH -> view.inputCodePoint('/'.code, mods and KeyHandler.KEYMOD_CTRL != 0, mods and KeyHandler.KEYMOD_ALT != 0)
             SHIFT_TAB -> view.handleKeyCode(KeyEvent.KEYCODE_TAB, mods or KeyHandler.KEYMOD_SHIFT)
@@ -277,33 +288,38 @@ private enum class ExtraKey(val title: String) {
             DOWN -> view.handleKeyCode(KeyEvent.KEYCODE_DPAD_DOWN, mods)
             LEFT -> view.handleKeyCode(KeyEvent.KEYCODE_DPAD_LEFT, mods)
             RIGHT -> view.handleKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT, mods)
+            BACKSPACE -> view.handleKeyCode(KeyEvent.KEYCODE_DEL, mods)
+            ENTER -> view.handleKeyCode(KeyEvent.KEYCODE_ENTER, mods)
+            CTRL, ALT -> {}
         }
     }
 }
 
+/** iOS's input shortcut strip: one scrolling row of key caps. */
 @Composable
 private fun ExtraKeys(modifiers: Modifiers, onKey: (ExtraKey) -> Unit) {
-    Surface(color = Color(0xFF1E1E1E)) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-            ExtraKey.entries.chunked(7).forEach { row ->
-                Row(Modifier.fillMaxWidth()) {
-                    row.forEach { key ->
-                        val armed = (key == ExtraKey.CTRL && modifiers.ctrl) || (key == ExtraKey.ALT && modifiers.alt)
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .background(if (armed) Color(0xFF4A4A4A) else Color.Transparent)
-                                .testTag("key-${key.name.lowercase()}")
-                                .clickable { onKey(key) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                key.title, color = if (armed) Color(0xFF8AB4F8) else Color.White,
-                                fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
+    val ios = LocalIos.current
+    Column(Modifier.fillMaxWidth().background(ios.secondaryBackground)) {
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(ios.separator))
+        Row(
+            Modifier.fillMaxWidth().height(44.dp).horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ExtraKey.entries.forEach { key ->
+                val armed = (key == ExtraKey.CTRL && modifiers.ctrl) || (key == ExtraKey.ALT && modifiers.alt)
+                Box(
+                    Modifier
+                        .widthIn(min = key.width.dp)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (armed) ios.accent else ios.secondaryFill)
+                        .testTag("key-${key.name.lowercase()}")
+                        .clickable { onKey(key) }
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(key.title, color = if (armed) Color.White else ios.label, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -332,24 +348,38 @@ private fun StatusOverlay(state: TerminalState?, remote: RemoteTerminal, agent: 
 
 @Composable
 private fun Banner(text: String) {
-    Box(Modifier.fillMaxWidth().background(Color(0xCC000000)).padding(8.dp), contentAlignment = Alignment.Center) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+    val ios = LocalIos.current
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(ios.glass).border(1.dp, ios.glassRim, RoundedCornerShape(50))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ToneBadge(Tone.RECONNECTING, 12.dp)
             Spacer(Modifier.width(8.dp))
-            Text(text, color = Color.White)
+            Text(text, style = IosType.footnote, color = ios.label)
         }
     }
 }
 
+/** TerminalStatusDialog: a card over the dimmed terminal. */
 @Composable
 private fun StatusCard(title: String, message: String?, action: String?, busy: Boolean = false, onAction: () -> Unit) {
+    val ios = LocalIos.current
     Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
-        Card(Modifier.widthIn(max = 360.dp).padding(24.dp)) {
-            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (busy) CircularProgressIndicator(Modifier.size(24.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                message?.let { Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium) }
-                action?.let { Button(onClick = onAction) { Text(it) } }
+        Column(
+            Modifier.widthIn(max = 340.dp).padding(24.dp).clip(RoundedCornerShape(24.dp)).background(ios.card).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
+            Text(title, style = IosType.headline, color = ios.label)
+            message?.let { Text(it, textAlign = TextAlign.Center, style = IosType.footnote, color = ios.secondaryLabel) }
+            action?.let {
+                Text(
+                    it, style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = Color.White,
+                    modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(ios.accent)
+                        .clickable(onClick = onAction).padding(horizontal = 20.dp, vertical = 10.dp),
+                )
             }
         }
     }

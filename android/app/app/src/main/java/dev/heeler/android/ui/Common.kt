@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -18,8 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,14 +38,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-@Composable
-fun HeelerTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(),
-        content = content,
-    )
-}
-
 /** iOS's server names (HostServerKind). */
 fun serverLabel(kind: String) = when (kind) {
     "tmux" -> "Tmux"
@@ -67,47 +56,6 @@ fun AgentStatus.label(): String? = when (this) {
     AgentStatus.DONE -> "Done"
     AgentStatus.ERROR -> "Error"
     AgentStatus.UNKNOWN -> null
-}
-
-/** AgentStatusPalette: Catppuccin Latte in light mode, Mocha in dark. */
-@Composable
-fun AgentStatus.color(): Color {
-    val dark = isSystemInDarkTheme()
-    return when (this) {
-        AgentStatus.BLOCKED, AgentStatus.ERROR -> if (dark) Color(0xFFF38BA8) else Color(0xFFD20F39)
-        AgentStatus.DONE -> if (dark) Color(0xFFA6E3A1) else Color(0xFF40A02B)
-        AgentStatus.WORKING -> if (dark) Color(0xFFF9E2AF) else Color(0xFFDF8E1D)
-        else -> if (dark) Color(0xFF7F849C) else Color(0xFF6C6F85)
-    }
-}
-
-/** A ring in the status color: closed for blocked, error and done, a hairline when idle. */
-@Composable
-fun StatusRing(status: AgentStatus, size: Dp = 14.dp) {
-    val color = status.color()
-    val strong = status == AgentStatus.BLOCKED || status == AgentStatus.ERROR || status == AgentStatus.DONE ||
-        status == AgentStatus.WORKING
-    Box(
-        Modifier
-            .size(size)
-            .border(if (strong) 3.dp else 1.dp, color, CircleShape)
-            .padding(4.dp)
-            .background(if (status == AgentStatus.WORKING) color else Color.Transparent, CircleShape)
-    )
-}
-
-@Composable
-fun StatusBadge(status: AgentStatus) {
-    val label = status.label() ?: return
-    val color = status.color()
-    Text(
-        label,
-        style = MaterialTheme.typography.labelSmall,
-        color = color,
-        modifier = Modifier
-            .background(color.copy(alpha = 0.15f), CircleShape)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    )
 }
 
 fun copyText(context: Context, label: String, text: String) {
@@ -150,13 +98,13 @@ fun CoroutineScope.command(
 fun EmptyState(title: String, text: String?, modifier: Modifier = Modifier, actions: @Composable () -> Unit = {}) {
     Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 420.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            Text(title, style = IosType.title2, color = LocalIos.current.label, textAlign = TextAlign.Center)
             if (text != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = IosType.subheadline,
+                    color = LocalIos.current.secondaryLabel,
                     textAlign = TextAlign.Center,
                 )
             }

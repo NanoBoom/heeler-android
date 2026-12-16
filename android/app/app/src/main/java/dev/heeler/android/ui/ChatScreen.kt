@@ -1,5 +1,26 @@
 package dev.heeler.android.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.NoteAdd
+import androidx.compose.material.icons.filled.QuestionAnswer
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import dev.heeler.android.core.AgentStatus
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,7 +87,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.heeler.android.core.AppState
@@ -110,7 +130,10 @@ fun ChatSurface(hostId: String, paneId: String, onShowTerminal: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val ios = LocalIos.current
+    val console by AppState.console.collectAsState()
+    val status = console.firstOrNull { it.hostId == hostId }?.agents?.firstOrNull { it.paneId == paneId }?.status
+    Column(Modifier.fillMaxSize().background(ios.background)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 openError != null -> EmptyState("Chat Is Unavailable", openError) {
@@ -119,9 +142,9 @@ fun ChatSurface(hostId: String, paneId: String, onShowTerminal: () -> Unit) {
                 chat == null || (chat.phase == ChatPhase.LOCATING && chat.messages.isEmpty()) -> Column(
                     Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(Modifier.size(24.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
                     Spacer(Modifier.height(12.dp))
-                    Text("Looking for the conversation…")
+                    Text("Looking for the conversation…", style = IosType.subheadline, color = ios.secondaryLabel)
                 }
                 chat.phase == ChatPhase.UNAVAILABLE && chat.messages.isEmpty() -> EmptyState(chat.reason ?: "Chat Is Unavailable", null) {
                     OutlinedButton(onClick = onShowTerminal) { Text("Show Agent Terminal") }
@@ -134,7 +157,7 @@ fun ChatSurface(hostId: String, paneId: String, onShowTerminal: () -> Unit) {
         if (chat != null) {
             val blocked = chat.blocked
             // The bridge refuses chat.send until the conversation is found.
-            if (blocked != null) BlockedCard(chat.chat, blocked) else Composer(chat.chat, ready = chat.phase == ChatPhase.FOLLOWING)
+            if (blocked != null) BlockedCard(chat.chat, blocked) else Composer(chat.chat, ready = chat.phase == ChatPhase.FOLLOWING, status = status)
         }
     }
 }
@@ -159,15 +182,15 @@ private fun Timeline(chat: ChatState) {
         Modifier.fillMaxSize().testTag("chat-timeline"),
         state = listState,
         reverseLayout = true,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
     ) {
         items(chat.sending.reversed()) { PendingBubble(it) }
         items(chat.messages.asReversed(), key = { it.id }) { MessageRow(it) }
         if (chat.hasOlder) {
             item(key = "older") {
                 TextButton(onClick = { AppState.send("chat.loadOlder", JSONObject().put("chat", chat.chat)) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Load Earlier Messages")
+                    Text("Load Earlier Messages", style = IosType.subheadline, color = LocalIos.current.accent)
                 }
             }
         }
@@ -176,46 +199,57 @@ private fun Timeline(chat: ChatState) {
 
 @Composable
 private fun MessageRow(message: Message) {
+    val ios = LocalIos.current
     when (message.role) {
         Role.USER -> UserBubble(message.text, 1f)
         Role.ASSISTANT -> Blocks(message.blocks, message.text)
-        Role.REASONING -> Disclosure(Icons.Default.Psychology, "Reasoning") { Text(message.text, style = MaterialTheme.typography.bodySmall) }
-        Role.TOOL -> message.tool?.let { ToolRow(it) } ?: Text(message.text, fontFamily = FontFamily.Monospace)
-        Role.PLAN -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(Modifier.padding(12.dp)) {
-                Text("Plan", fontWeight = FontWeight.SemiBold)
-                Blocks(message.blocks, message.text)
+        Role.REASONING -> Disclosure(Icons.Default.Psychology, "Reasoning") {
+            Text(message.text, style = IosType.subheadline, color = ios.secondaryLabel)
+        }
+        Role.TOOL -> message.tool?.let { ToolRow(it) } ?: Text(message.text, fontFamily = FontFamily.Monospace, style = IosType.footnote, color = ios.label)
+        Role.PLAN -> Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ios.raised).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(16.dp), tint = ios.secondaryLabel)
+                Spacer(Modifier.width(6.dp))
+                Text("Plan", style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel)
             }
+            Blocks(message.blocks, message.text)
         }
-        Role.QUESTIONS -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Text(message.text, Modifier.padding(12.dp))
-        }
+        Role.QUESTIONS -> Text(
+            message.text, style = IosType.body, color = ios.label,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ios.raised).padding(12.dp),
+        )
         Role.NOTICE -> Row(verticalAlignment = Alignment.Top) {
-            Icon(Icons.Default.Info, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.Default.Info, null, Modifier.size(16.dp), tint = ios.secondaryLabel)
             Spacer(Modifier.width(6.dp))
-            Text(message.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6)
+            Text(message.text, style = IosType.footnote, color = ios.secondaryLabel, maxLines = 6)
         }
         Role.DIVIDER -> Row(verticalAlignment = Alignment.CenterVertically) {
-            HorizontalDivider(Modifier.weight(1f))
+            Box(Modifier.weight(1f).height(0.5.dp).background(ios.separator))
             Text(
                 if (message.text == "compaction") "Context compacted" else message.text,
-                style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                modifier = Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = IosType.caption2, maxLines = 1,
+                modifier = Modifier.padding(horizontal = 8.dp), color = ios.secondaryLabel,
             )
-            HorizontalDivider(Modifier.weight(1f))
+            Box(Modifier.weight(1f).height(0.5.dp).background(ios.separator))
         }
     }
 }
 
+/** The user's message: right-aligned in a fill-colored bubble (ChatRowView). */
 @Composable
 private fun UserBubble(text: String, alpha: Float, caption: (@Composable () -> Unit)? = null) {
+    val ios = LocalIos.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = alpha),
-            modifier = Modifier.padding(start = 48.dp),
+        Box(
+            Modifier.padding(start = 48.dp).clip(RoundedCornerShape(18.dp)).background(ios.secondaryFill.copy(alpha = ios.secondaryFill.alpha * alpha)),
         ) {
-            SelectionContainer { Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
+            SelectionContainer {
+                Text(text, style = IosType.body, color = ios.label.copy(alpha = alpha), modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+            }
         }
         caption?.invoke()
     }
@@ -233,8 +267,8 @@ private fun PendingBubble(sending: Sending) {
     UserBubble(sending.text, if (sending.state == "sending") 0.6f else 1f) {
         caption?.let {
             Text(
-                it, style = MaterialTheme.typography.labelSmall,
-                color = if (sending.state == "sending") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                it, style = IosType.caption2, modifier = Modifier.padding(top = 4.dp, end = 4.dp),
+                color = if (sending.state == "sending") LocalIos.current.secondaryLabel else LocalIos.current.errorInk,
             )
         }
     }
@@ -242,18 +276,19 @@ private fun PendingBubble(sending: Sending) {
 
 @Composable
 private fun Blocks(blocks: List<Block>, fallback: String) {
+    val ios = LocalIos.current
     if (blocks.isEmpty()) {
-        SelectionContainer { Text(fallback) }
+        SelectionContainer { Text(fallback, style = IosType.body, color = ios.label) }
         return
     }
     SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             blocks.forEach { block ->
                 val quote = block.quoteDepth ?: 0
-                Row {
+                Row(Modifier.height(IntrinsicSize.Min)) {
                     repeat(quote) {
-                        Box(Modifier.width(3.dp).height(20.dp).background(MaterialTheme.colorScheme.outline))
-                        Spacer(Modifier.width(6.dp))
+                        Box(Modifier.width(3.dp).fillMaxHeight().background(ios.separator))
+                        Spacer(Modifier.width(8.dp))
                     }
                     BlockView(block)
                 }
@@ -262,60 +297,80 @@ private fun Blocks(blocks: List<Block>, fallback: String) {
     }
 }
 
+/** One Markdown block in iOS's Chat type (ChatMarkdownView). */
 @Composable
 private fun BlockView(block: Block) {
+    val ios = LocalIos.current
     when (block.kind) {
         "heading" -> Text(
-            block.text, fontWeight = FontWeight.Bold,
-            style = if ((block.level ?: 1) <= 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+            block.text, color = ios.label,
+            style = when (block.level ?: 1) {
+                1 -> IosType.title2
+                2 -> IosType.title3.copy(fontWeight = FontWeight.Bold)
+                else -> IosType.body.copy(fontWeight = FontWeight.Bold)
+            },
         )
-        "listItem" -> Row(Modifier.padding(start = (12 * ((block.depth ?: 1) - 1)).dp)) {
-            Text("•  ")
-            Text(block.text)
+        "listItem" -> Row(Modifier.padding(start = (16 * ((block.depth ?: 1) - 1)).dp)) {
+            Text(if ((block.depth ?: 1) > 1) "◦  " else "•  ", style = IosType.body, color = ios.secondaryLabel)
+            Text(block.text, style = IosType.body, color = ios.label)
         }
         "code", "table" -> Column(
-            Modifier.fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-                .padding(10.dp)
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ios.raised).padding(10.dp)
         ) {
             block.language?.takeIf { it.isNotEmpty() }?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(it, style = IosType.caption2, fontWeight = FontWeight.Medium, color = ios.secondaryLabel)
+                Spacer(Modifier.height(4.dp))
             }
             Text(
-                block.text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                block.text, fontFamily = FontFamily.Monospace, style = IosType.footnote, color = ios.label,
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
             )
         }
-        "thematicBreak" -> HorizontalDivider()
-        else -> Text(block.text)
+        "thematicBreak" -> Box(Modifier.fillMaxWidth().height(0.5.dp).background(ios.separator))
+        else -> Text(block.text, style = IosType.body, color = ios.label)
     }
 }
 
+/** A tool or reasoning row: its icon and summary, opening to its detail (ChatRowView). */
 @Composable
 private fun Disclosure(icon: ImageVector, title: String, trailing: @Composable () -> Unit = {}, body: @Composable () -> Unit) {
+    val ios = LocalIos.current
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 4.dp),
+            Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable { open = !open },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f)) { Text(title, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Icon(icon, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
+            Spacer(Modifier.width(6.dp))
+            Box(Modifier.weight(1f)) {
+                Text(title, style = IosType.subheadline, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ios.secondaryLabel)
+            }
             trailing()
-            Icon(if (open) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                Modifier.size(16.dp).rotate(if (open) 90f else 0f), tint = ios.tertiaryLabel,
+            )
         }
-        if (open) Box(Modifier.padding(start = 26.dp, top = 4.dp)) { body() }
+        if (open) Box(Modifier.padding(start = 24.dp, top = 2.dp, bottom = 4.dp)) { body() }
     }
 }
 
 @Composable
 private fun ToolRow(tool: Tool) {
+    val ios = LocalIos.current
     val icon = when (tool.kind) {
         "command" -> Icons.Default.Terminal
-        "edit", "write" -> Icons.Default.Edit
+        "edit" -> Icons.Default.Edit
+        "write" -> Icons.Default.NoteAdd
         "read" -> Icons.Default.Description
         "search" -> Icons.Default.Search
+        "web" -> Icons.Default.Language
+        "question" -> Icons.Default.QuestionAnswer
+        "todo" -> Icons.Default.Checklist
+        "mcp" -> Icons.Default.Extension
+        "image" -> Icons.Default.Image
+        "subagent" -> Icons.Default.SmartToy
         else -> Icons.Default.Build
     }
     Disclosure(
@@ -323,12 +378,12 @@ private fun ToolRow(tool: Tool) {
         trailing = { ToolStatus(tool) },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            tool.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            tool.subtitle?.let { Text(it, style = IosType.footnote, color = ios.secondaryLabel) }
             Text(
                 tool.output?.ifEmpty { null } ?: if (tool.status == "running") "Running…" else "No output.",
-                fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 30,
+                fontFamily = FontFamily.Monospace, style = IosType.caption, color = ios.label, maxLines = 30,
                 modifier = Modifier.fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp)).background(ios.raised)
                     .padding(8.dp)
                     .horizontalScroll(rememberScrollState()),
             )
@@ -338,66 +393,100 @@ private fun ToolRow(tool: Tool) {
 
 @Composable
 private fun ToolStatus(tool: Tool) {
+    val ios = LocalIos.current
     when (tool.status) {
-        "running" -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-        "succeeded" -> Icon(Icons.Default.Check, "Succeeded", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        "failed" -> Text(tool.exitCode?.let { "Exit $it" } ?: "Failed", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-        "awaitingApproval" -> Text("Waiting", color = Color(0xFFDF8E1D), style = MaterialTheme.typography.labelSmall)
-        "declined" -> Text("Declined", color = Color(0xFFDF8E1D), style = MaterialTheme.typography.labelSmall)
+        "running" -> CircularProgressIndicator(Modifier.size(13.dp), color = ios.secondaryLabel, strokeWidth = 1.5.dp)
+        "succeeded" -> Icon(Icons.Default.Check, "Succeeded", Modifier.size(15.dp), tint = ios.tertiaryLabel)
+        "failed" -> Text(tool.exitCode?.let { "Exit $it" } ?: "Failed", color = ios.errorInk, style = IosType.caption)
+        "awaitingApproval" -> Text("Waiting", color = ios.workingInk, style = IosType.caption)
+        "declined" -> Text("Declined", color = ios.workingInk, style = IosType.caption)
         // Other states (interrupted, stopped, …) read as words: "notCompleted" → "Not completed".
         else -> Text(
             tool.status.replace(Regex("([a-z])([A-Z])"), "$1 $2").lowercase().replaceFirstChar { it.uppercase() },
-            style = MaterialTheme.typography.labelSmall,
+            style = IosType.caption, color = ios.secondaryLabel,
         )
     }
     Spacer(Modifier.width(4.dp))
 }
 
+/** The composer card (AgentComposerView): the status strip, the field, the send button. */
 @Composable
-private fun Composer(chat: Int, ready: Boolean) {
+private fun ComposerCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val ios = LocalIos.current
+    Column(
+        modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(ios.background).background(ios.label.copy(alpha = 0.04f))
+            .border(1.dp, ios.secondaryLabel.copy(alpha = 0.16f), RoundedCornerShape(24.dp)),
+        content = content,
+    )
+}
+
+@Composable
+private fun Composer(chat: Int, ready: Boolean, status: AgentStatus?) {
+    val ios = LocalIos.current
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
-    Surface(tonalElevation = 2.dp) {
-        Column(Modifier.fillMaxWidth().padding(8.dp)) {
-            failure?.let {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
-                    Icon(Icons.Default.Warning, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.width(6.dp))
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
+    val canSend = ready && draft.isNotBlank() && !sending
+    ComposerCard {
+        status?.label()?.let { title ->
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(status.ink()))
+                Spacer(Modifier.width(5.dp))
+                Text(title, style = IosType.caption2, fontWeight = FontWeight.Medium, color = status.ink())
             }
-            Row(verticalAlignment = Alignment.Bottom) {
-                OutlinedTextField(
+        }
+        failure?.let {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+                Icon(Icons.Default.Warning, null, Modifier.size(14.dp), tint = ios.errorInk)
+                Spacer(Modifier.width(6.dp))
+                Text(it, style = IosType.footnote, color = ios.errorInk)
+            }
+        }
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.weight(1f).heightIn(min = 44.dp).padding(vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
+                BasicTextField(
                     draft, { draft = it },
-                    placeholder = { Text("Message Agent") },
-                    modifier = Modifier.weight(1f).testTag("composer"),
+                    textStyle = IosType.body.copy(color = ios.label),
+                    cursorBrush = SolidColor(ios.accent),
                     maxLines = 6,
-                    shape = RoundedCornerShape(20.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                IconButton(
-                    enabled = ready && draft.isNotBlank() && !sending,
-                    onClick = {
-                        val text = draft
-                        sending = true
-                        failure = null
-                        draft = ""
-                        scope.launch {
-                            try {
-                                AppState.request("chat.send", JSONObject().put("chat", chat).put("text", text))
-                            } catch (error: BridgeException) {
-                                failure = "Not sent. ${error.message}"
-                                if (draft.isEmpty()) draft = text
-                            } finally {
-                                sending = false
-                            }
+                    modifier = Modifier.fillMaxWidth().testTag("composer"),
+                    decorationBox = { field ->
+                        Box {
+                            if (draft.isEmpty()) Text("Message Agent", style = IosType.body, color = ios.tertiaryLabel)
+                            field()
                         }
                     },
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier.size(44.dp).clickable(enabled = canSend) {
+                    val text = draft
+                    sending = true
+                    failure = null
+                    draft = ""
+                    scope.launch {
+                        try {
+                            AppState.request("chat.send", JSONObject().put("chat", chat).put("text", text))
+                        } catch (error: BridgeException) {
+                            failure = "Not sent. ${error.message}"
+                            if (draft.isEmpty()) draft = text
+                        } finally {
+                            sending = false
+                        }
+                    }
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(32.dp).clip(CircleShape).background(if (canSend) ios.label else ios.label.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (sending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                    if (sending) CircularProgressIndicator(Modifier.size(16.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
+                    else Icon(Icons.Default.ArrowUpward, contentDescription = "Send", Modifier.size(18.dp), tint = if (canSend) ios.background else ios.secondaryLabel)
                 }
             }
         }
@@ -424,50 +513,49 @@ private fun BlockedCard(chat: Int, blocked: Blocked) {
             }
         }
     }
-    Surface(tonalElevation = 4.dp, modifier = Modifier.testTag("blocked-card")) {
+    val ios = LocalIos.current
+    ComposerCard(Modifier.testTag("blocked-card")) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(12.dp),
+            Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Warning, null, tint = Color(0xFFDF8E1D))
+                Box(Modifier.size(7.dp).clip(CircleShape).background(ios.blockedInk))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     blocked.title.removeSuffix(":").ifEmpty { "Waiting for Input" },
-                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
+                    style = IosType.headline, color = ios.label, modifier = Modifier.weight(1f),
                 )
-                if (answering) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                if (answering) CircularProgressIndicator(Modifier.size(16.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
             }
             if (blocked.body.isNotEmpty()) {
                 Text(
-                    blocked.body.joinToString("\n"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-                        .padding(8.dp),
+                    blocked.body.joinToString("\n"), fontFamily = FontFamily.Monospace, style = IosType.footnote, color = ios.label,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ios.raised).padding(10.dp),
                 )
             }
             val going = blocked.options.firstOrNull { it.role in GOING }
             blocked.options.forEach { option ->
                 val label = (option.number?.let { "$it. " } ?: "") + option.label
-                val onClick = { act("chat.choose", JSONObject().put("ordinal", option.ordinal)) }
-                when {
-                    option == going -> Button(onClick = onClick, enabled = !answering, modifier = Modifier.fillMaxWidth()) { Text(label) }
-                    option.role in STOPPING -> OutlinedButton(
-                        onClick = onClick, enabled = !answering, modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    ) { Text(label) }
-                    else -> OutlinedButton(onClick = onClick, enabled = !answering, modifier = Modifier.fillMaxWidth()) {
-                        Text(label, textAlign = TextAlign.Center)
-                    }
+                val (fill, ink) = when {
+                    option == going -> ios.accent to Color.White
+                    option.role in STOPPING -> ios.red.copy(alpha = 0.14f) to ios.errorInk
+                    else -> ios.secondaryFill to ios.label
                 }
-                option.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text(
+                    label, style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ink, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(fill)
+                        .clickable(enabled = !answering) { act("chat.choose", JSONObject().put("ordinal", option.ordinal)) }
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                )
+                option.detail?.let { Text(it, style = IosType.footnote, color = ios.secondaryLabel) }
             }
             if (blocked.options.none { it.role in STOPPING }) {
                 TextButton(onClick = { act("chat.dismiss", JSONObject()) }, enabled = !answering) {
-                    Text("Stop", color = MaterialTheme.colorScheme.error)
+                    Text("Stop", color = ios.errorInk)
                 }
             }
-            failure?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            failure?.let { Text(it, color = ios.errorInk, style = IosType.footnote) }
         }
     }
 }

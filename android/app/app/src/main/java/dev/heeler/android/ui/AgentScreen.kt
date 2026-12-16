@@ -1,45 +1,82 @@
 package dev.heeler.android.ui
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.heeler.android.core.Agent
 import dev.heeler.android.core.AppState
 
 // Agent detail (AgentDetailView): one surface at a time, the live terminal or
-// Chat, switched from the top bar. The choice is remembered, default Terminal.
+// Chat, under iOS's floating header: a glass back circle, the title capsule
+// and the surface switch. The choice is remembered, default Terminal.
 
 private const val PREFS = "heeler"
 private const val SURFACE = "agentSurface"
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The floating header (AgentDetailHeader): back, a title capsule, and trailing controls. */
+@Composable
+private fun DetailHeader(
+    title: String,
+    subtitle: @Composable (() -> Unit)?,
+    onBack: () -> Unit,
+    trailing: @Composable () -> Unit = {},
+) {
+    val ios = LocalIos.current
+    Row(
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        GlassCircle(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", onClick = onBack)
+        GlassCapsule(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                subtitle?.invoke()
+            }
+        }
+        trailing()
+    }
+}
+
 @Composable
 fun AgentScreen(hostId: String, paneId: String, onBack: () -> Unit) {
     val context = LocalContext.current
+    val ios = LocalIos.current
     val console by AppState.console.collectAsState()
     val live = console.firstOrNull { it.hostId == hostId }?.agents?.firstOrNull { it.paneId == paneId }
     var last by remember { mutableStateOf<Agent?>(null) }
@@ -55,35 +92,22 @@ fun AgentScreen(hostId: String, paneId: String, onBack: () -> Unit) {
         prefs.edit().putString(SURFACE, if (toChat) "chat" else "terminal").apply()
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(agent?.detailTitle ?: "Agent", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        agent?.let {
-                            // iOS's header: the program, the folder, and in Chat the model and effort.
-                            Text(
-                                listOfNotNull(it.mark.label, it.folder, if (showChat) modelLine else null).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = {
-                    if (agent?.chat == true) {
-                        if (showChat) {
-                            IconButton(onClick = { choose(false) }) { Icon(Icons.Default.Terminal, "Show Agent Terminal") }
-                        } else {
-                            IconButton(onClick = { choose(true) }) { Icon(Icons.AutoMirrored.Filled.Chat, "Show Chat") }
-                        }
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+    // The terminal keeps its own black; Chat sits on the app's background.
+    Column(Modifier.fillMaxSize().background(if (showChat) ios.background else Color.Black)) {
+        DetailHeader(
+            title = agent?.detailTitle ?: "Agent",
+            subtitle = agent?.let { { AgentSubtitle(it, if (showChat) modelLine else null) } },
+            onBack = onBack,
+        ) {
+            if (agent?.chat == true) {
+                if (showChat) {
+                    GlassCircle(Icons.Default.Terminal, "Show Agent Terminal") { choose(false) }
+                } else {
+                    GlassCircle(Icons.AutoMirrored.Filled.Chat, "Show Chat") { choose(true) }
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) {
             if (showChat) {
                 ChatSurface(hostId, paneId, onShowTerminal = { choose(false) })
             } else {
@@ -93,31 +117,40 @@ fun AgentScreen(hostId: String, paneId: String, onBack: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Under the title: the program's mark, the folder, and in Chat the model and effort. */
 @Composable
-fun ShellScreen(hostId: String, paneId: String, onBack: () -> Unit) {
+private fun AgentSubtitle(agent: Agent, modelLine: String?) {
+    val ios = LocalIos.current
+    val quiet = ios.label.copy(alpha = 0.6f)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        MarkGlyph(agent.mark, 12.dp, tint = quiet)
+        agent.folder?.let {
+            Text(" · ", fontSize = 12.sp, color = quiet)
+            Icon(Icons.Outlined.Folder, null, Modifier.size(12.dp), tint = quiet)
+            Spacer(Modifier.width(3.dp))
+            Text(it, fontSize = 12.sp, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        }
+        modelLine?.let { Text(" · $it", fontSize = 12.sp, color = quiet, maxLines = 1) }
+    }
+}
+
+@Composable
+fun ShellScreen(hostId: String, paneId: String, workspaceId: String?, onBack: () -> Unit) {
     val console by AppState.console.collectAsState()
     val workspaces by AppState.terminalWorkspaces.collectAsState()
     val pane = console.firstOrNull { it.hostId == hostId }?.terminals?.firstOrNull { it.paneId == paneId }
     val row = workspaces.firstNotNullOfOrNull { w -> w.terminals.firstOrNull { it.hostId == hostId && it.paneId == paneId } }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(row?.title ?: pane?.title ?: "Terminal", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        row?.subtitle?.takeIf { it.isNotEmpty() }?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            )
-        },
-    ) { padding ->
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        DetailHeader(
+            title = row?.title ?: pane?.title ?: "Terminal",
+            subtitle = row?.subtitle?.takeIf { it.isNotEmpty() }?.let {
+                { Text(it, fontSize = 12.sp, color = LocalIos.current.label.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            },
+            onBack = onBack,
+        )
         TerminalSurface(
-            hostId, paneId, agent = false,
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+            hostId, paneId, agent = false, workspaceId = workspaceId,
+            modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding(),
         )
     }
 }

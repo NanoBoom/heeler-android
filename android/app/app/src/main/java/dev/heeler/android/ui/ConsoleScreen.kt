@@ -7,10 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -18,18 +19,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -37,10 +33,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -48,13 +45,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import dev.heeler.android.core.Agent
-import dev.heeler.android.core.AgentStatus
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.BridgeException
+import dev.heeler.android.core.CardTrailing
 import dev.heeler.android.core.HostState
 import dev.heeler.android.core.Machine
-import dev.heeler.android.core.CardTrailing
 import dev.heeler.android.core.TerminalRow
+import dev.heeler.android.core.TerminalWorkspace
 import dev.heeler.android.core.Tone
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -62,32 +59,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-// The Console's Agents and Terminals tabs, grouped by Host as iOS's "By Host"
-// mode (ConsoleAgentsTabView, TerminalListView).
+// The Console's Agents and Terminals tabs as iOS draws them: the Agents list
+// flat across Hosts (ConsoleAgentsTabView, AgentCardView), the Terminals list
+// by workspace (TerminalListView). Every name comes from the bridge.
 
-/** The title without a leading spinner or status glyph, else the name, else the program. */
-val Agent.displayTitle: String
-    get() = title.trimStart { !it.isLetterOrDigit() }.ifEmpty { name ?: programName(kind) }
-
-fun programName(kind: String) = when (kind) {
-    "claude" -> "Claude Code"
-    "codex" -> "Codex"
-    else -> kind.replaceFirstChar { it.uppercase() }
-}
-
-/** iOS's order (ConsoleAgent): agents that need the user first, then done, working, idle. */
-private val AgentStatus.bucket: Int
-    get() = when (this) {
-        AgentStatus.BLOCKED, AgentStatus.ERROR -> 0
-        AgentStatus.DONE -> 1
-        AgentStatus.WORKING -> 2
-        AgentStatus.IDLE -> 3
-        AgentStatus.UNKNOWN -> 4
-    }
-
-/** What a Host's section header says beside its name when it has nothing to list. */
-private fun Machine.readiness(empty: String): String? = when (tone) {
-    Tone.CONNECTED -> empty
+/** What a Host says when it has nothing to list. */
+private fun Machine.readiness(): String = when (tone) {
+    Tone.CONNECTED -> "Connected"
     Tone.WARNING -> "Sync issue"
     Tone.PENDING -> "Connecting…"
     Tone.RECONNECTING -> "Reconnecting…"
@@ -95,15 +73,15 @@ private fun Machine.readiness(empty: String): String? = when (tone) {
     Tone.PAUSED -> "Paused"
 }
 
+/** A tab's frame: the toolbar row, the large title, pull to refresh, and the list under the tab bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ConsoleTab(
     title: String,
     nav: NavHostController,
     modifier: Modifier,
-    emptyTitle: String,
-    emptyText: String,
-    listed: Boolean,
+    header: LazyListScope.() -> Unit = {},
+    empty: (@Composable () -> Unit)?,
     content: LazyListScope.() -> Unit,
 ) {
     val hosts by AppState.hosts.collectAsState()
@@ -111,57 +89,44 @@ private fun ConsoleTab(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
-    Scaffold(
-        modifier = modifier,
-        contentWindowInsets = WindowInsets(0),
-        topBar = { TopAppBar(title = { Text(title) }) },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        if (machines.isEmpty()) {
-            EmptyState(
-                "No Hosts",
-                "Add a machine that runs Herdr, Tmux or Rex to see its Agents and Terminals here.",
-                Modifier.padding(padding),
-            ) { Button(onClick = { nav.navigate(Routes.ADD_HOST) }) { Text("Add Host") } }
-            return@Scaffold
-        }
-        // Pull to refresh: reconnect every Host that is not connected, and ask for fresh snapshots.
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = {
-                refreshing = true
-                scope.launch {
-                    val retries = hosts.filter { it.status.state != HostState.CONNECTED || it.status.hostKey != null }
-                        .map { host -> async { runCatching { AppState.request("host.retry", JSONObject().put("hostId", host.hostId)) } } }
-                    try {
-                        AppState.request("state.resync")
-                    } catch (error: BridgeException) {
-                        snackbar.showSnackbar(error.message)
-                    }
-                    delay(500)
-                    refreshing = false
-                    retries.awaitAll()
+    Box(modifier) {
+        Column(Modifier.fillMaxSize()) {
+            ToolbarRow {}
+            if (machines.isEmpty()) {
+                LargeTitle(title)
+                EmptyState("No Hosts", "Add a machine that runs Herdr, Tmux or Rex to see its Agents and Terminals here.") {
+                    Button(onClick = { nav.navigate(Routes.ADD_HOST) }) { Text("Add Host") }
                 }
-            },
-            modifier = Modifier.fillMaxSize().padding(padding),
-        ) {
-            LazyColumn(Modifier.fillMaxSize(), content = content)
-            if (!listed) EmptyState(emptyTitle, emptyText)
+                return@Column
+            }
+            // Pull to refresh: reconnect every Host that is not connected, and ask for fresh snapshots.
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    refreshing = true
+                    scope.launch {
+                        val retries = hosts.filter { it.status.state != HostState.CONNECTED || it.status.hostKey != null }
+                            .map { host -> async { runCatching { AppState.request("host.retry", JSONObject().put("hostId", host.hostId)) } } }
+                        try {
+                            AppState.request("state.resync")
+                        } catch (error: BridgeException) {
+                            snackbar.showSnackbar(error.message)
+                        }
+                        delay(500)
+                        refreshing = false
+                        retries.awaitAll()
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = ListUnderTabBar) {
+                    item(key = "title") { LargeTitle(title) }
+                    header()
+                    if (empty != null) item(key = "empty") { empty() } else content()
+                }
+            }
         }
-    }
-}
-
-@Composable
-private fun HostHeader(machine: Machine, note: String?) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(machine.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        if (note != null) {
-            Spacer(Modifier.width(8.dp))
-            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = TabBarClearance))
     }
 }
 
@@ -169,40 +134,65 @@ private fun HostHeader(machine: Machine, note: String?) {
 fun AgentsTab(nav: NavHostController, modifier: Modifier) {
     val console by AppState.console.collectAsState()
     val machines by AppState.machines.collectAsState()
-    val byHost = console.associateBy { it.hostId }
-    val groups = machines.map { machine ->
-        machine to machine.records.flatMap { byHost[it.hostId]?.agents.orEmpty() }.sortedBy { it.status.bucket }
+    var query by rememberSaveable { mutableStateOf("") }
+    val all = console.flatMap { it.agents }.sortedBy { it.order }
+    val agents = if (query.isBlank()) all else all.filter { agent ->
+        val words = listOf(agent.card.title, agent.hostName) + agent.card.lines.map { it.text }
+        words.any { it.contains(query.trim(), ignoreCase = true) }
     }
     ConsoleTab(
-        "Agents", nav, modifier, "No Agents", "Agents detected on your Hosts appear here.",
-        listed = groups.any { it.second.isNotEmpty() },
+        "Agents", nav, modifier,
+        header = { item(key = "search") { SearchField(query, { query = it }, "Search Agents") } },
+        empty = when {
+            agents.isNotEmpty() -> null
+            all.isNotEmpty() -> { { EmptyState("No Results", "No Agent matches “${query.trim()}”.", Modifier.heightIn(min = 240.dp)) } }
+            else -> { { NoAgents(machines) } }
+        },
     ) {
-        for ((machine, agents) in groups) {
-            item(key = "h:" + machine.hostId) {
-                HostHeader(machine, if (agents.isEmpty()) machine.readiness("No Agents") else null)
-            }
-            items(agents, key = { "a:${it.hostId}:${it.paneId}" }) { agent ->
-                AgentRow(agent) { nav.navigate(Routes.agent(agent.hostId, agent.paneId)) }
+        items(agents, key = { "a:${it.hostId}:${it.paneId}" }) { agent ->
+            AgentRow(agent) { nav.navigate(Routes.agent(agent.hostId, agent.paneId)) }
+        }
+    }
+}
+
+/** No agents yet: each Host's state, so a Host still connecting says so. */
+@Composable
+private fun NoAgents(machines: List<Machine>) {
+    val ios = LocalIos.current
+    Column {
+        EmptyState("No Agents", "Agents detected on your Hosts appear here.", Modifier.heightIn(min = 240.dp))
+        machines.forEach { machine ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                ToneBadge(machine.tone)
+                Spacer(Modifier.width(8.dp))
+                Text(machine.name, style = IosType.subheadline, color = ios.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(machine.readiness(), style = IosType.footnote, color = ios.secondaryLabel)
             }
         }
     }
 }
 
-/** The text of a row's right side: text entries joined by " · ", then the totals. */
+/** A line's right side: text entries joined by " · ", then the Checkout's totals. */
 @Composable
-private fun TrailingText(entries: List<CardTrailing>) {
-    val text = entries.filter { it.kind != "changes" && it.text != null }.joinToString(" · ") { it.text.orEmpty() }
-    val parts = entries.filter { it.kind == "changes" }.flatMap { it.parts }
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        parts.forEach { part ->
+private fun Trailing(entries: List<CardTrailing>) {
+    val ios = LocalIos.current
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val text = entries.filter { it.kind == "text" || it.kind == "host" }.joinToString(" · ") { it.text.orEmpty() }
+        if (text.isNotEmpty()) Text(text, style = IosType.caption, color = ios.secondaryLabel, maxLines = 1)
+        entries.filter { it.kind == "changes" }.flatMap { it.parts }.forEach { part ->
             Text(
-                part.text, style = MaterialTheme.typography.bodySmall,
+                part.text, style = IosType.caption,
                 color = when (part.tone) {
-                    "added" -> Color(0xFF56D364)
-                    "removed" -> Color(0xFFFFA198)
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    "added" -> ios.added
+                    "removed" -> ios.removed
+                    else -> ios.secondaryLabel
                 },
+            )
+        }
+        entries.firstOrNull { it.kind == "status" }?.text?.let { status ->
+            Text(
+                status, style = IosType.caption2, fontWeight = FontWeight.Medium, color = ios.secondaryLabel,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(ios.tertiaryFill).padding(horizontal = 6.dp, vertical = 1.dp),
             )
         }
     }
@@ -210,31 +200,38 @@ private fun TrailingText(entries: List<CardTrailing>) {
 
 @Composable
 private fun AgentRow(agent: Agent, onClick: () -> Unit) {
+    val ios = LocalIos.current
     val card = agent.card
-    ListItem(
-        modifier = Modifier.clickable(onClick = onClick).testTag("agent-row"),
-        leadingContent = { StatusRing(agent.status, size = 18.dp) },
-        headlineContent = {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("agent-row")
+            .padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AgentAvatar(agent.mark, agent.status)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    listOfNotNull(card.title, card.qualifier).joinToString(" · "),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                    listOfNotNull(card.title, card.qualifier).joinToString(" · "), style = IosType.headline, color = ios.label,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
-                TrailingText(card.trailing)
+                Spacer(Modifier.width(8.dp))
+                Trailing(card.trailing)
             }
-        },
-        supportingContent = {
-            Column {
-                card.lines.forEach { line ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(line.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        TrailingText(line.trailing)
-                    }
+            card.lines.forEach { line ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        line.text, style = IosType.caption, color = ios.secondaryLabel,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Trailing(line.trailing)
                 }
             }
-        },
-    )
-    HorizontalDivider(Modifier.padding(start = 56.dp))
+        }
+        Spacer(Modifier.width(6.dp))
+        Chevron()
+    }
 }
 
 @Composable
@@ -243,38 +240,47 @@ fun TerminalsTab(nav: NavHostController, modifier: Modifier) {
     val workspaces by AppState.terminalWorkspaces.collectAsState()
     val machines by AppState.machines.collectAsState()
     val connected = console.map { it.hostId }.toSet()
+    var collapsed by rememberSaveable { mutableStateOf(setOf<String>()) }
+    // A Host that can open a shell but lists none still offers New Terminal.
+    val bare = machines.mapNotNull { machine ->
+        val record = machine.records.firstOrNull { it.kind in NEW_TERMINAL_KINDS && it.hostId in connected } ?: return@mapNotNull null
+        if (workspaces.any { w -> machine.records.any { it.hostId == w.hostId } }) null else machine to record.hostId
+    }
     ConsoleTab(
-        "Terminals", nav, modifier, "No Terminals", "Shell panes on your Hosts appear here.",
-        listed = workspaces.isNotEmpty(),
+        "Terminals", nav, modifier,
+        empty = if (workspaces.isEmpty() && bare.isEmpty()) {
+            { EmptyState("No Terminals", "Shell panes on your Hosts appear here.", Modifier.heightIn(min = 320.dp)) }
+        } else null,
     ) {
         for (workspace in workspaces) {
-            item(key = "w:${workspace.hostId}:${workspace.workspaceId}") {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(workspace.title, style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.width(6.dp))
-                    Text(workspace.hostName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            val key = "${workspace.hostId}/${workspace.workspaceId}"
+            val isCollapsed = key in collapsed
+            item(key = "h:$key") {
+                SectionHeader(workspace.title, workspace.hostName, isCollapsed, onToggle = {
+                    collapsed = if (isCollapsed) collapsed - key else collapsed + key
+                })
             }
-            items(workspace.terminals, key = { "t:${it.hostId}:${it.paneId}" }) { row ->
-                PaneRow(row) { nav.navigate(Routes.shell(row.hostId, row.paneId)) }
+            if (!isCollapsed) item(key = "c:$key") { WorkspaceCard(workspace, newTerminal = workspace.hostId in connected, nav) }
+        }
+        for ((machine, hostId) in bare) {
+            item(key = "b:$hostId") {
+                SectionHeader(machine.name, null, collapsed = false, onToggle = {})
+                InsetCard { NewTerminalRow { nav.navigate(Routes.shell(hostId, NEW_TERMINAL)) } }
             }
         }
-        for (machine in machines) {
-            machine.records.firstOrNull { it.kind in NEW_TERMINAL_KINDS && it.hostId in connected }?.let { record ->
-                item(key = "n:" + record.hostId) {
-                    TextButton(
-                        onClick = { nav.navigate(Routes.shell(record.hostId, NEW_TERMINAL)) },
-                        modifier = Modifier.padding(start = 8.dp),
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (machines.size > 1) "New Terminal on ${machine.name}" else "New Terminal")
-                    }
-                }
-            }
+    }
+}
+
+@Composable
+private fun WorkspaceCard(workspace: TerminalWorkspace, newTerminal: Boolean, nav: NavHostController) {
+    InsetCard(Modifier.padding(bottom = 8.dp)) {
+        workspace.terminals.forEachIndexed { index, row ->
+            if (index > 0) RowSeparator(start = 62.dp)
+            PaneRow(row) { nav.navigate(Routes.shell(row.hostId, row.paneId)) }
+        }
+        if (newTerminal) {
+            if (workspace.terminals.isNotEmpty()) RowSeparator(start = 62.dp)
+            NewTerminalRow { nav.navigate(Routes.shell(workspace.hostId, NEW_TERMINAL, workspace.workspaceId)) }
         }
     }
 }
@@ -287,24 +293,45 @@ private val NEW_TERMINAL_KINDS = setOf("tmux", "herdrTUI", "herdrCore")
 
 @Composable
 private fun PaneRow(row: TerminalRow, onClick: () -> Unit) {
-    ListItem(
-        modifier = Modifier.clickable(onClick = onClick).testTag("terminal-row"),
-        headlineContent = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    row.title, fontFamily = FontFamily.Monospace, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                )
-                row.command?.let {
-                    Box(
-                        Modifier
-                            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(50))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) { Text(it, style = MaterialTheme.typography.labelSmall) }
-                }
-            }
-        },
-        supportingContent = { Text(row.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-    )
-    HorizontalDivider(Modifier.padding(start = 16.dp))
+    val ios = LocalIos.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("terminal-row").padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(ios.tertiaryFill), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Terminal, null, Modifier.size(17.dp), tint = ios.secondaryLabel)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                row.title, style = IosType.subheadline, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium,
+                color = ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(row.subtitle, style = IosType.footnote, color = ios.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        row.command?.let {
+            Text(
+                it, style = IosType.caption2, fontFamily = FontFamily.Monospace, color = ios.workingInk,
+                modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50)).background(ios.orange.copy(alpha = 0.15f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Chevron()
+    }
+}
+
+@Composable
+private fun NewTerminalRow(onClick: () -> Unit) {
+    val ios = LocalIos.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("new-terminal").padding(start = 20.dp, end = 14.dp).heightIn(min = 52.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Add, null, Modifier.size(20.dp), tint = ios.secondaryLabel)
+        }
+        Spacer(Modifier.width(12.dp))
+        Text("New Terminal", style = IosType.subheadline, color = ios.secondaryLabel)
+    }
 }
