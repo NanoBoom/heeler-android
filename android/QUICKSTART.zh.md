@@ -4,11 +4,11 @@
 
 ## 1. 安装
 
-APK 在项目根目录：`Heeler-Android-0.1.apk`（约 104 MB，v2 签名；重新构建用 `android/scripts/build-app.sh release`）。
+APK 从 GitHub 的 Releases 页下载最新的 `android-v*` 版本：<https://github.com/chenqihao91/heeler-android/releases>。也可以自己构建：`android/scripts/build-app.sh release`。
 
-任选一种方式：
+任选一种方式安装：
 
-- **数据线或无线调试**：`adb install -r Heeler-Android-0.1.apk`
+- **数据线或无线调试**：`adb install -r Heeler-Android-<版本>.apk`（加 `-r` 覆盖安装，主机和设置都会保留）
 - **直接传到手机**：用微信、网盘等把 APK 发到手机，点开安装，按提示允许"安装未知来源应用"。
 
 ## 2. 电脑端准备
@@ -22,7 +22,8 @@ APK 在项目根目录：`Heeler-Android-0.1.apk`（约 104 MB，v2 签名；重
    - **Herdr Core**：直接可用。
 3. **确保手机能连到电脑**
    - 同一个 Wi-Fi 下，用电脑的局域网 IP。
-   - 不在同一网络时，在手机上装 Tailscale（或 ZeroTier、EasyTier）的官方 App，用电脑在组网里的地址连接。
+   - 不在同一网络时，用 App 内置的 Tailscale：不用装 Tailscale App，也不占手机的 VPN（见第 4 节）。电脑上照常装好 Tailscale 并登录同一个账号。
+   - 也可以继续用 ZeroTier、EasyTier 等组网软件的官方 App，填电脑在组网里的地址。
 
 ## 3. 添加主机
 
@@ -35,22 +36,34 @@ APK 在项目根目录：`Heeler-Android-0.1.apk`（约 104 MB，v2 签名；重
 
 主机和信任过的指纹会保存在手机上，App 被系统杀掉后重新打开也还在（已实测）。以后如果电脑的主机密钥变了，App 会要求你重新确认（**Trust New Key**）。
 
-## 4. 日常使用
+## 4. 内置 Tailscale
+
+1. 在 **Hosts** 页点右上角的齿轮（**Settings**），进入 **Overlay Networks**，点 **+**。
+2. 给手机起一个设备名。**Advanced** 留空，就是用 Tailscale 官方服务器；自建的 Headscale 填在这里。
+3. 点 **Continue to Sign In**，浏览器会打开 Tailscale 登录页。登录并批准这台设备后回到 Heeler，网络显示 **Connected**。
+   - 也可以在 **Advanced** 里填一个 auth key（`tskey-auth-…`），再点 **Add and Connect**。
+   - 登录链接也会以文字显示，可以复制到别的设备上登录。
+4. 网络连上后，下面的 **Machines** 会列出 tailnet 里的机器。点电脑那一行的 **Add**，会打开 Add Host，地址和网络已经填好，只需填 **User** 和登录方式，再点 **Connect**。
+
+以后连这台主机都走 tailnet，不需要手机和电脑在同一个 Wi-Fi 下。
+
+## 5. 日常使用
 
 - **Agents 页**：所有主机上的 Agent，被阻塞（需要你处理）的排在最前面。下拉可以刷新、重连。
 - **终端**：点进 Agent 就是它的真实终端。下方两排扩展键：ESC、⇧TAB、HOME、↑、END、PGUP 和 TAB、CTRL、ALT、←、↓、→、PGDN。双指缩放可以调整字号。
 - **Terminals 页**：看普通 shell，也可以点 **New Terminal** 新开一个。
 - **Chat**：在终端右上角点 **Show Chat**。可以看完整对话、发消息；Agent 被阻塞等你确认时，输入框的位置会变成选项卡片，直接点选即可。
 
-## 5. 目前的限制
+## 6. 目前的限制
 
 - **没有推送**：App 离开屏幕 15 秒后会断开连接，回到前台时自动重连。
 - 不支持键盘交互式的二次验证登录（2FA）。
-- Chat 的显示比较朴素：Markdown 没有行内样式，工具调用不折叠；只支持单选式的确认，不支持多选或自由填写的提问，也不能发图片。
+- Chat 还不能发图片，也没有语音输入。
+- 内置 Tailscale 只在自建的 Headscale 上测过，还没连过 Tailscale 官方服务器，也没在真机上测过。
 - Rex 后端没有测试过。
-- 用量、代码改动、文件浏览、GitHub、语音输入、端口预览、小组件都还没有做。
+- 用量统计、代码改动、文件浏览、GitHub、端口预览、小组件都还没有做。
 - 字号调整不会被记住；新开终端的标题要重新进入后才会更新。
 
-## 6. 出问题时
+## 7. 出问题时
 
 用数据线连上电脑，运行 `adb logcat | grep -i heeler` 抓一段日志发给我。
