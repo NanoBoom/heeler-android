@@ -32,6 +32,9 @@ package final class HeelerBridge {
         get { onboardingSlot.value }
         set { onboardingSlot.value = newValue }
     }
+    /// The open New Agent form, and the tasks that follow its Host.
+    let newAgentSlot = Slot<StartAgentStore>()
+    var newAgentWatches: [any Resendable] = []
     var terminals: [Int: BridgeTerminal] = [:]
     var chats: [Int: BridgeChat] = [:]
     private var watches: [any Resendable] = []
@@ -54,6 +57,9 @@ package final class HeelerBridge {
         let removals: HostRemovalStore
         let removalDependencies: HostRemovalDependencies
         let devicePublicKey: String
+        /// The Agents list's mode, filters and folds, kept as iOS keeps them.
+        let agentList: ConsoleListPresentationStore
+        let queries: BridgeListQueries
     }
 
     package init(configurationJSON: String, emit: @escaping @MainActor (Output) -> Void) {
@@ -170,6 +176,12 @@ package final class HeelerBridge {
         }
         if command.hasPrefix("agent.") {
             return try await performAgentCommand(command, data, core)
+        }
+        if command.hasPrefix("list.") {
+            return try await performListCommand(command, data, core)
+        }
+        if command.hasPrefix("newAgent.") {
+            return try await performNewAgentCommand(command, data, core)
         }
         throw BridgeError.unknownCommand(command)
     }
@@ -306,7 +318,8 @@ package final class HeelerBridge {
             activity: AppActivityCoordinator(granter: GraceGranter()),
             knownHosts: knownHosts, credentials: credentials,
             removals: HostRemovalStore(store: hostStore), removalDependencies: removalDependencies,
-            devicePublicKey: devicePublicKey)
+            devicePublicKey: devicePublicKey,
+            agentList: ConsoleListPresentationStore(defaults: .standard), queries: BridgeListQueries())
     }
 
     /// What `HeelerAppModel.start()` does that applies here: hand the catalog
@@ -337,6 +350,7 @@ package final class HeelerBridge {
         // The catalog drives the Console, as HeelerAppModel.observeStores does.
         watch({ hostStore.hosts }) { [weak self] hosts in
             console.setHosts(hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
+            core.agentList.pruneHostFilter(keeping: hosts.filter(\.serverKind.isConfirmed))
             self?.saveSettings()
         }
         // Keyboard-interactive (2FA) prompts are declined (BRIDGE.md, Decisions).
@@ -357,6 +371,8 @@ package final class HeelerBridge {
         }
         feed { [weak self] in self?.hostsSnapshot(core) ?? Data() }
         feed { [weak self] in self?.consoleSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.agentListSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.newAgentSnapshot() ?? Data() }
         feed { [weak self] in self?.onboardingSnapshot() ?? Data() }
     }
 

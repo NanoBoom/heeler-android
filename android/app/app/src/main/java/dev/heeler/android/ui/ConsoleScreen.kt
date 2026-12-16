@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,7 +65,7 @@ import org.json.JSONObject
 // by workspace (TerminalListView). Every name comes from the bridge.
 
 /** What a Host says when it has nothing to list. */
-private fun Machine.readiness(): String = when (tone) {
+internal fun Machine.readiness(): String = when (tone) {
     Tone.CONNECTED -> "Connected"
     Tone.WARNING -> "Sync issue"
     Tone.PENDING -> "Connecting…"
@@ -76,10 +77,11 @@ private fun Machine.readiness(): String = when (tone) {
 /** A tab's frame: the toolbar row, the large title, pull to refresh, and the list under the tab bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConsoleTab(
+internal fun ConsoleTab(
     title: String,
     nav: NavHostController,
     modifier: Modifier,
+    toolbar: @Composable RowScope.() -> Unit = {},
     header: LazyListScope.() -> Unit = {},
     empty: (@Composable () -> Unit)?,
     content: LazyListScope.() -> Unit,
@@ -91,7 +93,7 @@ private fun ConsoleTab(
     var refreshing by remember { mutableStateOf(false) }
     Box(modifier) {
         Column(Modifier.fillMaxSize()) {
-            ToolbarRow {}
+            ToolbarRow { if (machines.isNotEmpty()) toolbar() }
             if (machines.isEmpty()) {
                 LargeTitle(title)
                 EmptyState("No Hosts", "Add a machine that runs Herdr, Tmux or Rex to see its Agents and Terminals here.") {
@@ -130,51 +132,9 @@ private fun ConsoleTab(
     }
 }
 
-@Composable
-fun AgentsTab(nav: NavHostController, modifier: Modifier) {
-    val console by AppState.console.collectAsState()
-    val machines by AppState.machines.collectAsState()
-    var query by rememberSaveable { mutableStateOf("") }
-    val all = console.flatMap { it.agents }.sortedBy { it.order }
-    val agents = if (query.isBlank()) all else all.filter { agent ->
-        val words = listOf(agent.card.title, agent.hostName) + agent.card.lines.map { it.text }
-        words.any { it.contains(query.trim(), ignoreCase = true) }
-    }
-    ConsoleTab(
-        "Agents", nav, modifier,
-        header = { item(key = "search") { SearchField(query, { query = it }, "Search Agents") } },
-        empty = when {
-            agents.isNotEmpty() -> null
-            all.isNotEmpty() -> { { EmptyState("No Results", "No Agent matches “${query.trim()}”.", Modifier.heightIn(min = 240.dp)) } }
-            else -> { { NoAgents(machines) } }
-        },
-    ) {
-        items(agents, key = { "a:${it.hostId}:${it.paneId}" }) { agent ->
-            AgentRow(agent) { nav.navigate(Routes.agent(agent.hostId, agent.paneId)) }
-        }
-    }
-}
-
-/** No agents yet: each Host's state, so a Host still connecting says so. */
-@Composable
-private fun NoAgents(machines: List<Machine>) {
-    val ios = LocalIos.current
-    Column {
-        EmptyState("No Agents", "Agents detected on your Hosts appear here.", Modifier.heightIn(min = 240.dp))
-        machines.forEach { machine ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                ToneBadge(machine.tone)
-                Spacer(Modifier.width(8.dp))
-                Text(machine.name, style = IosType.subheadline, color = ios.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(machine.readiness(), style = IosType.footnote, color = ios.secondaryLabel)
-            }
-        }
-    }
-}
-
 /** A line's right side: text entries joined by " · ", then the Checkout's totals. */
 @Composable
-private fun Trailing(entries: List<CardTrailing>) {
+internal fun Trailing(entries: List<CardTrailing>) {
     val ios = LocalIos.current
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         val text = entries.filter { it.kind == "text" || it.kind == "host" }.joinToString(" · ") { it.text.orEmpty() }
@@ -199,7 +159,7 @@ private fun Trailing(entries: List<CardTrailing>) {
 }
 
 @Composable
-private fun AgentRow(agent: Agent, onClick: () -> Unit) {
+internal fun AgentRow(agent: Agent, onClick: () -> Unit) {
     val ios = LocalIos.current
     val card = agent.card
     Row(
@@ -289,7 +249,7 @@ private fun WorkspaceCard(workspace: TerminalWorkspace, newTerminal: Boolean, na
 const val NEW_TERMINAL = "new"
 
 /** Servers whose Hosts `terminal.new` can open a shell on (BRIDGE.md). */
-private val NEW_TERMINAL_KINDS = setOf("tmux", "herdrTUI", "herdrCore")
+val NEW_TERMINAL_KINDS = setOf("tmux", "herdrTUI", "herdrCore")
 
 @Composable
 private fun PaneRow(row: TerminalRow, onClick: () -> Unit) {

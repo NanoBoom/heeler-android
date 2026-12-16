@@ -173,6 +173,18 @@ log "see the agent"
 tap "Agents"
 wait_for agent-row 40 || fail "no agent listed"
 shot 05-agents
+
+log "group the agents By Host and By Workspace as on iOS"
+tap Presentation
+tap "By Host"
+wait_for host-section 10 || fail "no Host header By Host"
+tap Presentation
+tap "By Workspace"
+wait_for workspace-heading 10 || fail "no workspace card By Workspace"
+shot 05-agents-by-workspace
+tap Presentation
+tap "All Agents"
+wait_for agent-row 10 || fail "no agents listed after going back to All Agents"
 tap agent-row
 
 log "read the status line, switch agents and open the agent's menu as on iOS"
@@ -287,6 +299,17 @@ type_text "echo heeler-ok"
 adb shell input keyevent KEYCODE_ENTER
 wait_for "~$(printf '\nheeler-ok')" 20 || fail "the shell did not echo heeler-ok"
 shot 09-shell
+tap "Back"
+
+log "start an agent from the Agents list's New menu"
+tap "Agents"
+tap New
+tap "New Agent"
+# The test hosts' login PATH has a claude (testhost/setup-user.sh).
+wait_for "Claude Code" 60 || fail "New Agent found no agents on the host"
+tap new-agent-start
+wait_for "~Claude Code v" 60 || fail "the new agent's terminal shows nothing"
+shot 09a-new-agent
 tap "Back"
 
 log "restart: the host and its trusted key must survive the process"

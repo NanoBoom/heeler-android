@@ -194,6 +194,35 @@ The agent screen's "…" menu and switcher, as iOS's (`console`, `menu` and
 | `agent.rename` | `hostId`, `paneId`, `subject` (`agent`, `workspace` or `tab`), `name` | `{}` once renamed, or `refused` with the reason (a name Herdr would reject, a subject the menu does not offer). For `agent` an empty `name` goes back to the program's own name. |
 | `agent.close` | `hostId`, `paneId`, `confirmed` (default false) | `{"confirmation": {"title", "message", "button"}}` when iOS would ask first (a turn in progress, a conversation Resume cannot bring back, the workspace's last tab): show it and send again with `confirmed: true`. Otherwise closes the agent's pane (or removes its saved chat) and answers `{"closed": true}`. |
 
+### Lists
+
+The Agents list's presentation, filters and search, kept by HeelerKit's
+`ConsoleListPresentationStore` as on iOS (saved across restarts, except the
+search). The `agentList` snapshot follows each change.
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `list.mode` | `mode` (`flat`, `grouped` or `byWorkspace`) | `{}`. All Agents, By Host or By Workspace. |
+| `list.search` | `query` | `{}`. Filters the Agents list as iOS's search field does. |
+| `list.toggleHost` | `hostId` (any record of the Host) | `{}`. Adds the Host to the Host filter, or drops it. The Agents and Terminals lists and the switcher share the filter. |
+| `list.clearHosts` | none | `{}`. All Hosts. |
+| `list.toggleStatus` | `status` (`blocked`, `working`, `done` or `idle`) | `{}`. Adds the status to the status filter, or drops it. |
+| `list.clearStatuses` | none | `{}`. All Status. |
+| `list.toggleSection` | `hostId`, `workspaceId` (optional) | `{}`. Folds or opens a By Host section (`hostId` alone) or a By Workspace card or worktree (with `workspaceId`). Ignored while searching. |
+
+### New Agent
+
+iOS's New Agent form over HeelerKit's `StartAgentStore`; its state comes as
+`newAgent` snapshots.
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `newAgent.open` | `hostId` (optional, the Host to start on), or `besideHostId` and `besidePaneId` (the "…" menu's New Agent: a new tab beside that agent, in its folder) | `{}`. Opens the form, replacing one already open, and asks the Host which agents it can start. |
+| `newAgent.set` | any of `host`, `server` (record IDs), `workspaceId`, `newWorkspace` (true), `directory`, `workspaceLabel`, `kind`, `name`, `tabLabel`, `prompt`, `arguments`, `worktree` (bool), `branch`, `base` | `{}`. Changes the form. |
+| `newAgent.detect` | none | `{}`. Detect Again. |
+| `newAgent.start` | none | `{"hostId", "paneId"}` of the started agent (both null for a Template that started as a terminal), once it is listed; the form closes. A `failed` error carries the form's message. |
+| `newAgent.close` | none | `{}`. Closes the form. |
+
 ### Chat
 
 | `cmd` | Arguments | Result |
@@ -363,6 +392,58 @@ the workspace has several, and the folder shortened to `~`) and the running
 "terminalWorkspaces": [{"hostId": "...", "workspaceId": "$0", "title": "main", "hostName": "Studio Mac",
   "terminals": [{"paneId": "%1", "title": "bash", "subtitle": "~", "command": null}]}]
 ```
+
+### `agentList`
+
+The Agents list as iOS draws it, in order:
+
+```json
+{"type": "agentList", "mode": "byWorkspace",
+ "modes": [{"mode": "flat", "title": "All Agents"}, {"mode": "grouped", "title": "By Host"},
+           {"mode": "byWorkspace", "title": "By Workspace"}],
+ "filter": {"isFiltered": false, "hosts": [],
+            "statuses": [{"status": "blocked", "title": "Blocked (0)", "selected": false}, ...]},
+ "query": "", "offersNew": true, "empty": null,
+ "items": [{"kind": "agent", "hostId": "...", "paneId": "%0", "card": ".../main",
+            "first": true, "last": true, "rule": false,
+            "heading": {"title": "main", "detail": null, "pending": false, "symbol": "book.closed", "prominent": true},
+            "row": {"title": "Claude", "trailing": [...], "lines": [...]}}]}
+```
+
+- `items` are the rows to draw, in order. `kind` `agent` is an agent's row:
+  draw its `card` from `console` (look it up by `hostId` and `paneId`), or
+  `row` where present. `host` is a By Host section's header: `title` (the
+  Host), `icon`, `tone`, `readiness` (absent while connected), `collapsed`,
+  and `pills` (status counts, `{"status", "text"}`) while collapsed.
+- By Workspace rows carry `card`, the workspace card they belong to, with
+  `first`, `last` and `rule` (a line across the card above the row). `header`
+  is a card's header (`title`, `subtitle` "Host · path", `count`,
+  `collapsed`); `summary` a folded card's `pills` and its `checkouts`;
+  `checkout` a checkout with several agents (`heading`, `count`,
+  `collapsed`, `statuses`). An agent alone in its checkout has a `heading`
+  (the checkout's title and SF Symbol name) drawn in its first line's place,
+  and a `row` without the workspace and, unless the heading names it, the
+  Host.
+- `filter.hosts` lists the Hosts (by one record's `hostId`) when there are
+  several; `statuses` has each status with its count among the searched
+  agents.
+- `empty`, when `items` is empty, says why: `title`, `message`, and an
+  `action` (`showAllStatuses`, `showAllHosts`, `newAgent`) with its
+  `actionTitle`.
+- `offersNew`: some Host can start an agent.
+
+### `newAgent`
+
+The open New Agent form (`{"type": "newAgent", "open": false}` when none):
+`hosts`, `servers` and `workspaces` (choices `{"id", "title", "detail",
+"selected"}`), `notice` (a Server that cannot start agents now), `newWorkspace`
+and `directory`, `offersWorkspaceName`, `offersWorktree`, `worktree`,
+`branch`, `agents` (`{"state": "idle" | "loading" | "loaded" | "none" |
+"failed" | "unavailable", "message"}`), `kinds` (the programs the Host can
+start), `agentsFooter`, `offersPrompt`, `defaultName` (what an empty name
+becomes), `nameError`, `offersTabName`, `offersArguments`, `argumentsError`,
+`canStart`, `state` (`editing`, `starting`, `failed` with `failure`,
+`started`), and `besideOrigin` (the folder, when opened beside an agent).
 
 ### `terminal`
 

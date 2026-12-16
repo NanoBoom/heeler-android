@@ -50,6 +50,9 @@ object Routes {
     fun host(hostId: String) = "host/$hostId"
     fun editHost(hostId: String) = "editHost/$hostId"
     fun agent(hostId: String, paneId: String) = "agent/$hostId/${Uri.encode(paneId)}"
+    /** New Agent; beside an agent ([besideHost], [besidePane]) it starts in that agent's workspace and folder. */
+    fun newAgent(hostId: String? = null, besideHost: String? = null, besidePane: String? = null) =
+        "newAgent?host=${hostId.orEmpty()}&besideHost=${besideHost.orEmpty()}&besidePane=${Uri.encode(besidePane.orEmpty())}"
     fun shell(hostId: String, paneId: String, workspaceId: String? = null) =
         "shell/$hostId/${Uri.encode(paneId)}" + (workspaceId?.let { "?workspace=${Uri.encode(it)}" } ?: "")
 }
@@ -91,11 +94,29 @@ private fun Navigation(nav: NavHostController) {
         composable("editHost/{hostId}") { entry ->
             EditHostScreen(entry.arguments?.getString("hostId").orEmpty(), onClose = { nav.leave(entry) })
         }
+        composable(
+            "newAgent?host={host}&besideHost={besideHost}&besidePane={besidePane}",
+            arguments = listOf("host", "besideHost", "besidePane").map { name ->
+                navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
+            },
+        ) { entry ->
+            fun argument(name: String) = entry.arguments?.getString(name)?.takeIf { it.isNotEmpty() }
+            NewAgentScreen(
+                hostId = argument("host"), besideHostId = argument("besideHost"), besidePaneId = argument("besidePane"),
+                onClose = { nav.leave(entry) },
+                onStarted = { hostId, paneId ->
+                    if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        nav.navigate(Routes.agent(hostId, paneId)) { popUpTo(Routes.HOME) }
+                    }
+                },
+            )
+        }
         composable("agent/{hostId}/{paneId}") { entry ->
             AgentScreen(
                 hostId = entry.arguments?.getString("hostId").orEmpty(),
                 paneId = entry.arguments?.getString("paneId").orEmpty(),
                 onBack = { nav.leave(entry) },
+                onNewAgent = { hostId, paneId -> nav.navigate(Routes.newAgent(besideHost = hostId, besidePane = paneId)) },
                 // Another agent takes this one's place; Back still returns to the list.
                 onSwitch = { hostId, paneId ->
                     if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {

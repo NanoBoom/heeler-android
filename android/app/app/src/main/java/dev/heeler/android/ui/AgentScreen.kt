@@ -105,7 +105,9 @@ private fun SurfaceGlyph(toChat: Boolean) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AgentScreen(hostId: String, paneId: String, onBack: () -> Unit, onSwitch: (String, String) -> Unit) {
+fun AgentScreen(
+    hostId: String, paneId: String, onBack: () -> Unit, onNewAgent: (String, String) -> Unit, onSwitch: (String, String) -> Unit,
+) {
     val context = LocalContext.current
     val ios = LocalIos.current
     val console by AppState.console.collectAsState()
@@ -132,7 +134,7 @@ fun AgentScreen(hostId: String, paneId: String, onBack: () -> Unit, onSwitch: (S
             expanded = !expanded
             prefs.edit().putBoolean(HEADER_EXPANDED, expanded).apply()
         },
-        onNewAgent = null,
+        onNewAgent = { onNewAgent(hostId, paneId) },
     )
     val switcher: @Composable (Boolean, () -> Unit) -> Unit = { keyboardUp, toggleKeyboard ->
         AgentSwitcherRow(hostId, paneId, onSwitch = { onSwitch(it.hostId, it.paneId) }) {

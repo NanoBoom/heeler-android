@@ -76,7 +76,7 @@ extension HeelerBridge {
                             command: terminal.runningCommand)
                     })
             }
-        let switcher = BridgeSwitcherChip.chips(console.agents, hostFilter: [], pins: console.pins, layout: layout)
+        let switcher = BridgeSwitcherChip.chips(console.agents, hostFilter: core.agentList.hostFilter, pins: console.pins, layout: layout)
         return BridgeWire.encode(Event(
             type: "console", body: ConsoleSnapshot(hosts: hosts, terminalWorkspaces: workspaces, switcher: switcher)))
     }

@@ -33,9 +33,13 @@ struct BridgeAgentCard: Encodable, Equatable {
         var parts: [BridgeChangesBadge.Part]?
     }
 
+    /// `headingTakesTitle` where a By Workspace card's heading stands in the
+    /// first line's place, so every row is a line under it (`title` stays
+    /// the first row's text); `showsHost` false leaves the Host to the card.
     init(
         presentation: AgentCardPresentation, qualifier: String?, hostName: String,
-        status: AgentStatus, changes: [BridgeChangesBadge.Part]?
+        status: AgentStatus, changes: [BridgeChangesBadge.Part]?,
+        headingTakesTitle: Bool = false, showsHost: Bool = true
     ) {
         let statusTitle = status.displayTitle
         func shown(_ entries: [AgentCardTrailing]) -> [AgentCardTrailing] {
@@ -43,7 +47,7 @@ struct BridgeAgentCard: Encodable, Equatable {
                 switch entry {
                 case .fields: true
                 case .statusBadge: statusTitle != nil
-                case .host: true
+                case .host: showsHost
                 case .changes: changes != nil
                 }
             }
@@ -63,10 +67,16 @@ struct BridgeAgentCard: Encodable, Equatable {
             else { return [] }
             return presentation.rows[index]
         }
-        let trailing = presentation.trailing
-        let titleSlot = presentation.slots.first ?? 0
+        var trailing = presentation.trailing
+        let titleSlot = headingTakesTitle ? -1 : presentation.slots.first ?? 0
         let slotCount = max(trailing.count, (presentation.slots.last ?? 0) + 1)
-        var title = trailing.prefix(titleSlot + 1).flatMap(shown)
+        var title: [AgentCardTrailing] = []
+        // Under a heading, Row 1's status badge ends the heading's line.
+        if headingTakesTitle, let row = trailing.first, row.contains(.statusBadge) {
+            title = shown([.statusBadge])
+            trailing[0] = row.filter { $0 != .statusBadge }
+        }
+        title += trailing.prefix(titleSlot + 1).flatMap(shown)
         var details: [(leading: [RenderedToken], trailing: [AgentCardTrailing])] = []
         for slot in titleSlot + 1..<max(titleSlot + 1, slotCount) {
             let line = (leading: leading(for: slot), trailing: trailing.indices.contains(slot) ? shown(trailing[slot]) : [])

@@ -140,6 +140,89 @@ data class AgentMenu(
     val close: String?,
 )
 
+/** The Agents list as the bridge lays it out (BRIDGE.md, `agentList`). */
+data class AgentList(
+    val mode: String,
+    val modes: List<Pair<String, String>>,
+    val isFiltered: Boolean,
+    val hostChoices: List<FilterChoice>,
+    val statusChoices: List<FilterChoice>,
+    val items: List<ListItem>,
+    val empty: ListEmpty?,
+    val offersNew: Boolean,
+)
+
+/** A filter's choice: a Host (by one of its records) or a status. */
+data class FilterChoice(val id: String, val title: String, val selected: Boolean)
+
+data class ListEmpty(val title: String, val message: String?, val action: String?, val actionTitle: String?)
+
+data class StatusPill(val status: AgentStatus, val text: String)
+
+data class CheckoutHeading(val title: String, val detail: String?, val pending: Boolean, val symbol: String, val prominent: Boolean)
+
+data class CheckoutLine(val symbol: String, val title: String, val detail: String?, val statuses: List<AgentStatus>)
+
+/** One row of the Agents list; which fields are set depends on [kind]. */
+data class ListItem(
+    val kind: String,
+    val hostId: String,
+    val hostIds: List<String>,
+    val paneId: String?,
+    val workspaceId: String?,
+    val row: AgentCard?,
+    val heading: CheckoutHeading?,
+    val card: String?,
+    val first: Boolean,
+    val last: Boolean,
+    val rule: Boolean,
+    val title: String?,
+    val subtitle: String?,
+    val icon: String?,
+    val tone: Tone,
+    val readiness: String?,
+    val collapsed: Boolean,
+    val count: Int,
+    val pills: List<StatusPill>,
+    val statuses: List<AgentStatus>,
+    val checkouts: List<CheckoutLine>,
+)
+
+/** A picker's choice in the New Agent form. */
+data class FormChoice(val id: String, val title: String, val detail: String?, val selected: Boolean)
+
+/** iOS's New Agent form, as StartAgentStore holds it (BRIDGE.md, `newAgent`). */
+data class NewAgentForm(
+    val open: Boolean,
+    val besideOrigin: String?,
+    val hosts: List<FormChoice>,
+    val servers: List<FormChoice>,
+    val notice: Pair<String, String?>?,
+    val workspaces: List<FormChoice>,
+    val offersNewWorkspace: Boolean,
+    val newWorkspace: Boolean,
+    val directory: String,
+    val offersWorkspaceName: Boolean,
+    val offersWorktree: Boolean,
+    val worktree: Boolean,
+    val branch: String,
+    val branchError: String?,
+    val agentsState: String,
+    val agentsMessage: String?,
+    val kinds: List<FormChoice>,
+    val agentsFooter: String?,
+    val offersPrompt: Boolean,
+    val promptError: String?,
+    val defaultName: String?,
+    val nameError: String?,
+    val offersTabName: Boolean,
+    val offersArguments: Boolean,
+    val argumentsError: String?,
+    val canStart: Boolean,
+    val state: String,
+    val failure: String?,
+)
+
 /** One chip of the agent switcher; [hidden] ones are outside the lists' Host filter. */
 data class SwitcherChip(
     val hostId: String, val paneId: String, val title: String, val qualifier: String?,
@@ -441,6 +524,85 @@ object Parse {
         close = o?.str("close"),
     )
 
+    private fun statuses(a: JSONArray?) = a.strings().map { wireEnum(it, AgentStatus.UNKNOWN) }
+
+    private fun pills(a: JSONArray?) = a.items { StatusPill(wireEnum(it.str("status"), AgentStatus.UNKNOWN), it.optString("text")) }
+
+    fun agentList(o: JSONObject): AgentList {
+        val filter = o.obj("filter")
+        return AgentList(
+            mode = o.optString("mode", "flat"),
+            modes = o.optJSONArray("modes").items { it.optString("mode") to it.optString("title") },
+            isFiltered = filter?.optBoolean("isFiltered") == true,
+            hostChoices = filter?.optJSONArray("hosts").items { FilterChoice(it.optString("hostId"), it.optString("name"), it.optBoolean("selected")) },
+            statusChoices = filter?.optJSONArray("statuses").items { FilterChoice(it.optString("status"), it.optString("title"), it.optBoolean("selected")) },
+            items = o.optJSONArray("items").items { i ->
+                ListItem(
+                    kind = i.optString("kind"),
+                    hostId = i.optString("hostId"),
+                    hostIds = i.optJSONArray("hostIds").strings(),
+                    paneId = i.str("paneId"),
+                    workspaceId = i.str("workspaceId"),
+                    row = i.obj("row")?.let(::card),
+                    heading = i.obj("heading")?.let {
+                        CheckoutHeading(it.optString("title"), it.str("detail"), it.optBoolean("pending"), it.optString("symbol"), it.optBoolean("prominent"))
+                    },
+                    card = i.str("card"),
+                    first = i.optBoolean("first"),
+                    last = i.optBoolean("last"),
+                    rule = i.optBoolean("rule"),
+                    title = i.str("title"),
+                    subtitle = i.str("subtitle"),
+                    icon = i.str("icon"),
+                    tone = wireEnum(i.str("tone"), Tone.CONNECTED),
+                    readiness = i.str("readiness"),
+                    collapsed = i.optBoolean("collapsed"),
+                    count = i.optInt("count"),
+                    pills = pills(i.optJSONArray("pills")),
+                    statuses = statuses(i.optJSONArray("statuses")),
+                    checkouts = i.optJSONArray("checkouts").items {
+                        CheckoutLine(it.optString("symbol"), it.optString("title"), it.str("detail"), statuses(it.optJSONArray("statuses")))
+                    },
+                )
+            },
+            empty = o.obj("empty")?.let { ListEmpty(it.optString("title"), it.str("message"), it.str("action"), it.str("actionTitle")) },
+            offersNew = o.optBoolean("offersNew"),
+        )
+    }
+
+    private fun choices(a: JSONArray?) = a.items { FormChoice(it.optString("id"), it.optString("title"), it.str("detail"), it.optBoolean("selected")) }
+
+    fun newAgent(o: JSONObject) = NewAgentForm(
+        open = o.optBoolean("open"),
+        besideOrigin = o.str("besideOrigin"),
+        hosts = choices(o.optJSONArray("hosts")),
+        servers = choices(o.optJSONArray("servers")),
+        notice = o.obj("notice")?.let { it.optString("title") to it.str("message") },
+        workspaces = choices(o.optJSONArray("workspaces")),
+        offersNewWorkspace = o.optBoolean("offersNewWorkspace"),
+        newWorkspace = o.optBoolean("newWorkspace"),
+        directory = o.optString("directory"),
+        offersWorkspaceName = o.optBoolean("offersWorkspaceName"),
+        offersWorktree = o.optBoolean("offersWorktree"),
+        worktree = o.optBoolean("worktree"),
+        branch = o.optString("branch"),
+        branchError = o.str("branchError"),
+        agentsState = o.obj("agents")?.optString("state") ?: "idle",
+        agentsMessage = o.obj("agents")?.str("message"),
+        kinds = choices(o.optJSONArray("kinds")),
+        agentsFooter = o.str("agentsFooter"),
+        offersPrompt = o.optBoolean("offersPrompt"),
+        promptError = o.str("promptError"),
+        defaultName = o.str("defaultName"),
+        nameError = o.str("nameError"),
+        offersTabName = o.optBoolean("offersTabName"),
+        offersArguments = o.optBoolean("offersArguments"),
+        argumentsError = o.str("argumentsError"),
+        canStart = o.optBoolean("canStart"),
+        state = o.optString("state", "editing"),
+        failure = o.str("failure"),
+    )
+
     fun switcherChip(o: JSONObject) = SwitcherChip(
         hostId = o.optString("hostId"), paneId = o.optString("paneId"), title = o.optString("title"),
         qualifier = o.str("qualifier"), status = wireEnum(o.str("status"), AgentStatus.UNKNOWN),
@@ -454,7 +616,7 @@ object Parse {
         )
     }
 
-    private fun card(o: JSONObject?) = AgentCard(
+    fun card(o: JSONObject?) = AgentCard(
         title = o?.optString("title").orEmpty(),
         qualifier = o?.str("qualifier"),
         trailing = trailing(o?.optJSONArray("trailing")),

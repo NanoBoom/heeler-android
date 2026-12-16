@@ -48,6 +48,11 @@ object AppState : HeelerListener {
     private val _switcher = MutableStateFlow<List<SwitcherChip>>(emptyList())
     /** The agent switcher's chips, in the Console's order. */
     val switcher: StateFlow<List<SwitcherChip>> = _switcher.asStateFlow()
+    private val _agentList = MutableStateFlow<AgentList?>(null)
+    /** The Agents list's rows in iOS's order, mode and filters. */
+    val agentList: StateFlow<AgentList?> = _agentList.asStateFlow()
+    private val _newAgent = MutableStateFlow<NewAgentForm?>(null)
+    val newAgent: StateFlow<NewAgentForm?> = _newAgent.asStateFlow()
     private val _terminals = MutableStateFlow<Map<Int, TerminalState>>(emptyMap())
     val terminals: StateFlow<Map<Int, TerminalState>> = _terminals.asStateFlow()
     private val _chats = MutableStateFlow<Map<Int, ChatState>>(emptyMap())
@@ -163,6 +168,8 @@ object AppState : HeelerListener {
                 _terminalWorkspaces.value = event.optJSONArray("terminalWorkspaces").items(Parse::terminalWorkspace)
                 _switcher.value = event.optJSONArray("switcher").items(Parse::switcherChip)
             }
+            "agentList" -> _agentList.value = Parse.agentList(event)
+            "newAgent" -> _newAgent.value = Parse.newAgent(event)
             "terminal" -> Parse.terminal(event).let { state ->
                 _terminals.update { if (state.status == TerminalStatus.CLOSED) it - state.terminal else it + (state.terminal to state) }
             }

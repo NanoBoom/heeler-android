@@ -29,6 +29,8 @@ struct BridgeEndToEndTests {
         let hostID = try await addHost(bridge, host)
         try await aNewListenerGetsTheState(bridge, hostID: hostID)
         let agentPane = try await consoleListsTheAgent(bridge, host, hostID: hostID)
+        try await agentListModesFiltersAndSearch(bridge, hostID: hostID, agentPane: agentPane)
+        try await newAgentStartsOnTheHost(bridge, hostID: hostID)
         try await agentDetailChromeAndMenu(bridge, host, hostID: hostID, agentPane: agentPane)
         let shellPane = try await consoleListsTheShell(bridge, host, hostID: hostID)
         try await shellTerminalRoundTrips(bridge, hostID: hostID, paneID: shellPane)
@@ -221,6 +223,76 @@ struct BridgeEndToEndTests {
 
     static let probeFolder = "/private/tmp/heeler-tmp-chat/probe-claude"
     static let webFolder = "/home/heeler/web-app"
+
+    /// The Agents list as iOS lays it out: flat, By Host with a header that
+    /// folds, By Workspace with a card per workspace, the status filter and
+    /// search.
+    private func agentListModesFiltersAndSearch(_ bridge: BridgeHarness, hostID: String, agentPane: String) async throws {
+        func agentRows(_ list: JSON) -> [JSON] {
+            list.objects("items").filter { $0["kind"] as? String == "agent" && $0["hostId"] as? String == hostID }
+        }
+        let flat = try await bridge.latest("agentList") { agentRows($0).count == 2 && $0["mode"] as? String == "flat" }
+        #expect((flat["modes"] as? [JSON])?.compactMap { $0["title"] as? String } == ["All Agents", "By Host", "By Workspace"])
+        #expect(flat.objects("items").allSatisfy { $0["kind"] as? String == "agent" })
+        #expect((flat[path: "filter", "statuses"] as? [JSON])?.count == 4)
+
+        try await bridge.call("list.mode", ["mode": "grouped"])
+        let grouped = try await bridge.latest("agentList") { $0["mode"] as? String == "grouped" && agentRows($0).count == 2 }
+        let header = try #require(grouped.objects("items").first)
+        #expect(header["kind"] as? String == "host")
+        #expect(header["collapsed"] as? Bool == false)
+        try await bridge.call("list.toggleSection", ["hostId": hostID])
+        _ = try await bridge.latest("agentList") { list in
+            list.objects("items").first?["collapsed"] as? Bool == true && agentRows(list).isEmpty
+        }
+        try await bridge.call("list.toggleSection", ["hostId": hostID])
+
+        // Each workspace holds one agent: its row stands alone, titled by its checkout.
+        try await bridge.call("list.mode", ["mode": "byWorkspace"])
+        let cards = try await bridge.latest("agentList") { $0["mode"] as? String == "byWorkspace" && agentRows($0).count == 2 }
+        #expect(agentRows(cards).allSatisfy { $0["heading"] != nil && $0["row"] != nil && $0["first"] as? Bool == true })
+
+        try await bridge.call("list.search", ["query": "web-app"])
+        _ = try await bridge.latest("agentList") { list in
+            agentRows(list).count == 1 && agentRows(list).first?["paneId"] as? String != agentPane
+        }
+        try await bridge.call("list.search", ["query": "no such agent"])
+        let none = try await bridge.latest("agentList") { agentRows($0).isEmpty && $0["empty"] != nil }
+        #expect((none[path: "empty", "title"] as? String)?.hasPrefix("No Results for") == true)
+        try await bridge.call("list.search", ["query": ""])
+
+        try await bridge.call("list.mode", ["mode": "flat"])
+        try await bridge.call("list.toggleStatus", ["status": "blocked"])
+        let filtered = try await bridge.latest("agentList") { $0[path: "filter", "isFiltered"] as? Bool == true }
+        #expect(agentRows(filtered).isEmpty)
+        #expect(filtered[path: "empty", "action"] as? String == "showAllStatuses")
+        try await bridge.call("list.clearStatuses")
+        _ = try await bridge.latest("agentList") { $0[path: "filter", "isFiltered"] as? Bool == false && agentRows($0).count == 2 }
+    }
+
+    /// New Agent finds the Host's `claude` (android/testhost/setup-user.sh)
+    /// and starts it through the Console's own launch, then closes it again.
+    private func newAgentStartsOnTheHost(_ bridge: BridgeHarness, hostID: String) async throws {
+        try await bridge.call("newAgent.open", ["hostId": hostID])
+        let form = try await bridge.latest("newAgent", timeout: .seconds(90)) { snapshot in
+            snapshot["open"] as? Bool == true && snapshot[path: "agents", "state"] as? String == "loaded"
+                && snapshot.objects("kinds").contains { $0["id"] as? String == "claude" }
+        }
+        #expect(form.objects("hosts").contains { $0["selected"] as? Bool == true })
+        #expect(form.objects("workspaces").contains { $0["selected"] as? Bool == true })
+        try await bridge.call("newAgent.set", ["kind": "claude", "name": "e2e"])
+        _ = try await bridge.latest("newAgent") { $0["canStart"] as? Bool == true }
+        let started = try await bridge.call("newAgent.start", timeout: .seconds(90))
+        let pane = try #require(started["paneId"] as? String)
+        #expect(started["hostId"] as? String == hostID)
+        _ = try await bridge.latest("newAgent") { $0["open"] as? Bool == false }
+        _ = try await bridge.latest("console", timeout: .seconds(60)) { snapshot in
+            agents(snapshot, hostID).contains { $0["paneId"] as? String == pane && $0["kind"] as? String == "claude" }
+        }
+        let reference: JSON = ["hostId": hostID, "paneId": pane, "confirmed": true]
+        #expect(try await bridge.call("agent.close", reference)["closed"] as? Bool == true)
+        _ = try await bridge.latest("console") { !agents($0, hostID).contains { $0["paneId"] as? String == pane } }
+    }
 
     /// The agent screen's chrome as iOS draws it: the status line's branch,
     /// diff totals and latency read from the agent's Checkout and Host, the

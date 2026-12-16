@@ -143,19 +143,22 @@ private fun GroupHeader(group: HostGroup, count: Int, collapsed: Boolean, onTogg
     }
 }
 
+@Composable
+private fun HostGlyph(machine: Machine) = HostStatusGlyph(machine.icon, machine.tone)
+
 /** The server glyph with the Host's state on its corner (HostStatusGlyph). */
 @Composable
-private fun HostGlyph(machine: Machine) {
+fun HostStatusGlyph(icon: String, tone: Tone, cutout: Color = LocalIos.current.card) {
     val ios = LocalIos.current
     Box(Modifier.size(24.dp, 22.dp)) {
         Icon(
-            hostIcon(machine.icon), null, Modifier.size(20.dp).align(Alignment.TopStart),
-            tint = if (machine.tone == Tone.UNAVAILABLE) ios.tertiaryLabel else ios.secondaryLabel,
+            hostIcon(icon), null, Modifier.size(20.dp).align(Alignment.TopStart),
+            tint = if (tone == Tone.UNAVAILABLE) ios.tertiaryLabel else ios.secondaryLabel,
         )
         Box(
-            Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape).background(ios.card),
+            Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape).background(cutout),
             contentAlignment = Alignment.Center,
-        ) { ToneBadge(machine.tone) }
+        ) { ToneBadge(tone) }
     }
 }
 
