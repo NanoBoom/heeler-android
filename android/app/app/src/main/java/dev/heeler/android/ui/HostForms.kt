@@ -83,6 +83,7 @@ private val devicePublicKey: String
 /** The form's values; port stays text so a half-typed number is fine. */
 private class HostFields(
     address: String = "", port: String = "22", username: String = "", auth: Auth = Auth.DEVICE_KEY, name: String = "",
+    network: String? = null,
 ) {
     var address by mutableStateOf(address)
     var port by mutableStateOf(port)
@@ -90,6 +91,8 @@ private class HostFields(
     var auth by mutableStateOf(auth)
     var password by mutableStateOf("")
     var name by mutableStateOf(name)
+    /** The route's Overlay Network; null for Direct. */
+    var network by mutableStateOf(network)
     val portNumber get() = port.toIntOrNull()?.takeIf { it in 1..65535 }
 
     /** HostDraft.canSave: an address, a valid port, a user, and a password for a new password login. */
@@ -111,6 +114,7 @@ private fun ColumnScope.ConnectFields(fields: HostFields, enabled: Boolean, pass
         isError = fields.portNumber == null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
+    NetworkPicker(fields.network, enabled) { fields.network = it }
     OutlinedTextField(
         fields.username, { fields.username = it.trim() }, label = { Text("User") }, singleLine = true,
         enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("field-user"),
@@ -185,9 +189,11 @@ private fun FormScaffold(
 // Add Host (NewHostWizardView): Connect, Trust, Servers.
 
 @Composable
-fun AddHostScreen(onClose: () -> Unit) {
+fun AddHostScreen(onClose: () -> Unit, prefill: HostPrefill? = null) {
     val onboarding by AppState.onboarding.collectAsState()
-    val fields = remember { HostFields() }
+    val fields = remember {
+        prefill?.let { HostFields(address = it.address, name = it.name, network = it.networkId) } ?: HostFields()
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var started by remember { mutableStateOf(false) }
@@ -206,6 +212,8 @@ fun AddHostScreen(onClose: () -> Unit) {
             .put("port", fields.portNumber ?: 22)
             .put("auth", fields.auth.wire)
         if (fields.auth == Auth.PASSWORD) args.put("password", fields.password)
+        fields.network?.let { args.put("overlayNetworkId", it) }
+        if (fields.name.isNotBlank()) args.put("name", fields.name.trim())
         AppState.clearOnboarding()
         started = true
         trusted = false
@@ -248,6 +256,7 @@ fun AddHostScreen(onClose: () -> Unit) {
                 val busy = step == OnboardingStep.CONNECTING
                 if (step == OnboardingStep.FAILED) onboarding?.failure?.let { failure ->
                     FailureCard(failure.summary, failure.message, fields)
+                    failure.signInURL?.let { SignInLinkButton(it) }
                 }
                 if (step == OnboardingStep.DECLINED) {
                     Text("The Host's key was not trusted, so nothing was saved.", color = MaterialTheme.colorScheme.error)
@@ -417,6 +426,7 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit)
         actions = { TextButton(onClick = { nav.navigate(Routes.editHost(host.hostId)) }) { Text("Edit") } },
     ) {
         Text(machine.group.title, style = MaterialTheme.typography.titleLarge)
+        host.networkName?.let { Text("Route: ${host.address} · $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         machine.subtitle?.let { Text(it, color = if (machine.isProblem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
         Text("Servers", style = MaterialTheme.typography.labelLarge)
         machine.servers.forEach { server ->
@@ -523,7 +533,7 @@ fun EditHostScreen(hostId: String, onClose: () -> Unit) {
         LaunchedEffect(Unit) { onClose() }
         return
     }
-    val fields = remember { HostFields(host.address, host.port.toString(), host.username, host.auth, host.name) }
+    val fields = remember { HostFields(host.address, host.port.toString(), host.username, host.auth, host.name, host.overlayNetworkId) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
@@ -542,6 +552,7 @@ fun EditHostScreen(hostId: String, onClose: () -> Unit) {
                         .put("port", fields.portNumber ?: 22)
                         .put("username", fields.username)
                         .put("auth", fields.auth.wire)
+                        .put("overlayNetworkId", fields.network.orEmpty())
                     if (fields.auth == Auth.PASSWORD && fields.password.isNotEmpty()) args.put("password", fields.password)
                     scope.launch {
                         try {

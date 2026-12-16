@@ -167,6 +167,7 @@ object AppState : HeelerListener {
                 _terminals.update { if (state.status == TerminalStatus.CLOSED) it - state.terminal else it + (state.terminal to state) }
             }
             "chat" -> Parse.chat(event).let { state -> _chats.update { it + (state.chat to state) } }
+            "overlays" -> Overlays.onSnapshot(event)
             "warning" -> {
                 val code = event.optString("code")
                 _warnings.update { it + (code to (event.str("message") ?: warningText(code))) }

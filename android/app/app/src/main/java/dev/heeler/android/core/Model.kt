@@ -18,6 +18,9 @@ data class HostRecord(
     val kind: String,
     val sessionName: String,
     val status: HostStatus,
+    /** The Overlay Network the Host's route goes through; null for Direct. */
+    val overlayNetworkId: String? = null,
+    val networkName: String? = null,
 )
 
 enum class Auth(val wire: String) { PASSWORD("password"), DEVICE_KEY("deviceKey") }
@@ -70,7 +73,7 @@ data class FoundServer(
     val checked: Boolean, val alreadyOn: Boolean,
 )
 data class MissingServer(val kind: String, val note: String?)
-data class Failure(val summary: String, val message: String)
+data class Failure(val summary: String, val message: String, val signInURL: String? = null)
 
 enum class OnboardingStep { IDLE, CONNECTING, TRUST, DECLINED, SERVERS, FAILED, SAVED, CLOSED }
 
@@ -341,6 +344,8 @@ object Parse {
                 hostKey = s?.obj("hostKey")?.let { HostKeyIssue(it.str("known"), it.optString("presented")) },
             )
         },
+        overlayNetworkId = o.str("overlayNetworkId"),
+        networkName = o.str("networkName"),
     )
 
     fun machine(o: JSONObject, records: Map<String, HostRecord>): Machine? {
@@ -378,7 +383,7 @@ object Parse {
             )
         },
         missing = o.optJSONArray("missing").items { MissingServer(it.optString("kind"), it.str("note")) },
-        failure = o.obj("failure")?.let { Failure(it.optString("summary"), it.optString("message")) },
+        failure = o.obj("failure")?.let { Failure(it.optString("summary"), it.optString("message"), it.str("signInURL")) },
     )
 
     fun consoleHost(o: JSONObject): ConsoleHost {
