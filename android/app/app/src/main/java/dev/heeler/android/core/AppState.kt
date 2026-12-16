@@ -52,6 +52,9 @@ object AppState : HeelerListener {
     val terminals: StateFlow<Map<Int, TerminalState>> = _terminals.asStateFlow()
     private val _chats = MutableStateFlow<Map<Int, ChatState>>(emptyMap())
     val chats: StateFlow<Map<Int, ChatState>> = _chats.asStateFlow()
+    private val _usage = MutableStateFlow<UsageState?>(null)
+    /** The Usage tab, as the core writes it (BRIDGE.md, "Usage"). */
+    val usage: StateFlow<UsageState?> = _usage.asStateFlow()
     /** `warning` events not yet dismissed, one per code. */
     private val _warnings = MutableStateFlow<Map<String, String>>(emptyMap())
     val warnings: StateFlow<Map<String, String>> = _warnings.asStateFlow()
@@ -81,6 +84,12 @@ object AppState : HeelerListener {
             directory.mkdirs()
             Os.setenv(name, directory.absolutePath, true)
         }
+        // Android keeps the device's zone and language in system properties,
+        // which Swift does not read: without these it guesses a zone from
+        // the abbreviation ("CST") and formats in en_001.
+        Os.setenv("TZ", java.util.TimeZone.getDefault().id, true)
+        val locale = java.util.Locale.getDefault()
+        Os.setenv("LANG", locale.language + (locale.country.takeIf { it.isNotEmpty() }?.let { "_$it" } ?: "") + ".UTF-8", true)
         val config = try {
             JSONObject()
                 .put("protocol", 1)
@@ -167,6 +176,7 @@ object AppState : HeelerListener {
                 _terminals.update { if (state.status == TerminalStatus.CLOSED) it - state.terminal else it + (state.terminal to state) }
             }
             "chat" -> Parse.chat(event).let { state -> _chats.update { it + (state.chat to state) } }
+            "usage" -> _usage.value = ParseUsage.state(event)
             "warning" -> {
                 val code = event.optString("code")
                 _warnings.update { it + (code to (event.str("message") ?: warningText(code))) }

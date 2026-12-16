@@ -23,7 +23,7 @@ to the rewritten history).
 | `@MainActor` work on Android | main-queue Looper hook in `CHeelerAndroid`; runs on the emulator (`smoke-bridge.sh`) |
 | Kotlin bridge (`HeelerAndroid`, `BRIDGE.md`) | hosts, console, terminals and chat over JSON and JNI; end to end on Linux against tmux, Herdr TUI and Herdr Core test hosts (`test-bridge.sh`) and through JNI on the emulator (`smoke-bridge.sh`) |
 | iOS app | builds for Simulator with the CI flags; `make check-invariants` and the other CI checks pass |
-| Android app (`app/`) | Compose UI for hosts, agents, terminals (Termux's libraries) and chat, drawn as the iOS app is (its colors, large titles, floating tab bar, status rings and program marks) in light and dark. Chat draws as iOS's: Markdown from styled runs, the timeline folded into finished turns and tool groups, Load Earlier Messages, pending sends, and the Blocked card's decisions, question forms and plan approval; the release APK passes `smoke-app.sh` on an Android 15 emulator against tmux, Herdr TUI and Herdr Core test hosts, including Hosts kept across a force-stop. Quick start in Chinese: `QUICKSTART.zh.md` |
+| Android app (`app/`) | Compose UI for hosts, agents, terminals (Termux's libraries) and chat, drawn as the iOS app is (its colors, large titles, floating tab bar, status rings and program marks) in light and dark. Chat draws as iOS's: Markdown from styled runs, the timeline folded into finished turns and tool groups, Load Earlier Messages, pending sends, and the Blocked card's decisions, question forms and plan approval. Usage draws as iOS's Usage tab: Usage Limits with their resets, 30 days of Token Usage and estimated cost, the daily chart and calendar, and the Host scope (`smoke-usage.sh`). The release APK passes `smoke-app.sh` on an Android 15 emulator against tmux, Herdr TUI and Herdr Core test hosts, including Hosts kept across a force-stop. Quick start in Chinese: `QUICKSTART.zh.md` |
 | Push, widgets, Live Activity equivalents | not planned (`PLAN.md`, Decided) |
 
 ## Setup
@@ -53,6 +53,7 @@ Downloads and build output go to `android/.work` (git-ignored; override with
 | `scripts/agent-marks.py [--check]` | the iOS app's program marks (`Sources/Heeler/Resources/AgentMarks.xcassets/AgentMark`) as the app's vector drawables and their table (`ui/AgentMarks.kt`) |
 | `scripts/build-jni.sh` | `libheelerandroid.so` and `libc++_shared.so` for the Gradle app, in `.work/jniLibs/arm64-v8a` |
 | `scripts/test-host.sh start\|stop [tmux\|herdr\|core]` | a test host the bridge tests and the app use (OpenSSH, tmux, Herdr TUI or Herdr Core, a stand-in Claude Code; `BRIDGE.md`, "Test host") |
+| `scripts/smoke-usage.sh [APK]` | the release APK's Usage tab on the emulator against the Herdr TUI and tmux test hosts: figures, limits and resets, chart, a day of the calendar, scope, dark and light; screenshots in `.work/logs/ui/usage` |
 | `scripts/test-bridge.sh` | `HeelerAndroidTests` on Linux glibc against the tmux, Herdr TUI and Herdr Core test hosts |
 | `scripts/smoke-bridge.sh` | `libheelerandroid.so` through JNI on the connected device or emulator |
 | `scripts/build-apk.sh`, `scripts/smoke-apk.sh` | builds the spike APK (no Gradle) with the whole core linked in, then runs Chat's Markdown parser, the SSH steps and a URLSession request inside the app |
@@ -104,6 +105,11 @@ and `TMPDIR` to a writable directory.
 Output that differs: relative dates, spoken durations and lists are English
 only, and a link to a non-ASCII host keeps a percent-encoded host (corelibs
 `URL` has no IDNA).
+
+Foundation's `Locale.current` is `en_001` on Android, whatever the device's
+language (measured on the emulator with `LANG`, `LC_ALL` and `LC_MESSAGES`).
+The app passes `LANG` and `TZ`; the Usage page formats with `LANG`, and other
+screens format dates and figures in `en_001` (`7 Dec`, weeks from Monday).
 
 ## Known issues
 

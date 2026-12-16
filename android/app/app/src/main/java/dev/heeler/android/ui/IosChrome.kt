@@ -184,7 +184,7 @@ fun SectionHeader(
     }
 }
 
-enum class HomeTab(val title: String) { AGENTS("Agents"), TERMINALS("Terminals"), HOSTS("Hosts") }
+enum class HomeTab(val title: String) { AGENTS("Agents"), TERMINALS("Terminals"), USAGE("Usage"), HOSTS("Hosts") }
 
 /** How far a tab's content keeps clear of the floating tab bar. */
 val TabBarClearance = 61.dp + 21.dp + 12.dp
