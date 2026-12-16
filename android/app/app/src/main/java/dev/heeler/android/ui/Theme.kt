@@ -1,5 +1,9 @@
 package dev.heeler.android.ui
 
+import android.graphics.Color as AndroidColor
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -8,8 +12,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -158,6 +164,15 @@ fun HeelerTheme(content: @Composable () -> Unit) {
         bodyLarge = IosType.body, bodyMedium = IosType.subheadline, bodySmall = IosType.footnote,
         labelLarge = IosType.subheadline.copy(fontWeight = FontWeight.SemiBold), labelMedium = IosType.caption, labelSmall = IosType.caption2,
     )
+    // The app draws under clear system bars whose icons follow the
+    // appearance, as iOS's status bar does. The activity lives through a
+    // switch to or from dark mode (configChanges has uiMode), so the bars are
+    // set again on each switch.
+    val activity = LocalContext.current as? ComponentActivity
+    LaunchedEffect(ios.dark) {
+        val bars = if (ios.dark) SystemBarStyle.dark(AndroidColor.TRANSPARENT) else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        activity?.enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+    }
     CompositionLocalProvider(LocalIos provides ios) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }
