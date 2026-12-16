@@ -54,7 +54,9 @@ APK 从 GitHub 的 Releases 页下载最新的 `android-v*` 版本：<https://gi
 - **Terminals 页**：看普通 shell，也可以点 **New Terminal** 新开一个。
 - **Chat**：在终端右上角点 **Show Chat**。可以看完整对话、发消息；Agent 被阻塞等你确认时，输入框的位置会变成选项卡片，直接点选即可。
 - **Usage 页**：Claude Code、Codex、Antigravity 的用量上限和重置时间，近 30 天的 token 用量和估算费用，按天的图表和日历。可以切换看全部主机或某一台。
-  - 数据从电脑上读：Herdr TUI 要装 Heeler 插件；Herdr Core（Herdr 桌面版）和 tmux 要装 Host Helper。安卓版暂时还不能安装 Host Helper，正在做；在那之前，这类主机会在 Usage 里显示 "Usage needs the Host Helper"。
+  - 数据从电脑上读：Herdr TUI 要装 Heeler 插件；Herdr Core（Herdr 桌面版）和 tmux 要装 **Host Helper**。
+  - 安装 Host Helper：电脑上要有 Node.js 20 或更新版本。在 **Hosts** 页点进主机，点 **Host Helper** 一行（Usage 里的 "Usage needs the Host Helper" 提示也可以直接点进来），在 **Files This Writes** 里可以先看它会写哪些文件，然后点 **Install**。Linux 上如果出现 **Systemd Linger**，点 **Turn On Linger**。装好后这一行显示版本号，**Remove** 可以完整删掉。
+  - Mac 重启后，要在 App 里打开一次这台主机的详情页，Host Helper 才会重新运行。
   - Claude Code 的用量上限默认关闭：点 Usage Limits 旁的 **Details**，再点 **Usage Settings**，为这台主机打开 **Claude Code limits**。
 
 ## 6. 目前的限制
@@ -63,6 +65,7 @@ APK 从 GitHub 的 Releases 页下载最新的 `android-v*` 版本：<https://gi
 - 不支持键盘交互式的二次验证登录（2FA）。
 - Chat 还不能发图片，也没有语音输入。
 - 内置 Tailscale 只在自建的 Headscale 上测过，还没连过 Tailscale 官方服务器，也没在真机上测过。
+- Host Helper 只在 Linux（systemd）测试机上装过；Mac 上的安装（LaunchAgent）还没测过。
 - Rex 后端没有测试过。
 - 代码改动、文件浏览、GitHub、端口预览、小组件都还没有做。
 - 字号调整不会被记住；新开终端的标题要重新进入后才会更新。
