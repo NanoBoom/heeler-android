@@ -198,10 +198,10 @@ struct BridgeEndToEndTests {
         let console = try await bridge.latest("console") { snapshot in
             agents(snapshot, hostID).contains { ["idle", "done"].contains($0["status"] as? String) }
         }
-        let agent = try #require(agents(console, hostID).first)
+        let agent = try #require(agents(console, hostID).first { $0["cwd"] as? String == Self.probeFolder })
         #expect(agent["kind"] as? String == "claude")
         #expect(agent["chat"] as? Bool == true)
-        #expect(agent["cwd"] as? String == "/private/tmp/heeler-tmp-chat/probe-claude")
+        #expect(agent["cwd"] as? String == Self.probeFolder)
         #expect(agent["workspace"] as? String == host.backend.workspace(startedIn: "/private/tmp/heeler-tmp-chat/probe-claude"))
         // Named as the iOS Agents list names it: no sidebar plugin on the test
         // hosts, so Row 1 is the terminal title with the Host on the right,
@@ -217,6 +217,8 @@ struct BridgeEndToEndTests {
         #expect(agent[path: "mark", "asset"] as? String == "claude")
         return try #require(agent["paneId"] as? String)
     }
+
+    static let probeFolder = "/private/tmp/heeler-tmp-chat/probe-claude"
 
     /// The plain shell, started in the home directory. Its title is the
     /// server's: tmux names it after the program, herdr shows the one bash

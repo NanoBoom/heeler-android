@@ -555,7 +555,11 @@ binary is the official one, checked against the SHA-256 its release lists.
 
 The hosts can run at once. On each, the agent pane runs
 `android/testhost/claude`, a stand-in for Claude Code that Heeler detects as
-a `claude` agent, and the shell pane a plain bash.
+a `claude` agent, and the shell pane a plain bash. A second stand-in runs in
+`~/web-app`, in a workspace of its own (tmux session and Herdr workspace
+`web`, Herdr Core terminal `web`), so there are agents to switch between and
+group. Both agents' folders are Git checkouts (branches `main` and
+`feature/login`) with 3 lines added, 1 removed and a file not yet tracked.
 
 - Its Chat starts with the captured transcript
   `Tests/HeelerTests/ChatFixtures/claude/probe1-transcript.jsonl`. A message

@@ -6,6 +6,11 @@
 #   herdr  a headless herdr server, workspace `main` (w1): tab 1 the
 #          stand-in (pane w1:p1), tab 2 the shell.
 #   core   herdr-core with no desktop app: terminals `claude` and `shell`.
+# A second stand-in runs in ~/web-app, in a workspace of its own (tmux
+# session and herdr workspace `web`, herdr-core terminal `web`), so the app
+# has agents to switch between and group. Both folders are Git checkouts
+# with uncommitted changes, so rows and the agent screen show a branch and
+# diff totals.
 set -e
 BACKEND="${1:-tmux}"
 DIR=/private/tmp/heeler-tmp-chat/probe-claude
@@ -17,11 +22,29 @@ cp /opt/chatfixtures/probe1-transcript.jsonl "$PROJECT/$SESSION.jsonl"
 # installer's binary is: python3 through a symlink called claude.
 mkdir -p "$HOME/.fake" && ln -sf /usr/bin/python3 "$HOME/.fake/claude"
 CLAUDE='PATH="$HOME/.fake:$PATH" exec claude /opt/testhost/claude'
+WEB="$HOME/web-app"
+WEB_SESSION=0b7d6c1e-2f4a-4c3b-9e8d-5a6b7c8d9e0f
+WEB_CLAUDE="FAKE_CLAUDE_SESSION=$WEB_SESSION $CLAUDE"
+# checkout DIR BRANCH: a repository with one commit, then 3 lines added, 1
+# removed and a file not yet tracked.
+checkout() {
+  mkdir -p "$1"
+  git -C "$1" init -q -b "$2"
+  printf 'line %s\n' 1 2 3 4 5 6 >"$1/notes.md"
+  git -C "$1" add notes.md
+  git -C "$1" -c user.name=heeler -c user.email=heeler@test-host commit -q -m start
+  printf 'line %s\n' 1 2 3 4 5 7 8 9 >"$1/notes.md"
+  echo draft >"$1/todo.md"
+}
+checkout "$DIR" main
+checkout "$WEB" feature/login
 case "$BACKEND" in
   tmux)
     tmux new-session -d -s main -x 120 -y 40 -c "$DIR"
     tmux send-keys -t main:0 "$CLAUDE" Enter
-    tmux new-window -d -t main:1 -c "$HOME" ;;
+    tmux new-window -d -t main:1 -c "$HOME"
+    tmux new-session -d -s web -x 120 -y 40 -c "$WEB"
+    tmux send-keys -t web:0 "$WEB_CLAUDE" Enter ;;
   herdr)
     setsid -f herdr server >"$HOME/herdr-server.log" 2>&1 </dev/null
     tries=0
@@ -31,12 +54,15 @@ case "$BACKEND" in
     done
     herdr workspace create --label main --cwd "$DIR" >/dev/null
     herdr pane run w1:p1 "$CLAUDE" >/dev/null
-    herdr tab create --workspace w1 --cwd "$HOME" --no-focus >/dev/null ;;
+    herdr tab create --workspace w1 --cwd "$HOME" --no-focus >/dev/null
+    herdr workspace create --label web --cwd "$WEB" >/dev/null
+    herdr pane run w2:p1 "$WEB_CLAUDE" >/dev/null ;;
   core)
     CORE="$HOME/.local/bin/herdr-core"
     "$CORE" server start >/dev/null
     # By path: the core's PATH does not hold ~/.fake.
     "$CORE" run --bg --name claude --cwd "$DIR" "$HOME/.fake/claude" /opt/testhost/claude >/dev/null
-    "$CORE" run --bg --name shell --cwd "$HOME" bash >/dev/null ;;
+    "$CORE" run --bg --name shell --cwd "$HOME" bash >/dev/null
+    "$CORE" run --bg --name web --cwd "$WEB" env FAKE_CLAUDE_SESSION=$WEB_SESSION "$HOME/.fake/claude" /opt/testhost/claude >/dev/null ;;
   *) echo "unknown backend $BACKEND" >&2; exit 2 ;;
 esac
