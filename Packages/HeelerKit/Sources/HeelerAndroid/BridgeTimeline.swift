@@ -109,6 +109,8 @@ extension HeelerBridge {
                 parent: parent.map(Self.wireID))
             if row.isNested { snapshot.nested = true }
             if row.isMuted { snapshot.muted = true }
+            snapshot.copyText = row.copyText
+            if row.selectsTextInPlace { snapshot.selectsInPlace = true }
             switch row.content {
             case .pending(let echo):
                 snapshot.kind = "pending"
@@ -226,6 +228,11 @@ extension HeelerBridge {
         var older: OlderSnapshot?
         var turn: TurnSnapshot?
         var group: GroupSnapshot?
+        /// What Copy and Select Text take (`ChatRow.copyText`).
+        var copyText: String?
+        /// The row selects its text in place, with Copy Message beside the
+        /// selection's Copy; other rows with `copyText` offer Copy and Select Text.
+        var selectsInPlace: Bool?
     }
 
     struct MessageSnapshot: Encodable {

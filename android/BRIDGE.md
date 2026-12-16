@@ -613,6 +613,12 @@ turn opens none of the groups inside it.
   milliseconds since 1970, or `worked` with `duration` seconds; `steps`), or
   `group` (`summary`, the first call's `kind`, `added` and `removed` lines,
   `failed` calls, `running`, `calls`).
+- `copyText`: what the row's Copy and Select Text take (`ChatRow.copyText`:
+  a message as written, an answer's Markdown source, a call's title,
+  subtitle, output and changes); absent for rows with no text. With
+  `selectsInPlace` the row selects its text where it is (a message, an
+  answer, a plan) and the selection's menu adds Copy Message; any other row
+  with `copyText` offers Copy and Select Text on a long press.
 - `spacing`: what iOS's ChatRowBuilder spaces by. Space a row from the row
   shown above it: 8 for the first; `user` 24; `information` 4 after another
   `information`, else 12; `step` 4 after a `step`, else 10; `turn` 10;

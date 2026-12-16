@@ -103,6 +103,15 @@ fill() {
 
 back() { adb shell input keyevent KEYCODE_BACK; }
 
+# press KEY: waits for KEY, then long-presses its centre.
+press() {
+  wait_for "$1" "${2:-20}" || fail "no \"$1\" on screen"
+  local xy
+  xy=$(find_node "$1")
+  # shellcheck disable=SC2086
+  adb shell input swipe $xy $xy 900
+}
+
 # hide_keyboard: closes the soft keyboard if it is up, so the timeline gets
 # the whole screen; Back with no keyboard would leave the screen.
 hide_keyboard() {
@@ -269,6 +278,15 @@ hide_keyboard
 tap turn-header 20
 wait_for "~Ran 2 commands, Edited 1 file" 10 || fail "no tool group in the opened turn"
 shot 08b-chat-tools
+
+log "copy a row's text and jump between prompts as on iOS"
+press tool-group
+tap "Select Text"
+wait_for select-text-done 10 || fail "no Select Text sheet"
+shot 08b2-select-text
+tap select-text-done
+wait_for "Earlier message" 10 || fail "no jump control over a long conversation"
+tap "Collapse Current Trajectory"
 
 log "answer a question form on its card, a multi-select question first"
 fill composer "askform"

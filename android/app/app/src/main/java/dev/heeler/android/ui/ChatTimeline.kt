@@ -19,6 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -158,16 +163,54 @@ fun Timeline(chat: ChatState) {
         val arrived = previous?.let { id -> shown.asReversed().indexOfFirst { it.first.id == id } }?.takeIf { it >= 0 }
         if (arrived == null || listState.firstVisibleItemIndex <= arrived || newest?.kind == "pending") listState.scrollToItem(0)
     }
-    LazyColumn(
-        Modifier.fillMaxSize().testTag("chat-timeline"),
-        state = listState,
-        reverseLayout = true,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
-    ) {
-        items(shown.asReversed(), key = { it.first.id }) { (row, gap) ->
-            RowFrame(row, gap) { TimelineRowView(chat, row, row.message?.let(messages::get), openings) }
+    val scope = rememberCoroutineScope()
+    val reversed = shown.asReversed()
+    // The user's prompts, by their place in the reversed list: the jump control's stops.
+    val prompts = remember(reversed) { reversed.withIndex().filter { it.value.first.spacing == "user" }.map { it.index } }
+    val atLatest by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 } }
+    val canGoEarlier by remember { derivedStateOf { listState.canScrollForward } }
+    val turnOpen = openIds.any { id -> byId[id]?.kind == "turn" }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize().testTag("chat-timeline"),
+            state = listState,
+            reverseLayout = true,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+        ) {
+            items(reversed, key = { it.first.id }) { (row, gap) ->
+                RowFrame(row, gap) {
+                    RowTextMenus(row.copyText, row.selectsInPlace) { TimelineRowView(chat, row, row.message?.let(messages::get), openings) }
+                }
+            }
         }
+        JumpControl(
+            showsUp = canGoEarlier || chat.hasOlder, showsDown = !atLatest, showsCollapse = turnOpen,
+            onUp = {
+                val top = listState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: 0
+                val target = prompts.firstOrNull { it > top } ?: reversed.lastIndex
+                scope.launch { listState.showAtTop(target) }
+            },
+            onTop = {
+                scope.launch { listState.animateScrollToItem(reversed.lastIndex.coerceAtLeast(0)) }
+                if (chat.hasOlder) AppState.send("chat.loadOlder", JSONObject().put("chat", chat.chat))
+            },
+            onDown = {
+                val target = prompts.lastOrNull { it < listState.firstVisibleItemIndex }
+                scope.launch { if (target == null) listState.animateScrollToItem(0) else listState.showAtTop(target) }
+            },
+            onLatest = { scope.launch { listState.animateScrollToItem(0) } },
+            onCollapse = { openIds = openIds.filter { id -> byId[id]?.kind != "turn" }.toSet() },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 8.dp),
+        )
     }
+}
+
+/** Shows the row at [index] at the top of a reversed list, as a jump to a prompt reads from it on. */
+private suspend fun LazyListState.showAtTop(index: Int) {
+    scrollToItem(index)
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val room = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset - item.size - layoutInfo.afterContentPadding
+    if (room > 0) scrollBy(-room.toFloat())
 }
 
 /** ChatRowBuilder.spacing: a prompt gets the most room, a turn's steps sit close together. */
@@ -219,7 +262,7 @@ private fun MessageView(chat: ChatState, row: TimelineRow, message: Message, ope
             else ToolRow(chat, row.id, tool, open, openings)
         }
         Role.PLAN -> PlanRow(message)
-        Role.QUESTIONS -> QuestionsView(message.questions)
+        Role.QUESTIONS -> Box(Modifier.rowTap {}) { QuestionsView(message.questions) }
         Role.NOTICE -> message.notice?.let { NoticeRow(it, open) { openings.toggle(row.id) } }
         Role.DIVIDER -> DividerRow(message)
     }
@@ -400,7 +443,7 @@ private fun Chevron(open: Boolean, tint: Color) {
 private fun GroupRow(group: ToolGroup, open: Boolean, toggle: () -> Unit) {
     val ios = LocalIos.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(onClick = toggle).testTag("tool-group"),
+        Modifier.fillMaxWidth().heightIn(min = 36.dp).rowTap(onClick = toggle).testTag("tool-group"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(iconSpacing),
     ) {
         RowIcon(toolIcon(group.kind))
@@ -464,7 +507,7 @@ private fun ReasoningRow(message: Message, open: Boolean, toggle: () -> Unit) {
     val title = message.durationMs?.takeIf { it >= 1_000 }?.let { "Thought for ${duration(it / 1_000.0).replace(Regex("^0s$"), "1s")}" } ?: "Reasoning"
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(enabled = message.text.isNotEmpty(), onClick = toggle),
+            Modifier.fillMaxWidth().heightIn(min = 36.dp).rowTap(enabled = message.text.isNotEmpty(), onClick = toggle),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(iconSpacing),
         ) {
             RowIcon(Icons.Default.Psychology)
@@ -492,7 +535,7 @@ private fun ToolRow(chat: ChatState, rowId: String, tool: Tool, open: Boolean, o
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(enabled = canExpand) { openings.toggle(rowId) }.testTag("tool-row"),
+            Modifier.fillMaxWidth().heightIn(min = 36.dp).rowTap(enabled = canExpand) { openings.toggle(rowId) }.testTag("tool-row"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(iconSpacing),
         ) {
             // A read that showed an image reads as one.
@@ -667,7 +710,7 @@ private fun SubagentRow(tool: Tool, open: Boolean, toggle: () -> Unit) {
     val expandable = !subagent.path.isNullOrEmpty() || subagent.history.isNotEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(enabled = expandable, onClick = toggle),
+            Modifier.fillMaxWidth().heightIn(min = 36.dp).rowTap(enabled = expandable, onClick = toggle),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(iconSpacing),
         ) {
             RowIcon(Icons.Default.SmartToy)
@@ -780,7 +823,7 @@ private fun NoticeRow(notice: NoticeInfo, open: Boolean, toggle: () -> Unit) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ios.raised)
                         .border(0.5.dp, ios.separator.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                        .clickable(enabled = collapsible, onClick = toggle).padding(horizontal = 12.dp, vertical = 10.dp),
+                        .rowTap(enabled = collapsible, onClick = toggle).padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     text()
@@ -791,7 +834,7 @@ private fun NoticeRow(notice: NoticeInfo, open: Boolean, toggle: () -> Unit) {
                 }
             } else {
                 Row(
-                    Modifier.padding(start = if (notice.command != null) 0.dp else detailIndent).clickable(enabled = collapsible, onClick = toggle),
+                    Modifier.padding(start = if (notice.command != null) 0.dp else detailIndent).rowTap(enabled = collapsible, onClick = toggle),
                     verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(iconSpacing),
                 ) {
                     Box(Modifier.weight(1f, fill = false)) { text() }

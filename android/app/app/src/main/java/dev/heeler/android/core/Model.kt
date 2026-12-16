@@ -365,6 +365,8 @@ data class Message(
 data class TimelineRow(
     val id: String, val kind: String, val spacing: String, val parent: String?, val nested: Boolean, val muted: Boolean,
     val message: String?, val pending: PendingEcho?, val older: OlderState?, val turn: TurnHeader?, val group: ToolGroup?,
+    /** What Copy and Select Text take; [selectsInPlace] rows select their text where they are. */
+    val copyText: String? = null, val selectsInPlace: Boolean = false,
 )
 
 data class PendingEcho(val text: String, val state: String, val detail: String?)
@@ -877,6 +879,8 @@ object Parse {
                         it.optInt("failed"), it.optBoolean("running"), it.optInt("calls"),
                     )
                 },
+                copyText = r.str("copyText"),
+                selectsInPlace = r.optBoolean("selectsInPlace"),
             )
         },
         missingOutputText = o.optString("missingOutputText"),

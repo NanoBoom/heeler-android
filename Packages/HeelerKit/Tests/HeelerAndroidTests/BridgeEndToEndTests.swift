@@ -530,6 +530,14 @@ struct BridgeEndToEndTests {
         let tool = try #require(messages.first { $0["role"] as? String == "tool" })
         #expect(tool[path: "tool", "name"] as? String == "Bash")
         #expect(messages.contains { $0["role"] as? String == "assistant" && !($0.objects("blocks").isEmpty) })
+        // Each row with text carries what Copy and Select Text take; the
+        // prompt selects in place, a call offers Copy and Select Text.
+        let rows = first.objects("rows")
+        let prompt = try #require(rows.first { $0["copyText"] as? String == "Use the Bash tool to run: echo heeler-probe" })
+        #expect(prompt["selectsInPlace"] as? Bool == true)
+        let call = try #require(rows.first { $0["message"] as? String == tool["id"] as? String })
+        #expect((call["copyText"] as? String)?.contains("echo heeler-probe") == true)
+        #expect(call["selectsInPlace"] == nil)
 
         let sent = try await bridge.call("chat.send", ["chat": chat, "text": "hello from android"])
         #expect(sent["outcome"] as? String == "delivered")
