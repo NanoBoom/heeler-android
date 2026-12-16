@@ -12,6 +12,13 @@
 # with uncommitted changes, so rows and the agent screen show a branch and
 # diff totals. `claude` on the login PATH (~/.local/bin) starts one more
 # stand-in, in a session of its own, for New Agent.
+# On herdr, the one backend whose Usage the app reads without the Host
+# Helper, the repository's plugin/ is linked and enabled, with 30 days of
+# Claude Code, Codex and Antigravity CLI transcripts (usage-fixture.py) and,
+# where their installers put them, the programs the plugin asks for Usage
+# Limits (./cli): ~/.local/bin/claude and codex, ~/.antigravity/bin/agy. There
+# ~/.local/bin/claude is ./cli, which also starts New Agent's stand-in.
+# The plugin's startup hook records them as on a real Host.
 set -e
 BACKEND="${1:-tmux}"
 DIR=/private/tmp/heeler-tmp-chat/probe-claude
@@ -55,6 +62,18 @@ case "$BACKEND" in
     tmux new-session -d -s web -x 120 -y 40 -c "$WEB"
     tmux send-keys -t web:0 "$WEB_CLAUDE" Enter ;;
   herdr)
+    /opt/testhost/usage-fixture.py
+    mkdir -p "$HOME/.antigravity/bin"
+    # In place of the New Agent wrapper above; ./cli starts that stand-in too.
+    ln -sf /opt/testhost/cli "$HOME/.local/bin/claude"
+    ln -s /opt/testhost/cli "$HOME/.local/bin/codex"
+    ln -s /opt/testhost/cli "$HOME/.antigravity/bin/agy"
+    # The plugin, built as its manifest's [[build]] says (from the image's
+    # npm cache; the network only for what a newer lock file adds), and
+    # linked before the server starts its startup hook.
+    cp -R /opt/heeler-plugin "$HOME/heeler-plugin"
+    (cd "$HOME/heeler-plugin" && npm ci --omit=dev --prefer-offline --silent)
+    herdr plugin link "$HOME/heeler-plugin" >/dev/null
     setsid -f herdr server >"$HOME/herdr-server.log" 2>&1 </dev/null
     tries=0
     until [ -S "$HOME/.config/herdr/herdr.sock" ]; do

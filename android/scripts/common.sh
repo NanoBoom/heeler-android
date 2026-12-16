@@ -21,11 +21,13 @@ ANDROID_JAR="$WORK/android-sdk/platforms/android-35/android.jar"
 JDK="${HEELER_JDK:-/opt/homebrew/opt/openjdk@17}"
 mkdir -p "$WORK/logs"
 
-# The container test-host.sh runs for a backend (tmux or herdr).
+# The container test-host.sh runs for a backend (tmux, herdr or core).
+# HEELER_TEST_HOST_SUFFIX (for example -usage) names a second set of test
+# hosts, so two checkouts can run theirs side by side.
 test_host_container() {
   case "$1" in
-    tmux) echo heeler-android-host ;;
-    *) echo "heeler-android-$1" ;;
+    tmux) echo "heeler-android-host${HEELER_TEST_HOST_SUFFIX:-}" ;;
+    *) echo "heeler-android-$1${HEELER_TEST_HOST_SUFFIX:-}" ;;
   esac
 }
 

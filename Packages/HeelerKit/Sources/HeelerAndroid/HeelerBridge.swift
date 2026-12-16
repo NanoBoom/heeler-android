@@ -39,6 +39,7 @@ package final class HeelerBridge {
     let newTerminalSlot = Slot<NewTerminalStore>()
     var terminals: [Int: BridgeTerminal] = [:]
     var chats: [Int: BridgeChat] = [:]
+    let usageView = BridgeUsageView()
     private var watches: [any Resendable] = []
     private var nextNumber = 1
     /// Where UserDefaults is kept; nil when the saved file could not be read,
@@ -193,6 +194,9 @@ package final class HeelerBridge {
         if command.hasPrefix("overlay.") {
             return try await performOverlayCommand(command, data, core)
         }
+        if command.hasPrefix("usage.") {
+            return try await performUsageCommand(command, data, core)
+        }
         throw BridgeError.unknownCommand(command)
     }
 
@@ -327,7 +331,8 @@ package final class HeelerBridge {
                 defaults: .standard, saveDebounce: HerdrCoreHostMemory.defaultSaveDebounce),
             harnessEdits: HarnessConfigEditStore(defaults: .standard),
             pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard))
-        console.setUsageEnabled(false)
+        // Usage is on, as iOS has it by default; earlier builds turned it off.
+        console.setUsageEnabled(true)
         console.setGitHubEnabled(false)
         let removalDependencies = HostRemovalDependencies(
             forgetHostRecords: { [weak console] id in
@@ -409,6 +414,7 @@ package final class HeelerBridge {
         feed { [weak self] in self?.newTerminalSnapshot() ?? Data() }
         feed { [weak self] in self?.onboardingSnapshot() ?? Data() }
         feed { [weak self] in self?.overlaysSnapshot(core) ?? Data() }
+        observeUsage(core)
     }
 
     // MARK: Wire types

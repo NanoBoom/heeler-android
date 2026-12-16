@@ -4,20 +4,23 @@
 # fixture in android/testhost/ (see android/BRIDGE.md, "Test host"), on one
 # backend:
 #   tmux   tmux 3.5a: container heeler-android-host, Mac port 2222
-#   herdr  Herdr TUI 0.9.5, headless: container heeler-android-herdr, port 2224
+#   herdr  Herdr TUI 0.9.5, headless, with Node.js and the repository's
+#          Heeler plugin: container heeler-android-herdr, port 2224
 #   core   Herdr Core 0.1.23: container heeler-android-core, port 2225
 # The host keys are made once, in each image, so a fingerprint stays the same
 # across restarts. Port 22 is on the docker network heeler-android and on
 # 127.0.0.1:$HEELER_TEST_HOST_PORT (default above) of the Mac, never on the
 # LAN: the password login is public.
-# HEELER_TEST_HOST_SUFFIX names a second container of the same backend
-# (heeler-android-host-ts for "-ts"), for a track that must not touch the
-# first; give it its own HEELER_TEST_HOST_PORT too.
+# A second set of test hosts runs beside the first with
+# HEELER_TEST_HOST_SUFFIX (container names, common.sh) and
+# HEELER_TEST_HOST_PORT_OFFSET (added to the default ports), for example
+# -usage and 100 for ports 2322, 2324 and 2325.
 # usage: test-host.sh start | stop | status [tmux | herdr | core]
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 NETWORK=heeler-android
 TMUX_IMAGE=heeler-android-host:1
+HERDR_BASE=heeler-android-herdr:1
 HERDR_VERSION=0.9.5
 # GitHub's digest of the release asset herdr-linux-aarch64 (the release has
 # no checksum file).
@@ -28,12 +31,12 @@ CORE_SHA256=7ea2d4a3ed1d5b8b93331f72666aabf6e219dc73c1791a84ab4ff4a6ef93483d
 BACKEND="${2:-tmux}"
 case "$BACKEND" in
   tmux) IMAGE=$TMUX_IMAGE DEFAULT_PORT=2222 ;;
-  herdr) IMAGE=heeler-android-herdr:1 DEFAULT_PORT=2224 ;;
+  herdr) IMAGE=heeler-android-herdr:2 DEFAULT_PORT=2224 ;;
   core) IMAGE=heeler-android-core:1 DEFAULT_PORT=2225 ;;
   *) echo "usage: $0 start|stop|status [tmux|herdr|core]" >&2; exit 2 ;;
 esac
-NAME="$(test_host_container "$BACKEND")${HEELER_TEST_HOST_SUFFIX:-}"
-PORT="${HEELER_TEST_HOST_PORT:-$DEFAULT_PORT}"
+NAME="$(test_host_container "$BACKEND")"
+PORT="${HEELER_TEST_HOST_PORT:-$((DEFAULT_PORT + ${HEELER_TEST_HOST_PORT_OFFSET:-0}))}"
 case "${1:-start}" in
   stop)
     docker rm -f "$NAME" >/dev/null 2>&1 || true
@@ -63,7 +66,7 @@ build_tmux_image() {
 }
 
 # The tmux image with the official herdr binary and a host key of its own.
-build_herdr_image() {
+build_herdr_base_image() {
   docker image inspect "$TMUX_IMAGE" >/dev/null 2>&1 || build_tmux_image
   local dl="$WORK/downloads/herdr-$HERDR_VERSION"
   mkdir -p "$dl"
@@ -78,8 +81,28 @@ build_herdr_image() {
     set -e
     install -m 0755 /dl/herdr-linux-aarch64 /usr/local/bin/herdr
     rm -f /etc/ssh/ssh_host_* && ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key'
-  docker commit --change 'CMD ["/opt/testhost/entrypoint.sh", "herdr"]' heeler-android-herdr-setup "$IMAGE" >/dev/null
+  docker commit --change 'CMD ["/opt/testhost/entrypoint.sh", "herdr"]' heeler-android-herdr-setup "$HERDR_BASE" >/dev/null
   docker rm heeler-android-herdr-setup >/dev/null
+}
+
+# The herdr image with Node.js and npm for the Heeler plugin, and heeler's
+# npm cache holding the plugin's runtime dependencies, so each start builds
+# the plugin offline.
+build_herdr_image() {
+  docker image inspect "$HERDR_BASE" >/dev/null 2>&1 || build_herdr_base_image
+  docker rm -f "$NAME-setup" >/dev/null 2>&1 || true
+  docker run --name "$NAME-setup" --memory 512m -v "$REPO/plugin:/opt/heeler-plugin:ro" "$HERDR_BASE" sh -c '
+    set -e
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends nodejs npm >/dev/null
+    apt-get clean
+    install -d -o heeler -g heeler /tmp/deps
+    cp /opt/heeler-plugin/package.json /opt/heeler-plugin/package-lock.json /tmp/deps/
+    su heeler -c "cd /tmp/deps && npm ci --omit=dev --silent"
+    rm -rf /tmp/deps'
+  docker commit --change 'CMD ["/opt/testhost/entrypoint.sh", "herdr"]' "$NAME-setup" "$IMAGE" >/dev/null
+  docker rm "$NAME-setup" >/dev/null
 }
 
 # The tmux image with the official herdr-core binary where its installer puts
@@ -109,7 +132,7 @@ docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NET
 docker image inspect "$IMAGE" >/dev/null 2>&1 || "build_${BACKEND}_image"
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" --network "$NETWORK" --memory 512m -p "127.0.0.1:$PORT:22" \
-  -v "$ANDROID_DIR/testhost:/opt/testhost:ro" \
+  -v "$ANDROID_DIR/testhost:/opt/testhost:ro" -v "$REPO/plugin:/opt/heeler-plugin:ro" \
   -v "$REPO/Tests/HeelerTests/ChatFixtures/claude:/opt/chatfixtures:ro" "$IMAGE" >/dev/null
 for _ in $(seq 1 30); do
   if docker exec "$NAME" test -f /run/heeler-testhost-ready 2>/dev/null; then

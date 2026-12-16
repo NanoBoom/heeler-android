@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -171,6 +172,7 @@ private fun Home(nav: NavHostController) {
         when (tab) {
             HomeTab.AGENTS -> AgentsTab(nav, Modifier.fillMaxSize())
             HomeTab.TERMINALS -> TerminalsTab(nav, Modifier.fillMaxSize())
+            HomeTab.USAGE -> UsageTab(nav, Modifier.fillMaxSize())
             HomeTab.HOSTS -> HostsTab(nav, Modifier.fillMaxSize())
         }
         Column(Modifier.align(Alignment.BottomCenter)) {
@@ -181,6 +183,7 @@ private fun Home(nav: NavHostController) {
                     when (it) {
                         HomeTab.AGENTS -> Icons.Default.AutoAwesome
                         HomeTab.TERMINALS -> Icons.Default.Terminal
+                        HomeTab.USAGE -> Icons.Default.BarChart
                         HomeTab.HOSTS -> Icons.Default.Dns
                     }
                 },

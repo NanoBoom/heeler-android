@@ -1,0 +1,126 @@
+#!/usr/bin/python3
+"""The test host's `claude`, `codex` and `agy` on PATH (~/.local/bin/claude,
+~/.local/bin/codex, ~/.antigravity/bin/agy all link here; the name it runs
+as picks the program). Each answers what the Heeler plugin asks it for Usage
+Limits, over the program's own protocol, with the fixed readings in LIMITS:
+
+  claude -p --input-format stream-json ...   Claude Code's control protocol:
+                                              initialize, then get_usage
+  codex ... app-server                        Codex's JSON-RPC: initialize,
+                                              account/read,
+                                              account/rateLimits/read
+  agy -p /usage --output-format json          Antigravity CLI's usage report
+
+and `--version`. `claude` with other arguments is the Claude Code stand-in
+of the agent panes (./claude). Resets are measured from the moment of the
+answer: 5-hour windows reset in 2 hours, weekly ones in 3 days.
+"""
+import datetime
+import json
+import os
+import sys
+import time
+import uuid
+
+HOURS = 3600
+# Per program: (window, percent used, seconds until it resets).
+LIMITS = {
+    "claude": [("five_hour", 12, 2 * HOURS), ("seven_day", 30, 72 * HOURS)],
+    "codex": [("primary", 300, 22, 2 * HOURS), ("secondary", 10080, 57, 72 * HOURS)],
+    "agy": [("Gemini Models", "gemini_5h", "5h", 9, 2 * HOURS),
+            ("Gemini Models", "gemini_weekly", "weekly", 36, 72 * HOURS),
+            ("Claude and GPT Models", "claude_gpt_5h", "5h", 4, 2 * HOURS),
+            ("Claude and GPT Models", "claude_gpt_weekly", "weekly", 18, 72 * HOURS)],
+}
+VERSIONS = {"claude": "2.1.291 (Claude Code)", "codex": "codex-cli 0.77.0", "agy": "agy 1.1.14"}
+
+
+def iso(seconds):
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).isoformat(
+        timespec="milliseconds").replace("+00:00", "Z")
+
+
+def send(message):
+    sys.stdout.write(json.dumps(message) + "\n")
+    sys.stdout.flush()
+
+
+def requests():
+    for line in sys.stdin:
+        if line.strip():
+            yield json.loads(line)
+
+
+def claude_print():
+    """Claude Code's stream-json control protocol, as `claude -p` speaks it."""
+    for message in requests():
+        if message.get("type") != "control_request":
+            continue
+        request = message["request"]
+        answer = {"subtype": "success", "request_id": message["request_id"], "response": {}}
+        if request.get("subtype") == "get_usage":
+            now = time.time()
+            answer["response"] = {"subscription_type": "max", "rate_limits_available": True, "rate_limits": {
+                window: {"utilization": used, "resets_at": iso(now + reset)} for window, used, reset in LIMITS["claude"]}}
+        elif request.get("subtype") != "initialize":
+            answer = {"subtype": "error", "request_id": message["request_id"],
+                      "error": f"Unsupported control request subtype: {request.get('subtype')}"}
+        send({"type": "control_response", "response": answer})
+
+
+def codex_app_server():
+    """Codex's app-server JSON-RPC over stdio, for a ChatGPT sign-in."""
+    for message in requests():
+        method, ident = message.get("method"), message.get("id")
+        if ident is None:
+            continue
+        if method == "initialize":
+            send({"id": ident, "result": {"userAgent": "codex_cli_rs/0.77.0 (Debian 13; aarch64)"}})
+        elif method == "account/read":
+            send({"id": ident, "result": {"account": {"type": "chatgpt", "email": "heeler@test-host", "planType": "plus"},
+                                          "requiresOpenaiAuth": True}})
+        elif method == "account/rateLimits/read":
+            now = time.time()
+            limits = {name: {"usedPercent": used, "windowDurationMins": minutes, "resetsAt": int(now + reset)}
+                      for name, minutes, used, reset in LIMITS["codex"]}
+            send({"id": ident, "result": {"rateLimits": {"limitId": "codex", "limitName": None, **limits,
+                                                         "credits": None, "planType": "plus"}}})
+        else:
+            send({"id": ident, "error": {"code": -32600, "message": f"Invalid request: unknown variant `{method}`"}})
+
+
+def agy_usage():
+    """Antigravity CLI's `-p /usage --output-format json` report."""
+    now = time.time()
+    groups = {}
+    for group, ident, window, used, reset in LIMITS["agy"]:
+        label = {"5h": "5h", "weekly": "Weekly"}[window]
+        groups.setdefault(group, []).append({"id": ident, "name": f"{label} Limit Remaining", "window": window,
+                                             "remaining_fraction": (100 - used) / 100, "reset_time": iso(now + reset)})
+    send({"status": "SUCCESS", "command": {"name": "usage", "data": {
+        "groups": [{"name": name, "buckets": buckets} for name, buckets in groups.items()]}}})
+
+
+def main():
+    program = os.path.basename(sys.argv[0])
+    args = sys.argv[1:]
+    if args == ["--version"]:
+        print(VERSIONS[program])
+    elif program == "claude" and "-p" in args and "stream-json" in args:
+        claude_print()
+    elif program == "claude":
+        # The agent panes' stand-in, named claude as its process and argv[0],
+        # in a session of its own, as setup-user.sh's New Agent wrapper starts it.
+        env = dict(os.environ, FAKE_CLAUDE_SESSION=str(uuid.uuid4()))
+        os.execve(os.path.expanduser("~/.fake/claude"), ["claude", "/opt/testhost/claude", *args], env)
+    elif program == "codex" and args[-1:] == ["app-server"]:
+        codex_app_server()
+    elif program == "agy" and args == ["-p", "/usage", "--output-format", "json"]:
+        agy_usage()
+    else:
+        sys.exit(f"{program}: the test host's stand-in answers only Heeler's Usage Limits requests "
+                 "(android/testhost/cli)")
+
+
+if __name__ == "__main__":
+    main()
