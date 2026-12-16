@@ -10,7 +10,8 @@
 # session and herdr workspace `web`, herdr-core terminal `web`), so the app
 # has agents to switch between and group. Both folders are Git checkouts
 # with uncommitted changes, so rows and the agent screen show a branch and
-# diff totals.
+# diff totals. `claude` on the login PATH (~/.local/bin) starts one more
+# stand-in, in a session of its own, for New Agent.
 set -e
 BACKEND="${1:-tmux}"
 DIR=/private/tmp/heeler-tmp-chat/probe-claude
@@ -38,6 +39,14 @@ checkout() {
 }
 checkout "$DIR" main
 checkout "$WEB" feature/login
+mkdir -p "$HOME/.local/bin"
+cat >"$HOME/.local/bin/claude" <<'EOF2'
+#!/bin/sh
+FAKE_CLAUDE_SESSION=$(cat /proc/sys/kernel/random/uuid) exec "$HOME/.fake/claude" /opt/testhost/claude "$@"
+EOF2
+chmod +x "$HOME/.local/bin/claude"
+# The servers started below look agents up on this PATH, as a login shell's.
+export PATH="$HOME/.local/bin:$PATH"
 case "$BACKEND" in
   tmux)
     tmux new-session -d -s main -x 120 -y 40 -c "$DIR"

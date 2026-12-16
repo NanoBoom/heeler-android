@@ -607,6 +607,8 @@ a `claude` agent, and the shell pane a plain bash. A second stand-in runs in
 `web`, Herdr Core terminal `web`), so there are agents to switch between and
 group. Both agents' folders are Git checkouts (branches `main` and
 `feature/login`) with 3 lines added, 1 removed and a file not yet tracked.
+`claude` on the login PATH (`~/.local/bin`) starts one more stand-in, in a
+session of its own, so New Agent finds Claude Code and starts it.
 
 - Its Chat starts with the captured transcript
   `Tests/HeelerTests/ChatFixtures/claude/probe1-transcript.jsonl`. A message
