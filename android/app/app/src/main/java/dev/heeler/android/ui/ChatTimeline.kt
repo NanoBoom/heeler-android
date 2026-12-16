@@ -149,14 +149,14 @@ fun Timeline(chat: ChatState) {
     // Newest at the bottom: the list is reversed so it stays anchored there.
     val listState = rememberLazyListState()
     // Follow new rows while the reader is at the newest end, as iOS's
-    // ChatFollowLatch does.
-    val newest = shown.lastOrNull()?.first?.id
+    // ChatFollowLatch does, and go there for a message just sent.
+    val newest = shown.lastOrNull()?.first
     var shownNewest by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(newest) {
+    LaunchedEffect(newest?.id) {
         val previous = shownNewest
-        shownNewest = newest
+        shownNewest = newest?.id
         val arrived = previous?.let { id -> shown.asReversed().indexOfFirst { it.first.id == id } }?.takeIf { it >= 0 }
-        if (arrived == null || listState.firstVisibleItemIndex <= arrived) listState.scrollToItem(0)
+        if (arrived == null || listState.firstVisibleItemIndex <= arrived || newest?.kind == "pending") listState.scrollToItem(0)
     }
     LazyColumn(
         Modifier.fillMaxSize().testTag("chat-timeline"),

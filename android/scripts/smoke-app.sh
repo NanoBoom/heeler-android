@@ -103,6 +103,15 @@ fill() {
 
 back() { adb shell input keyevent KEYCODE_BACK; }
 
+# hide_keyboard: closes the soft keyboard if it is up, so the timeline gets
+# the whole screen; Back with no keyboard would leave the screen.
+hide_keyboard() {
+  if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then
+    back
+    sleep 1
+  fi
+}
+
 # add_host: adds the test host from the Hosts tab with its password, trusting its key.
 add_host() {
   log "add host $HOST_ADDRESS:$HOST_PORT"
@@ -192,15 +201,26 @@ shot 08-chat-sent
 log "read Markdown as iOS draws it"
 fill composer "markdown"
 tap "Send"
+wait_for "~That is all." 40 || fail "no reply to markdown"
+hide_keyboard
 # Styled runs, not Markdown source: no asterisks or backticks, and a table.
-wait_for "~The bold claim, an aside, a retracted line and inline_code() sit" 40 || fail "the Markdown reply is not drawn from its runs"
 wait_for markdown-table 10 || fail "no Markdown table"
+# On a short screen the paragraph sits above the table: scroll back to it.
+for _ in 1 2 3; do
+  find_node "~The bold claim, an aside, a retracted line and inline_code() sit" >/dev/null && break
+  adb shell input swipe 540 900 540 1500 400
+  sleep 1
+  dump
+done
+find_node "~The bold claim, an aside, a retracted line and inline_code() sit" >/dev/null \
+  || fail "the Markdown reply is not drawn from its runs"
 shot 08a-chat-markdown
 
 log "fold a finished turn's tool calls as iOS does"
 fill composer "tools"
 tap "Send"
 wait_for "~now returns 2" 40 || fail "no reply to tools"
+hide_keyboard
 # The turn folds behind its header; opening it shows the calls' group.
 tap turn-header 20
 wait_for "~Ran 2 commands, Edited 1 file" 10 || fail "no tool group in the opened turn"
