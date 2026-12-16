@@ -53,6 +53,9 @@ APK 从 GitHub 的 Releases 页下载最新的 `android-v*` 版本：<https://gi
 - **终端**：点进 Agent 就是它的真实终端。下方两排扩展键：ESC、⇧TAB、HOME、↑、END、PGUP 和 TAB、CTRL、ALT、←、↓、→、PGDN。双指缩放可以调整字号。
 - **Terminals 页**：看普通 shell，也可以点 **New Terminal** 新开一个。
 - **Chat**：在终端右上角点 **Show Chat**。可以看完整对话、发消息；Agent 被阻塞等你确认时，输入框的位置会变成选项卡片，直接点选即可。
+- **Usage 页**：Claude Code、Codex、Antigravity 的用量上限和重置时间，近 30 天的 token 用量和估算费用，按天的图表和日历。可以切换看全部主机或某一台。
+  - 数据从电脑上读：Herdr TUI 要装 Heeler 插件；Herdr Core（Herdr 桌面版）和 tmux 要装 Host Helper。安卓版暂时还不能安装 Host Helper，正在做；在那之前，这类主机会在 Usage 里显示 "Usage needs the Host Helper"。
+  - Claude Code 的用量上限默认关闭：点 Usage Limits 旁的 **Details**，再点 **Usage Settings**，为这台主机打开 **Claude Code limits**。
 
 ## 6. 目前的限制
 
@@ -61,7 +64,7 @@ APK 从 GitHub 的 Releases 页下载最新的 `android-v*` 版本：<https://gi
 - Chat 还不能发图片，也没有语音输入。
 - 内置 Tailscale 只在自建的 Headscale 上测过，还没连过 Tailscale 官方服务器，也没在真机上测过。
 - Rex 后端没有测试过。
-- 用量统计、代码改动、文件浏览、GitHub、端口预览、小组件都还没有做。
+- 代码改动、文件浏览、GitHub、端口预览、小组件都还没有做。
 - 字号调整不会被记住；新开终端的标题要重新进入后才会更新。
 
 ## 7. 出问题时
