@@ -17,17 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.CallSplit
-import androidx.compose.material.icons.automirrored.filled.FormatIndentIncrease
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.outlined.Book
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -101,7 +90,14 @@ fun AgentsTab(nav: NavHostController, modifier: Modifier) {
                     "agent" -> {
                         val agent = agents.getValue(item.hostId to item.paneId!!)
                         val open = { nav.navigate(Routes.agent(agent.hostId, agent.paneId)) }
-                        if (item.card == null) AgentRow(agent, onClick = open) else CardSlice(item, index == 0) { WorkspaceAgentRow(agent, item, open) }
+                        val newAgent = { nav.navigate(Routes.newAgent(besideHost = agent.hostId, besidePane = agent.paneId)) }
+                        if (item.card == null) {
+                            AgentListRow(agent, LocalIos.current.background, open, newAgent) { AgentRow(agent) }
+                        } else {
+                            CardSlice(item, index == 0) {
+                                AgentListRow(agent, LocalIos.current.secondaryBackground, open, newAgent) { WorkspaceAgentRow(agent, item) }
+                            }
+                        }
                     }
                     else -> CardSlice(item, index == 0) { WorkspaceCardRow(item) }
                 }
@@ -128,14 +124,14 @@ fun FilterGlyph(filled: Boolean) {
             if (filled) Modifier.background(ios.label) else Modifier.border(1.6.dp, ios.label, CircleShape),
         ),
         contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Default.FilterList, null, Modifier.size(15.dp), tint = if (filled) ios.background else ios.label) }
+    ) { Icon(Glyphs.Line3HorizontalDecrease, null, Modifier.size(15.dp), tint = if (filled) ios.background else ios.label) }
 }
 
 /** The symbol of a list presentation (ConsoleListPresentationMode.systemImage). */
 fun modeIcon(mode: String) = when (mode) {
-    "grouped", "byHost" -> Icons.AutoMirrored.Filled.FormatIndentIncrease
-    "byWorkspace" -> Icons.Outlined.SpaceDashboard
-    else -> Icons.AutoMirrored.Filled.FormatListBulleted
+    "grouped", "byHost" -> Glyphs.ListBulletIndent
+    "byWorkspace" -> Glyphs.Rectangle3Group
+    else -> Glyphs.ListBullet
 }
 
 /** The Agents toolbar's capsule: Filter Agents, Presentation and New, as iOS's. */
@@ -190,14 +186,14 @@ private fun AgentsToolbar(list: AgentList?, nav: NavHostController) {
         }
         if (list?.offersNew != false) {
             Box {
-                GlassButton(Icons.Default.Add, "New") { menu = "new" }
+                GlassButton(Glyphs.Plus, "New") { menu = "new" }
                 IosMenu(
                     menu == "new", { menu = null },
                     listOf(
                         MenuSection(
                             listOfNotNull(
-                                MenuItem("New Agent", Icons.Default.Add) { nav.navigate(Routes.newAgent()) },
-                                MenuItem("New Terminal", Icons.Default.Terminal) { nav.navigate(Routes.newTerminal()) }
+                                MenuItem("New Agent", Glyphs.Plus) { nav.navigate(Routes.newAgent()) },
+                                MenuItem("New Terminal", Glyphs.Terminal) { nav.navigate(Routes.newTerminal()) }
                                     .takeIf { terminals?.offersNew == true },
                             ),
                         ),
@@ -251,7 +247,7 @@ private fun HostSectionHeader(item: ListItem) {
         Spacer(Modifier.weight(1f))
         StatusPills(item.pills)
         Icon(
-            Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp).rotate(if (item.collapsed) -90f else 0f),
+            Glyphs.ChevronDown, null, Modifier.size(18.dp).rotate(if (item.collapsed) -90f else 0f),
             tint = ios.secondaryLabel,
         )
     }
@@ -301,11 +297,7 @@ private fun CardSlice(item: ListItem, leadsList: Boolean, content: @Composable (
     }
 }
 
-private fun checkoutIcon(symbol: String) = when (symbol) {
-    "arrow.triangle.branch" -> Icons.AutoMirrored.Filled.CallSplit
-    "folder" -> Icons.Outlined.Folder
-    else -> Icons.Outlined.Book
-}
+private fun checkoutIcon(symbol: String) = glyph(symbol) ?: Glyphs.BookClosed
 
 /** A Workspace card's icon column (CardIconWidth). */
 private val CardIcon = 28.dp
@@ -331,7 +323,7 @@ private fun WorkspaceCardRow(item: ListItem) {
             verticalAlignment = Alignment.Top,
         ) {
             Box(Modifier.width(CardIcon).padding(top = 1.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Folder, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
+                Icon(Glyphs.Folder, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -343,7 +335,7 @@ private fun WorkspaceCardRow(item: ListItem) {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text("${item.count}", style = IosType.subheadline, color = ios.secondaryLabel)
-                Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(14.dp).rotate(if (item.collapsed) -90f else 0f), tint = ios.secondaryLabel)
+                Icon(Glyphs.ChevronDown, null, Modifier.size(14.dp).rotate(if (item.collapsed) -90f else 0f), tint = ios.secondaryLabel)
             }
         }
         "summary" -> Column(
@@ -383,12 +375,12 @@ private fun WorkspaceCardRow(item: ListItem) {
 
 /** An agent in a Workspace card: under its checkout's heading when it stands alone, its mark in the icon column. */
 @Composable
-private fun WorkspaceAgentRow(agent: Agent, item: ListItem, onClick: () -> Unit) {
+private fun WorkspaceAgentRow(agent: Agent, item: ListItem) {
     val ios = LocalIos.current
     val card = item.row ?: agent.card
     val heading = item.heading
     Column(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("agent-row").padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().testTag("agent-row").padding(vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (heading != null) {

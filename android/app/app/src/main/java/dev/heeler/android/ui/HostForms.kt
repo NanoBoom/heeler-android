@@ -16,11 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -222,7 +217,7 @@ fun AddHostScreen(onClose: () -> Unit, prefill: HostPrefill? = null) {
 
     FormScaffold(
         "New Host", snackbar,
-        navigation = { IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Cancel") } },
+        navigation = { IconButton(onClick = onClose) { Icon(Glyphs.Xmark, contentDescription = "Cancel") } },
     ) {
         StepIndicator(step)
         when (step) {
@@ -305,7 +300,7 @@ private fun FailureCard(summary: String, message: String, fields: HostFields) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                Icon(Glyphs.ExclamationmarkTriangleFill, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(8.dp))
                 Text(summary, style = MaterialTheme.typography.titleSmall)
             }
@@ -325,7 +320,7 @@ private fun FailureCard(summary: String, message: String, fields: HostFields) {
 private fun TrustStep(onboarding: Onboarding, onAnswer: (Boolean) -> Unit) {
     val fingerprint = onboarding.fingerprint ?: return
     val (copied, copy) = rememberCopyAction(fingerprint.printCommand)
-    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+    Icon(Glyphs.LockShield, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
     Text("Trust this Host?", style = MaterialTheme.typography.headlineSmall)
     Text("First connection to ${fingerprint.host}:${fingerprint.port}. Verify the fingerprint matches the Host's key before trusting.")
     Text("Key Fingerprint", style = MaterialTheme.typography.labelLarge)
@@ -422,7 +417,7 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit,
     val host = machine.primary
     FormScaffold(
         machine.title, snackbar,
-        navigation = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+        navigation = { IconButton(onClick = onBack) { Icon(Glyphs.ChevronLeft, "Back") } },
         actions = { TextButton(onClick = { nav.navigate(Routes.editHost(host.hostId)) }) { Text("Edit") } },
     ) {
         Text(machine.group.title, style = MaterialTheme.typography.titleLarge)
@@ -580,7 +575,7 @@ fun DeviceKeyScreen(onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     FormScaffold(
         "Device Key", snackbar,
-        navigation = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+        navigation = { IconButton(onClick = onBack) { Icon(Glyphs.ChevronLeft, "Back") } },
     ) {
         DeviceKeyLine(
             "The private key never leaves this device. Add this line to ~/.ssh/authorized_keys on Linux/macOS, " +

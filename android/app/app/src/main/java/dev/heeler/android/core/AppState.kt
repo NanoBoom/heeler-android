@@ -38,6 +38,9 @@ object AppState : HeelerListener {
     private val _machines = MutableStateFlow<List<Machine>>(emptyList())
     /** The Hosts as the Hosts list shows them, one per machine. */
     val machines: StateFlow<List<Machine>> = _machines.asStateFlow()
+    private val _hostSort = MutableStateFlow<HostSort?>(null)
+    /** Sort Hosts, while the list offers it. */
+    val hostSort: StateFlow<HostSort?> = _hostSort.asStateFlow()
     private val _onboarding = MutableStateFlow<Onboarding?>(null)
     val onboarding: StateFlow<Onboarding?> = _onboarding.asStateFlow()
     private val _console = MutableStateFlow<List<ConsoleHost>>(emptyList())
@@ -178,6 +181,9 @@ object AppState : HeelerListener {
                 val byId = records.associateBy { it.hostId }
                 _hosts.value = records
                 _machines.value = event.optJSONArray("machines").items { Parse.machine(it, byId) }.filterNotNull()
+                _hostSort.value = event.obj("sort")?.let { sort ->
+                    HostSort(sort.optString("order"), sort.optJSONArray("orders").items { it.optString("order") to it.optString("title") })
+                }
             }
             "onboarding" -> _onboarding.value = Parse.onboarding(event)
             "console" -> {

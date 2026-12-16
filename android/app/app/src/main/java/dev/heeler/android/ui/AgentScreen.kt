@@ -17,18 +17,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,11 +42,6 @@ import dev.heeler.android.core.Agent
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.ShellRow
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Tag
-import androidx.compose.material.icons.outlined.VerticalAlignTop
-import androidx.compose.material.icons.outlined.WebAsset
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.rememberCoroutineScope
@@ -87,7 +75,7 @@ private fun DetailHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (title != null) {
-            GlassCircle(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", onClick = onBack)
+            GlassCircle(Glyphs.ChevronLeft, "Back", onClick = onBack)
             GlassCapsule(Modifier.weight(1f)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(title, style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -104,15 +92,7 @@ private fun DetailHeader(
 /** The surface switch's glyph: a text bubble toward Chat, a code bubble toward the terminal. */
 @Composable
 private fun SurfaceGlyph(toChat: Boolean) {
-    val ios = LocalIos.current
-    if (toChat) {
-        Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(22.dp), tint = ios.label)
-    } else {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(22.dp), tint = ios.label)
-            Icon(Icons.Default.Code, null, Modifier.padding(bottom = 2.dp).size(11.dp), tint = ios.label)
-        }
-    }
+    Icon(if (toChat) Glyphs.TextBubble else Glyphs.CodeBubble, null, Modifier.size(22.dp), tint = LocalIos.current.label)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -179,8 +159,9 @@ fun AgentScreen(
         }
     }
 
-    // The terminal keeps its own black; Chat sits on the app's background.
-    Box(Modifier.fillMaxSize().background(if (showChat) ios.background else Color.Black)) {
+    // The terminal's theme runs up under the header; Chat sits on the app's background.
+    val palette = terminalPalette()
+    Box(Modifier.fillMaxSize().background(if (showChat) ios.background else palette.background)) {
         Column(Modifier.fillMaxSize()) {
             if (expanded) header(Modifier) else Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars))
             Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) {
@@ -200,8 +181,8 @@ fun AgentScreen(
                         hostId, paneId, agent = true, modifier = Modifier.fillMaxSize(),
                         above = {
                             // The status line takes the terminal's colors, as iOS's takes the terminal theme's.
-                            CompositionLocalProvider(LocalIos provides DarkIos) {
-                                agent?.let { AgentStatusLine(it, latency, modifier = Modifier.background(Color.Black).padding(vertical = 6.dp)) }
+                            CompositionLocalProvider(LocalIos provides if (palette.dark) DarkIos else LightIos) {
+                                agent?.let { AgentStatusLine(it, latency, modifier = Modifier.background(palette.background).padding(vertical = 6.dp)) }
                             }
                         },
                         below = switcher,
@@ -222,7 +203,7 @@ private fun AgentSubtitle(agent: Agent, modelLine: String?) {
         MarkGlyph(agent.mark, 12.dp, tint = quiet)
         agent.folder?.let {
             Text(" · ", fontSize = 12.sp, color = quiet)
-            Icon(Icons.Outlined.Folder, null, Modifier.size(12.dp), tint = quiet)
+            Icon(Glyphs.Folder, null, Modifier.size(12.dp), tint = quiet)
             Spacer(Modifier.width(3.dp))
             Text(it, fontSize = 12.sp, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         }
@@ -247,7 +228,7 @@ fun ShellScreen(hostId: String, paneId: String, workspaceId: String?, cwd: Strin
             modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (expanded) GlassCircle(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", onClick = onBack)
+            if (expanded) GlassCircle(Glyphs.ChevronLeft, "Back", onClick = onBack)
             Spacer(Modifier.weight(1f))
             ShellMoreMenu(hostId, row, expanded, onBack) {
                 expanded = !expanded
@@ -256,7 +237,7 @@ fun ShellScreen(hostId: String, paneId: String, workspaceId: String?, cwd: Strin
         }
     }
     // Expanded, the header sits above the output; folded, its "…" floats over it.
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(terminalPalette().background)) {
         Column(Modifier.fillMaxSize()) {
             if (expanded) header(Modifier) else Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars))
             TerminalSurface(
@@ -281,18 +262,18 @@ private fun ShellMoreMenu(hostId: String, row: ShellRow?, expanded: Boolean, onB
         IosMenu(
             open, { open = false },
             listOf(
-                MenuSection(listOf(MenuItem("Back to Console", Icons.AutoMirrored.Filled.ArrowBack, onClick = onBack))),
+                MenuSection(listOf(MenuItem("Back to Console", Glyphs.ChevronLeft, onClick = onBack))),
                 MenuSection(
                     listOfNotNull(
-                        row?.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Icons.Outlined.Tag, subtitle = id) { copyText(context, "Pane ID", id) } },
-                        MenuItem("Close Terminal", Icons.Outlined.Delete, destructive = true) { confirming = true }.takeIf { row?.closes == true },
+                        row?.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Glyphs.Number, subtitle = id) { copyText(context, "Pane ID", id) } },
+                        MenuItem("Close Terminal", Glyphs.Trash, destructive = true) { confirming = true }.takeIf { row?.closes == true },
                     ),
                     title = row?.title,
                 ),
                 MenuSection(
                     listOf(
-                        if (expanded) MenuItem("Collapse", Icons.Outlined.VerticalAlignTop, onClick = onToggleHeader)
-                        else MenuItem("Expand", Icons.Outlined.WebAsset, onClick = onToggleHeader),
+                        if (expanded) MenuItem("Collapse", Glyphs.MenubarArrowUpRectangle, onClick = onToggleHeader)
+                        else MenuItem("Expand", Glyphs.InsetFilledTopthirdRectangle, onClick = onToggleHeader),
                     ),
                 ),
             ),

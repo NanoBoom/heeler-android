@@ -3,6 +3,7 @@ package dev.heeler.android.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,64 +21,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Assignment
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.ArrowCircleUp
-import androidx.compose.material.icons.filled.ArrowOutward
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.HighlightOff
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.MarkChatRead
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.NoteAdd
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PanTool
-import androidx.compose.material.icons.filled.PauseCircle
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.QuestionAnswer
-import androidx.compose.material.icons.filled.RemoveCircleOutline
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.StopCircle
-import androidx.compose.material.icons.filled.SubdirectoryArrowRight
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -98,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.heeler.android.core.AppState
@@ -113,6 +76,7 @@ import dev.heeler.android.core.Tool
 import dev.heeler.android.core.ToolGroup
 import dev.heeler.android.core.TurnHeader
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 // Chat's timeline as iOS's ChatTimelineView and ChatRowView draw it: the
@@ -128,6 +92,9 @@ private val detailIndent = iconColumn + iconSpacing
 private class Openings(val ids: Set<String>, val toggle: (String) -> Unit) {
     operator fun contains(id: String) = id in ids
 }
+
+/** Chat's text, as iOS's "Small" Dynamic Type size sets it: body 15 sp for the system's 17. */
+private const val CHAT_TEXT_SCALE = 15f / 17f
 
 @Composable
 fun Timeline(chat: ChatState) {
@@ -171,15 +138,21 @@ fun Timeline(chat: ChatState) {
     val canGoEarlier by remember { derivedStateOf { listState.canScrollForward } }
     val turnOpen = openIds.any { id -> byId[id]?.kind == "turn" }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            Modifier.fillMaxSize().testTag("chat-timeline"),
-            state = listState,
-            reverseLayout = true,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
-        ) {
-            items(reversed, key = { it.first.id }) { (row, gap) ->
-                RowFrame(row, gap) {
-                    RowTextMenus(row.copyText, row.selectsInPlace) { TimelineRowView(chat, row, row.message?.let(messages::get), openings) }
+        // iOS sets the conversation two Dynamic Type steps below the system
+        // (ChatTextSettings.defaultSizeOffset): body 15 pt at the default
+        // size. Each text style shrinks by the same share here.
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * CHAT_TEXT_SCALE)) {
+            LazyColumn(
+                Modifier.fillMaxSize().testTag("chat-timeline"),
+                state = listState,
+                reverseLayout = true,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+            ) {
+                items(reversed, key = { it.first.id }) { (row, gap) ->
+                    RowFrame(row, gap) {
+                        RowTextMenus(row.copyText, row.selectsInPlace) { TimelineRowView(chat, row, row.message?.let(messages::get), openings) }
+                    }
                 }
             }
         }
@@ -311,7 +284,7 @@ private fun UserMessage(message: Message) {
     if (user?.shellCommand != null) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             CommandBubble("!", user.shellCommand)
-            StatusLabel(Icons.Default.Schedule, "Queued", ios.secondaryLabel)
+            StatusLabel(Glyphs.Clock, "Queued", ios.secondaryLabel)
         }
         return
     }
@@ -356,15 +329,15 @@ private fun PendingBubble(echo: PendingEcho) {
             Bubble(alpha) { Text(echo.text, style = IosType.body, color = ios.label) }
         }
         val status: Triple<ImageVector, String, Color>? = when (echo.state) {
-            "sending" -> Triple(Icons.Default.ArrowCircleUp, "Sending…", ios.secondaryLabel)
-            "queued" -> Triple(Icons.Default.Schedule, "Queued", ios.secondaryLabel)
-            "unconfirmed" -> Triple(Icons.Default.Schedule, "Sent. It hasn't appeared in the conversation yet.", ios.secondaryLabel)
-            "outcomeUnknown" -> Triple(Icons.Default.Warning, "May or may not have reached the Agent. Check the terminal.", ios.orange)
-            "failed" -> Triple(Icons.Default.Warning, "Not sent. ${echo.detail.orEmpty()}".trim(), ios.errorInk)
-            "notDelivered" -> Triple(Icons.Default.Warning, "Not delivered. The text is still in the Agent's input box.", ios.orange)
-            "discarded" -> Triple(Icons.Default.Warning, "Not delivered. It's no longer in the Agent's input box.", ios.orange)
-            "refused" -> Triple(Icons.Default.Info, echo.detail.orEmpty(), ios.secondaryLabel)
-            "misdirected" -> Triple(Icons.Default.Warning, "Sent, but the Agent recorded it in another session.", ios.orange)
+            "sending" -> Triple(Glyphs.ArrowUpCircle, "Sending…", ios.secondaryLabel)
+            "queued" -> Triple(Glyphs.Clock, "Queued", ios.secondaryLabel)
+            "unconfirmed" -> Triple(Glyphs.Clock, "Sent. It hasn't appeared in the conversation yet.", ios.secondaryLabel)
+            "outcomeUnknown" -> Triple(Glyphs.ExclamationmarkTriangle, "May or may not have reached the Agent. Check the terminal.", ios.orange)
+            "failed" -> Triple(Glyphs.ExclamationmarkTriangle, "Not sent. ${echo.detail.orEmpty()}".trim(), ios.errorInk)
+            "notDelivered" -> Triple(Glyphs.ExclamationmarkTriangle, "Not delivered. The text is still in the Agent's input box.", ios.orange)
+            "discarded" -> Triple(Glyphs.ExclamationmarkTriangle, "Not delivered. It's no longer in the Agent's input box.", ios.orange)
+            "refused" -> Triple(Glyphs.InfoCircle, echo.detail.orEmpty(), ios.secondaryLabel)
+            "misdirected" -> Triple(Glyphs.ExclamationmarkTriangle, "Sent, but the Agent recorded it in another session.", ios.orange)
             else -> null
         }
         status?.let { (icon, text, color) -> StatusLabel(icon, text, color, TextAlign.End) }
@@ -433,7 +406,7 @@ private fun duration(seconds: Double): String {
 @Composable
 private fun Chevron(open: Boolean, tint: Color) {
     Icon(
-        Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+        Glyphs.ChevronRight, null,
         Modifier.size(14.dp).rotate(if (open) 90f else 0f), tint = tint,
     )
 }
@@ -450,7 +423,7 @@ private fun GroupRow(group: ToolGroup, open: Boolean, toggle: () -> Unit) {
         Text(group.summary, style = IosType.subheadline, color = ios.secondaryLabel, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (group.added != null && group.removed != null) DiffBadge(group.added, group.removed)
         if (group.running) Spinner()
-        else if (group.failed > 0) StatusLabel(Icons.Default.HighlightOff, "${group.failed} failed", ios.errorInk)
+        else if (group.failed > 0) StatusLabel(Glyphs.XmarkCircle, "${group.failed} failed", ios.errorInk)
         Chevron(open, ios.secondaryLabel)
         Spacer(Modifier.weight(0.001f))
     }
@@ -482,20 +455,20 @@ private fun DiffBadge(added: Int, removed: Int) {
     )
 }
 
-/** ChatToolRow.icon: the call's kind as an SF Symbol's nearest Material icon. */
+/** ChatToolRow.icon: the call's kind as its SF Symbol. */
 private fun toolIcon(kind: String): ImageVector = when (kind) {
-    "command" -> Icons.Default.Terminal
-    "fileEdit" -> Icons.Default.Edit
-    "fileWrite" -> Icons.Default.NoteAdd
-    "fileRead" -> Icons.Default.Description
-    "search", "listing" -> Icons.Default.Search
-    "web" -> Icons.Default.Language
-    "agent" -> Icons.Default.SmartToy
-    "question" -> Icons.Default.QuestionAnswer
-    "todo" -> Icons.Default.Checklist
-    "mcp" -> Icons.Default.Extension
-    "image" -> Icons.Default.Image
-    else -> Icons.Default.Build
+    "command" -> Glyphs.Terminal
+    "fileEdit" -> Glyphs.Pencil
+    "fileWrite" -> Glyphs.DocBadgePlus
+    "fileRead" -> Glyphs.DocText
+    "search", "listing" -> Glyphs.Magnifyingglass
+    "web" -> Glyphs.Globe
+    "agent" -> Glyphs.Bot
+    "question" -> Glyphs.QuestionmarkBubble
+    "todo" -> Glyphs.Checklist
+    "mcp" -> Glyphs.PuzzlepieceExtension
+    "image" -> Glyphs.Photo
+    else -> Glyphs.WrenchAndScrewdriver
 }
 
 // MARK: The Agent's steps
@@ -510,7 +483,7 @@ private fun ReasoningRow(message: Message, open: Boolean, toggle: () -> Unit) {
             Modifier.fillMaxWidth().heightIn(min = 36.dp).rowTap(enabled = message.text.isNotEmpty(), onClick = toggle),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(iconSpacing),
         ) {
-            RowIcon(Icons.Default.Psychology)
+            RowIcon(Glyphs.Brain)
             Text(title, style = IosType.subheadline, color = ios.secondaryLabel)
             if (message.text.isNotEmpty()) Chevron(open, ios.secondaryLabel)
         }
@@ -569,7 +542,7 @@ private fun ToolDetails(chat: ChatState, tool: Tool) {
         tool.subtitle?.takeIf { it.isNotEmpty() }?.let {
             Text(it, style = IosType.caption, fontFamily = if (subtitleIsCode) FontFamily.Monospace else null, color = ios.secondaryLabel)
         }
-        tool.note?.takeIf { it.isNotEmpty() }?.let { StatusLabel(Icons.Outlined.ChatBubbleOutline, it, ios.secondaryLabel, style = IosType.footnote) }
+        tool.note?.takeIf { it.isNotEmpty() }?.let { StatusLabel(Glyphs.TextBubble, it, ios.secondaryLabel, style = IosType.footnote) }
         if (tool.questions.isNotEmpty()) QuestionsView(tool.questions)
         val output = tool.output
         when {
@@ -579,7 +552,7 @@ private fun ToolDetails(chat: ChatState, tool: Tool) {
             }
             output != null -> {
                 if (output.isNotEmpty()) OutputText(output)
-                if (tool.imageCount > 0) StatusLabel(Icons.Default.Image, if (tool.imageCount == 1) "1 image" else "${tool.imageCount} images", ios.secondaryLabel)
+                if (tool.imageCount > 0) StatusLabel(Glyphs.Photo, if (tool.imageCount == 1) "1 image" else "${tool.imageCount} images", ios.secondaryLabel)
                 val continuation = when (tool.outputRead) {
                     "loading" -> "Loading the full output…"
                     "failed", "unavailable" -> tool.outputReadMessage
@@ -619,22 +592,22 @@ private fun OutputText(text: String) {
 private fun StatusBadge(status: String, exitCode: Int?, cardAnswer: String?, notUpdating: Boolean) {
     val ios = LocalIos.current
     when {
-        status == "running" && notUpdating -> StatusLabel(Icons.Default.Schedule, "Running when last seen", ios.secondaryLabel)
+        status == "running" && notUpdating -> StatusLabel(Glyphs.Clock, "Running when last seen", ios.secondaryLabel)
         status == "running" -> Spinner()
-        status == "succeeded" && cardAnswer != "allowed" -> Icon(Icons.Default.Check, "Done", Modifier.size(13.dp), tint = ios.secondaryLabel)
-        cardAnswer == "stopped" -> StatusLabel(Icons.Default.StopCircle, "Stopped", ios.secondaryLabel)
+        status == "succeeded" && cardAnswer != "allowed" -> Icon(Glyphs.Checkmark, "Done", Modifier.size(13.dp), tint = ios.secondaryLabel)
+        cardAnswer == "stopped" -> StatusLabel(Glyphs.StopCircle, "Stopped", ios.secondaryLabel)
         else -> {
             val (icon, label, color) = when (status) {
-                "awaitingApproval" -> Triple(Icons.Default.PanTool, "Waiting", ios.orange)
-                "succeeded" -> Triple(Icons.Default.Check, "Allowed", ios.secondaryLabel)
-                "failed" -> Triple(Icons.Default.HighlightOff, exitCode?.let { "Exit $it" } ?: "Failed", ios.errorInk)
-                "declined" -> Triple(Icons.Default.Block, "Declined", ios.orange)
-                "interrupted" -> Triple(Icons.Default.StopCircle, "Interrupted", ios.secondaryLabel)
-                "notCompleted" -> Triple(Icons.Default.RemoveCircleOutline, "Not completed", ios.secondaryLabel)
-                "noResult" -> Triple(Icons.Default.RemoveCircleOutline, "No result", ios.secondaryLabel)
-                "started" -> Triple(Icons.Default.ArrowOutward, "Started", ios.secondaryLabel)
-                "chatInstead" -> Triple(Icons.Default.Forum, "Chat Instead", ios.secondaryLabel)
-                else -> Triple(Icons.Default.Info, status, ios.secondaryLabel)
+                "awaitingApproval" -> Triple(Glyphs.HandRaised, "Waiting", ios.orange)
+                "succeeded" -> Triple(Glyphs.Checkmark, "Allowed", ios.secondaryLabel)
+                "failed" -> Triple(Glyphs.XmarkCircle, exitCode?.let { "Exit $it" } ?: "Failed", ios.errorInk)
+                "declined" -> Triple(Glyphs.Nosign, "Declined", ios.orange)
+                "interrupted" -> Triple(Glyphs.StopCircle, "Interrupted", ios.secondaryLabel)
+                "notCompleted" -> Triple(Glyphs.MinusCircle, "Not completed", ios.secondaryLabel)
+                "noResult" -> Triple(Glyphs.MinusCircle, "No result", ios.secondaryLabel)
+                "started" -> Triple(Glyphs.ArrowUpForwardCircle, "Started", ios.secondaryLabel)
+                "chatInstead" -> Triple(Glyphs.BubbleLeftAndBubbleRight, "Chat Instead", ios.secondaryLabel)
+                else -> Triple(Glyphs.InfoCircle, status, ios.secondaryLabel)
             }
             StatusLabel(icon, label, color)
         }
@@ -713,7 +686,7 @@ private fun SubagentRow(tool: Tool, open: Boolean, toggle: () -> Unit) {
             Modifier.fillMaxWidth().heightIn(min = 36.dp).rowTap(enabled = expandable, onClick = toggle),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(iconSpacing),
         ) {
-            RowIcon(Icons.Default.SmartToy)
+            RowIcon(Glyphs.Bot)
             Text(subagent.title, style = IosType.subheadline, color = ios.secondaryLabel, maxLines = if (open) Int.MAX_VALUE else 2)
             if (expandable) Chevron(open, ios.secondaryLabel)
         }
@@ -738,12 +711,12 @@ private fun PlanRow(message: Message) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.AutoMirrored.Filled.Assignment, null, Modifier.size(16.dp), tint = ios.secondaryLabel)
+            Icon(Glyphs.ListBulletClipboard, null, Modifier.size(16.dp), tint = ios.secondaryLabel)
             Text("Plan", style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel, modifier = Modifier.weight(1f))
             plan?.let { StatusBadge(it.status, null, it.cardAnswer, false) }
         }
         SelectionContainer { MarkdownView(message.blocks) }
-        plan?.note?.takeIf { it.isNotEmpty() }?.let { StatusLabel(Icons.Outlined.ChatBubbleOutline, it, ios.secondaryLabel, style = IosType.footnote) }
+        plan?.note?.takeIf { it.isNotEmpty() }?.let { StatusLabel(Glyphs.TextBubble, it, ios.secondaryLabel, style = IosType.footnote) }
     }
 }
 
@@ -757,34 +730,34 @@ private fun QuestionsView(questions: List<Question>) {
                 question.header?.takeIf { it.isNotEmpty() }?.let { Text(it, style = IosType.caption, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel) }
                 Text(question.text, style = IosType.subheadline, color = ios.label)
                 when {
-                    question.answer != null -> StatusLabel(Icons.Default.SubdirectoryArrowRight, question.answer, ios.label, style = IosType.subheadline.copy(fontWeight = FontWeight.Medium))
+                    question.answer != null -> StatusLabel(Glyphs.ArrowTurnDownRight, question.answer, ios.label, style = IosType.subheadline.copy(fontWeight = FontWeight.Medium))
                     question.queuedAnswer != null -> {
-                        StatusLabel(Icons.Default.Schedule, question.queuedAnswer, ios.label, style = IosType.subheadline.copy(fontWeight = FontWeight.Medium))
+                        StatusLabel(Glyphs.Clock, question.queuedAnswer, ios.label, style = IosType.subheadline.copy(fontWeight = FontWeight.Medium))
                         Text("Queued. Codex sends it after its next tool call.", style = IosType.caption, color = ios.secondaryLabel)
                     }
-                    question.skipped -> StatusLabel(Icons.Default.SubdirectoryArrowRight, "Skipped", ios.secondaryLabel, style = IosType.subheadline)
+                    question.skipped -> StatusLabel(Glyphs.ArrowTurnDownRight, "Skipped", ios.secondaryLabel, style = IosType.subheadline)
                 }
             }
         }
     }
 }
 
-/** ChatNoticeRow's symbols, as their nearest Material icons. */
+/** ChatNoticeRow's symbols. */
 private fun noticeIcon(kind: String): ImageVector = when (kind) {
-    "shellCommand" -> Icons.Default.Terminal
-    "pythonCommand" -> Icons.Default.Code
-    "taskNotification" -> Icons.Default.Notifications
-    "interrupted" -> Icons.Default.StopCircle
-    "stopped" -> Icons.Default.PauseCircle
-    "error", "warning" -> Icons.Default.Warning
-    "modelChange" -> Icons.Default.Memory
-    "planMode" -> Icons.AutoMirrored.Filled.Assignment
-    "hook" -> Icons.Default.Link
-    "review" -> Icons.Default.Visibility
-    "answered" -> Icons.Default.MarkChatRead
-    "scheduledTask" -> Icons.Default.History
-    "command" -> Icons.Default.Code
-    else -> Icons.Default.Info
+    "shellCommand" -> Glyphs.Terminal
+    "pythonCommand" -> Glyphs.ChevronLeftForwardslashChevronRight
+    "taskNotification" -> Glyphs.Bell
+    "interrupted" -> Glyphs.StopCircle
+    "stopped" -> Glyphs.PauseCircle
+    "error", "warning" -> Glyphs.ExclamationmarkTriangle
+    "modelChange" -> Glyphs.Cpu
+    "planMode" -> Glyphs.ListBulletClipboard
+    "hook" -> Glyphs.Link
+    "review" -> Glyphs.Eye
+    "answered" -> Glyphs.CheckmarkBubble
+    "scheduledTask" -> Glyphs.ClockArrowCirclepath
+    "command" -> Glyphs.SlashCircle
+    else -> Glyphs.InfoCircle
 }
 
 /** A notice: a command the user ran as their message, else a line with its symbol and a detail cut at 6 lines (ChatNoticeRow). */
@@ -801,7 +774,7 @@ private fun NoticeRow(notice: NoticeInfo, open: Boolean, toggle: () -> Unit) {
                 Text(notice.command, style = IosType.body, fontFamily = FontFamily.Monospace, color = ios.accent)
             }
             notice.kind == "information" -> Row(horizontalArrangement = Arrangement.spacedBy(iconSpacing), verticalAlignment = Alignment.CenterVertically) {
-                RowIcon(Icons.Default.Info, 13.dp)
+                RowIcon(Glyphs.InfoCircle, 13.dp)
                 Text(notice.title, style = IosType.footnote, color = color)
             }
             else -> Row(Modifier.heightIn(min = 20.dp), horizontalArrangement = Arrangement.spacedBy(iconSpacing), verticalAlignment = Alignment.CenterVertically) {
@@ -829,7 +802,7 @@ private fun NoticeRow(notice: NoticeInfo, open: Boolean, toggle: () -> Unit) {
                     text()
                     if (collapsible) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (open) "Collapse" else "Expand", style = IosType.caption2, fontWeight = FontWeight.Medium, color = ios.secondaryLabel)
-                        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(12.dp).rotate(if (open) 180f else 0f), tint = ios.secondaryLabel)
+                        Icon(Glyphs.ChevronDown, null, Modifier.size(12.dp).rotate(if (open) 180f else 0f), tint = ios.secondaryLabel)
                     }
                 }
             } else {

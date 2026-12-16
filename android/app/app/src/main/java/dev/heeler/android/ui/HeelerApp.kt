@@ -5,14 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Column
@@ -188,10 +183,10 @@ private fun Home(nav: NavHostController) {
                 tab,
                 icons = {
                     when (it) {
-                        HomeTab.AGENTS -> Icons.Default.AutoAwesome
-                        HomeTab.TERMINALS -> Icons.Default.Terminal
-                        HomeTab.USAGE -> Icons.Default.BarChart
-                        HomeTab.HOSTS -> Icons.Default.Dns
+                        HomeTab.AGENTS -> Glyphs.Sparkles
+                        HomeTab.TERMINALS -> Glyphs.AppleTerminal
+                        HomeTab.USAGE -> Glyphs.ChartBarXaxis
+                        HomeTab.HOSTS -> Glyphs.ServerRack
                     }
                 },
                 onSelect = { tab = it },

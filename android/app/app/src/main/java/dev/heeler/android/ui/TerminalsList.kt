@@ -24,15 +24,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -46,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -145,7 +143,7 @@ private fun TerminalsToolbar(list: TerminalList?, nav: NavHostController) {
                 ),
             )
         }
-        if (list?.offersNew != false) GlassButton(Icons.Default.Add, "New Terminal") { nav.navigate(Routes.newTerminal()) }
+        if (list?.offersNew != false) GlassButton(Glyphs.Plus, "New Terminal") { nav.navigate(Routes.newTerminal()) }
     }
 }
 
@@ -170,7 +168,7 @@ private fun TerminalHostHeader(item: TerminalListItem) {
             )
         }
         item.running?.let { RunningBadge(it, command = false) }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp).rotate(if (item.collapsed) 0f else 90f), tint = ios.secondaryLabel)
+        Icon(Glyphs.ChevronRight, null, Modifier.size(18.dp).rotate(if (item.collapsed) 0f else 90f), tint = ios.secondaryLabel)
     }
 }
 
@@ -192,7 +190,7 @@ private fun TerminalWorkspaceHeader(item: TerminalListItem) {
         item.detail?.let { Text(it, style = IosType.subheadline, color = ios.tertiaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
         item.running?.let { RunningBadge(it, command = false) }
         Spacer(Modifier.weight(1f))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp).rotate(if (item.collapsed) 0f else 90f), tint = ios.secondaryLabel)
+        Icon(Glyphs.ChevronRight, null, Modifier.size(18.dp).rotate(if (item.collapsed) 0f else 90f), tint = ios.secondaryLabel)
     }
 }
 
@@ -219,7 +217,7 @@ private fun TerminalWorkspaceCard(item: TerminalListItem, nav: NavHostController
     InsetCard(Modifier.padding(bottom = 8.dp)) {
         item.terminals.forEachIndexed { index, row ->
             if (index > 0) RowSeparator(start = 62.dp)
-            ShellRowView(row) { nav.navigate(Routes.shell(row.hostId, row.paneId)) }
+            ShellListRow(row, item.workspaceId, nav)
         }
         if (item.newTerminal) {
             if (item.terminals.isNotEmpty()) RowSeparator(start = 62.dp)
@@ -236,21 +234,94 @@ private fun TerminalWorkspaceCard(item: TerminalListItem, nav: NavHostController
     }
 }
 
+/**
+ * A shell's row with iOS's context menu (New Terminal Here, Copy Path, Rename
+ * Tab, Copy Pane ID, and the close) and its swipe to close, each asking first.
+ */
 @Composable
-private fun ShellRowView(row: ShellRow, onClick: () -> Unit) {
+private fun ShellListRow(row: ShellRow, workspaceId: String?, nav: NavHostController) {
+    val ios = LocalIos.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var renaming by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val close = row.close
+    ActionRow(
+        background = ios.card,
+        onClick = { nav.navigate(Routes.shell(row.hostId, row.paneId)) },
+        trailing = listOfNotNull(close?.let { SwipeAction("Close", Glyphs.Trash, ios.red) { closing = true } }),
+        menu = listOf(
+            MenuSection(
+                listOfNotNull(
+                    row.cwd?.takeIf { row.newHere && workspaceId != null }?.let { cwd ->
+                        MenuItem("New Terminal Here", Glyphs.PlusRectangle) { nav.navigate(Routes.shell(row.hostId, NEW_TERMINAL, workspaceId, cwd)) }
+                    },
+                    row.cwd?.let { cwd -> MenuItem("Copy Path", Glyphs.DocOnDoc) { copyText(context, "Path", cwd) } },
+                    row.renameTab?.let { MenuItem("Rename Tab", Glyphs.RectangleAndPencilAndEllipsis) { renaming = true } },
+                    row.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Glyphs.Number, subtitle = id) { copyText(context, "Pane ID", id) } },
+                ),
+                title = row.menuTitle,
+            ),
+            MenuSection(listOfNotNull(close?.let { MenuItem(it.title, Glyphs.Trash, destructive = true) { closing = true } })),
+        ),
+    ) { ShellRowView(row) }
+    val rename = row.renameTab
+    if (renaming && rename != null) {
+        IosTextPrompt(
+            title = "Rename Tab", initial = rename.value, placeholder = "Tab name", hint = rename.hint, allowsEmpty = false,
+            onSave = { name ->
+                try {
+                    AppState.request("terminal.renameTab", JSONObject().put("hostId", row.hostId).put("paneId", row.paneId).put("name", name))
+                    null
+                } catch (error: BridgeException) {
+                    error.message
+                }
+            },
+            onDismiss = { renaming = false },
+        )
+    }
+    if (closing && close != null) {
+        IosConfirmation(
+            close.question, close.message, close.title,
+            onConfirm = {
+                closing = false
+                scope.launch {
+                    try {
+                        AppState.request("terminal.closeRow", JSONObject().put("hostId", row.hostId).put("paneId", row.paneId))
+                    } catch (error: BridgeException) {
+                        failure = error.message
+                    }
+                }
+            },
+            onDismiss = { closing = false },
+        )
+    }
+    failure?.let {
+        AlertDialog(
+            onDismissRequest = { failure = null },
+            title = { Text("Couldn't Close Terminal") },
+            text = { Text(it) },
+            confirmButton = { TextButton(onClick = { failure = null }) { Text("OK") } },
+        )
+    }
+}
+
+@Composable
+private fun ShellRowView(row: ShellRow) {
     val ios = LocalIos.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("terminal-row").padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().testTag("terminal-row").padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(ios.tertiaryFill), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Terminal, null, Modifier.size(17.dp), tint = ios.secondaryLabel)
+            Icon(Glyphs.Terminal, null, Modifier.size(17.dp), tint = ios.secondaryLabel)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    row.title, style = IosType.subheadline, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium,
+                    row.title, style = IosType.subheadline, fontFamily = TerminalFont, fontWeight = FontWeight.Medium,
                     color = ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 row.command?.let { RunningBadge(it, command = true) }
@@ -270,7 +341,7 @@ private fun NewTerminalRow(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Add, null, Modifier.size(20.dp), tint = ios.secondaryLabel)
+            Icon(Glyphs.Plus, null, Modifier.size(20.dp), tint = ios.secondaryLabel)
         }
         Spacer(Modifier.width(12.dp))
         Text("New Terminal", style = IosType.subheadline, color = ios.secondaryLabel)
@@ -383,7 +454,7 @@ fun NewTerminalScreen(hostId: String?, workspaceId: String?, onClose: () -> Unit
                     if (directory.isEmpty()) {
                         RowDivider()
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Home, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
+                            Icon(Glyphs.House, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
                             Spacer(Modifier.width(10.dp))
                             Text("Directory: the Host's home directory", style = IosType.callout, color = ios.secondaryLabel)
                         }

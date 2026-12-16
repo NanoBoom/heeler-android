@@ -50,8 +50,9 @@ APK 从 GitHub 的 Releases 页下载最新的 `android-v*` 版本：<https://gi
 ## 5. 日常使用
 
 - **Agents 页**：所有主机上的 Agent，被阻塞（需要你处理）的排在最前面。下拉可以刷新、重连。
-- **终端**：点进 Agent 就是它的真实终端。下方两排扩展键：ESC、⇧TAB、HOME、↑、END、PGUP 和 TAB、CTRL、ALT、←、↓、→、PGDN。双指缩放可以调整字号。
+- **终端**：点进 Agent 就是它的真实终端，配色、字体（JetBrains Mono）和闪烁的方块光标与 iOS 版默认一致，跟随系统的浅色和深色。下方一排扩展键，前面和 iOS 版相同：Esc、Tab、⇧Tab、↑、↓、←、→、Backspace；往左滑还有 Ctrl、Alt、Home、End、PgUp、PgDn、/；Enter 固定在最右。双指缩放可以调整字号。
 - **Terminals 页**：看普通 shell，也可以点 **New Terminal** 新开一个。
+- **长按和滑动**：和 iOS 版一样，Agent、终端和主机的行都可以长按出菜单（置顶、重命名、复制路径、关闭、编辑、删除等），向左滑出关闭或删除，Agent 向右滑出置顶。关闭和删除前都会先确认。
 - **Chat**：在终端右上角点 **Show Chat**。可以看完整对话、发消息；Agent 被阻塞等你确认时，输入框的位置会变成选项卡片，直接点选即可。
 - **Usage 页**：Claude Code、Codex、Antigravity 的用量上限和重置时间，近 30 天的 token 用量和估算费用，按天的图表和日历。可以切换看全部主机或某一台。
   - 数据从电脑上读：Herdr TUI 要装 Heeler 插件；Herdr Core（Herdr 桌面版）和 tmux 要装 **Host Helper**。

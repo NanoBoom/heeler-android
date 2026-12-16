@@ -46,6 +46,17 @@ enum class Tone { CONNECTED, PENDING, PAUSED, RECONNECTING, WARNING, UNAVAILABLE
 
 data class MachineServer(val hostId: String, val label: String, val tone: Tone, val offersRetry: Boolean, val isDialing: Boolean)
 
+/** Sort Hosts: the [order] in use and the [orders] to pick from, each with its title. */
+data class HostSort(val order: String, val orders: List<Pair<String, String>>)
+
+/** A Hosts list row's chip: a Server's state, a muted count (no [tone]), or a Server [found] and off. */
+data class ServerChip(val text: String, val tone: Tone?, val found: Boolean)
+
+/** One figure of a Host's CPU, memory and disk line; [symbol] is its SF Symbol. */
+data class HostMetric(val symbol: String, val text: String, val level: MetricLevel, val spoken: String)
+
+enum class MetricLevel { NORMAL, HIGH, CRITICAL }
+
 /**
  * One Host on the Hosts list: its records and the row the bridge computed
  * for it as iOS does (BRIDGE.md, `hosts`, `machines`).
@@ -60,6 +71,8 @@ data class Machine(
     val isProblem: Boolean,
     val trailing: String?,
     val servers: List<MachineServer>,
+    val chips: List<ServerChip>,
+    val metrics: List<HostMetric>,
 ) {
     val primary get() = records.first()
     val hostId get() = primary.hostId
@@ -141,6 +154,8 @@ data class AgentMenu(
     val renameWorkspace: RenameOffer?,
     val newAgent: Boolean,
     val close: String?,
+    /** The list row's swipe button for [close]: "Close", or "Remove". */
+    val swipeClose: String?,
 )
 
 /** The Agents list as the bridge lays it out (BRIDGE.md, `agentList`). */
@@ -205,7 +220,16 @@ data class TerminalList(
 data class ShellRow(
     val hostId: String, val paneId: String, val title: String, val subtitle: String, val command: String?,
     val copyPaneId: String?, val closes: Boolean,
+    /** The row's context menu: its title, Copy Path's folder, New Terminal Here, Rename Tab, and the list's close. */
+    val menuTitle: String = "",
+    val cwd: String? = null,
+    val newHere: Boolean = false,
+    val renameTab: RenameOffer? = null,
+    val close: CloseOffer? = null,
 )
+
+/** A close the list asks about first: the item's [title], then [question] and [message]. */
+data class CloseOffer(val title: String, val question: String, val message: String)
 
 /** A By Host header (`host`) or a workspace's header and card (`workspace`). */
 data class TerminalListItem(
@@ -501,6 +525,12 @@ object Parse {
                     it.optBoolean("offersRetry"), it.optBoolean("isDialing"),
                 )
             },
+            chips = o.optJSONArray("chips").items {
+                ServerChip(it.optString("text"), it.str("tone")?.let { tone -> wireEnum(tone, Tone.PENDING) }, it.optBoolean("found"))
+            },
+            metrics = o.optJSONArray("metrics").items {
+                HostMetric(it.optString("symbol"), it.optString("text"), wireEnum(it.str("level"), MetricLevel.NORMAL), it.optString("spoken"))
+            },
         )
     }
 
@@ -579,6 +609,7 @@ object Parse {
         renameWorkspace = rename(o?.obj("renameWorkspace")),
         newAgent = o?.optBoolean("newAgent") == true,
         close = o?.str("close"),
+        swipeClose = o?.str("swipeClose"),
     )
 
     private fun statuses(a: JSONArray?) = a.strings().map { wireEnum(it, AgentStatus.UNKNOWN) }
@@ -677,6 +708,9 @@ object Parse {
                     ShellRow(
                         hostId, it.optString("paneId"), it.optString("title"), it.optString("subtitle"), it.str("command"),
                         it.str("copyPaneId"), it.optBoolean("closes"),
+                        menuTitle = it.optString("menuTitle"), cwd = it.str("cwd"), newHere = it.optBoolean("newHere"),
+                        renameTab = rename(it.obj("renameTab")),
+                        close = it.obj("close")?.let { c -> CloseOffer(c.optString("title"), c.optString("question"), c.optString("message")) },
                     )
                 },
             )

@@ -1,11 +1,5 @@
 package dev.heeler.android.ui
 
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import dev.heeler.android.core.Tone
 import android.content.ClipboardManager
 import android.content.Context
 import android.util.Log
@@ -13,25 +7,30 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,7 +45,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -68,6 +69,8 @@ import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.HeelerCore
 import dev.heeler.android.core.TerminalState
 import dev.heeler.android.core.TerminalStatus
+import dev.heeler.android.core.Tone
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -158,6 +161,12 @@ private class Modifiers {
 private var fontSizePx = 0
 
 /**
+ * The terminal's text size in dp: as many columns across a phone as the iOS
+ * terminal shows (about 6.3 points a cell, JetBrains Mono's cell being 0.6 em).
+ */
+private const val TERMINAL_FONT_SIZE = 10.5f
+
+/**
  * A pane's terminal with the key strip under it. [above] sits between the
  * output and the keys (the agent's status line); [below] under the keys
  * (the agent switcher), given whether the keyboard is up and a toggle for it.
@@ -179,9 +188,13 @@ fun TerminalSurface(
     val terminals by AppState.terminals.collectAsState()
     val state = remote.number?.let { terminals[it] }
     var view by remember { mutableStateOf<TerminalView?>(null) }
+    // Before the view below makes its emulator, which copies the scheme.
+    val palette = terminalPalette()
+    remember(palette) { palette.install() }
 
     DisposableEffect(remote) {
         onDispose {
+            view?.setTerminalCursorBlinkerState(false, true)
             remote.close()
             // The keyboard belongs to the terminal view; leaving the screen must take it along.
             // The terminal view is detached by now, so use the window's token.
@@ -190,10 +203,18 @@ fun TerminalSurface(
     }
 
     Column(modifier) {
-        Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
+        Box(Modifier.weight(1f).fillMaxWidth().background(palette.background)) {
             AndroidView(
                 factory = { ctx -> makeTerminalView(ctx, remote, modifiers).also { view = it } },
                 modifier = Modifier.fillMaxSize().testTag("terminal-view"),
+                update = { terminal ->
+                    // The appearance changed under a running emulator: repaint it in the new theme.
+                    if (terminal.tag != palette) {
+                        terminal.tag = palette
+                        terminal.mEmulator?.mColors?.reset()
+                        terminal.invalidate()
+                    }
+                },
             )
             StatusOverlay(state, remote, agent)
         }
@@ -217,7 +238,7 @@ fun TerminalSurface(
 private fun makeTerminalView(context: Context, remote: RemoteTerminal, modifiers: Modifiers): TerminalView {
     val view = TerminalView(context, null)
     view.id = R.id.terminal_view
-    if (fontSizePx == 0) fontSizePx = (10 * context.resources.displayMetrics.density).toInt()
+    if (fontSizePx == 0) fontSizePx = (TERMINAL_FONT_SIZE * context.resources.displayMetrics.density).roundToInt()
     var describing = false
     val sessionClient = object : TerminalSessionClient {
         override fun onTextChanged(changedSession: TerminalSession) {
@@ -243,7 +264,9 @@ private fun makeTerminalView(context: Context, remote: RemoteTerminal, modifiers
         }
         override fun onBell(session: TerminalSession) {}
         override fun onColorsChanged(session: TerminalSession) = view.invalidate()
-        override fun onTerminalCursorStateChange(state: Boolean) {}
+        override fun onTerminalCursorStateChange(state: Boolean) {
+            view.setTerminalCursorBlinkerState(state, true)
+        }
         override fun getTerminalCursorStyle(): Int = TerminalEmulator.DEFAULT_TERMINAL_CURSOR_STYLE
         override fun logError(tag: String?, message: String?) { Log.e(tag, message.orEmpty()) }
         override fun logWarn(tag: String?, message: String?) { Log.w(tag, message.orEmpty()) }
@@ -281,7 +304,9 @@ private fun makeTerminalView(context: Context, remote: RemoteTerminal, modifiers
         override fun readShiftKey() = false
         override fun readFnKey() = false
         override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession) = false
-        override fun onEmulatorSet() {}
+        override fun onEmulatorSet() {
+            view.setTerminalCursorBlinkerState(true, true)
+        }
         override fun logError(tag: String?, message: String?) { Log.e(tag, message.orEmpty()) }
         override fun logWarn(tag: String?, message: String?) { Log.w(tag, message.orEmpty()) }
         override fun logInfo(tag: String?, message: String?) {}
@@ -290,7 +315,11 @@ private fun makeTerminalView(context: Context, remote: RemoteTerminal, modifiers
         override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) { Log.e(tag, message, e) }
         override fun logStackTrace(tag: String?, e: Exception?) { Log.e(tag, "", e) }
     })
+    // The size makes the renderer, which the face then replaces.
     view.setTextSize(fontSizePx)
+    view.setTypeface(terminalTypeface(context))
+    // A blinking block, as Ghostty's cursor is by default (600 ms).
+    view.setTerminalCursorBlinkerRate(600)
     view.attachSession(remote.session)
     view.isFocusable = true
     view.isFocusableInTouchMode = true
@@ -298,12 +327,17 @@ private fun makeTerminalView(context: Context, remote: RemoteTerminal, modifiers
     return view
 }
 
-/** The keys the soft keyboard lacks, in the order of iOS's shortcut strip; Ctrl and Alt apply to the next key. */
-private enum class ExtraKey(val title: String, val width: Int) {
-    ESC("Esc", 38), TAB("Tab", 38), SHIFT_TAB("⇧Tab", 46), CTRL("Ctrl", 42), ALT("Alt", 38),
-    UP("↑", 30), DOWN("↓", 30), LEFT("←", 30), RIGHT("→", 30),
+/**
+ * The keys the soft keyboard lacks: iOS's shortcut strip first, in its order
+ * and widths (InputShortcutStripPresentation), then the keys iOS keeps on its
+ * full keyboard; Enter stays pinned at the end. Ctrl and Alt apply to the next key.
+ */
+private enum class ExtraKey(val title: String, val width: Int, val glyph: ImageVector? = null) {
+    ESC("Esc", 38), TAB("Tab", 38), SHIFT_TAB("⇧Tab", 46),
+    UP("Up", 30, Glyphs.ArrowUp), DOWN("Down", 30, Glyphs.ArrowDown), LEFT("Left", 30, Glyphs.ArrowLeft), RIGHT("Right", 30, Glyphs.ArrowRight),
+    BACKSPACE("Backspace", 72), CTRL("Ctrl", 42), ALT("Alt", 38),
     HOME("Home", 48), END("End", 42), PAGE_UP("PgUp", 48), PAGE_DOWN("PgDn", 48), SLASH("/", 30),
-    BACKSPACE("Backspace", 72), ENTER("Enter", 46);
+    ENTER("Enter", 42);
 
     fun send(view: TerminalView, modifiers: Modifiers) {
         if (this == CTRL) { modifiers.ctrl = !modifiers.ctrl; return }
@@ -330,33 +364,46 @@ private enum class ExtraKey(val title: String, val width: Int) {
     }
 }
 
-/** iOS's input shortcut strip: one scrolling row of key caps. */
+/** iOS's input shortcut strip: one scrolling row of key caps, Enter pinned after it. */
 @Composable
 private fun ExtraKeys(modifiers: Modifiers, onKey: (ExtraKey) -> Unit) {
     val ios = LocalIos.current
     Column(Modifier.fillMaxWidth().background(ios.secondaryBackground)) {
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(ios.separator))
-        Row(
-            Modifier.fillMaxWidth().height(44.dp).horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ExtraKey.entries.forEach { key ->
-                val armed = (key == ExtraKey.CTRL && modifiers.ctrl) || (key == ExtraKey.ALT && modifiers.alt)
-                Box(
-                    Modifier
-                        .widthIn(min = key.width.dp)
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (armed) ios.accent else ios.secondaryFill)
-                        .testTag("key-${key.name.lowercase()}")
-                        .clickable { onKey(key) }
-                        .padding(horizontal = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(key.title, color = if (armed) Color.White else ios.label, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                }
+        Row(Modifier.fillMaxWidth().height(44.dp).padding(start = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ExtraKey.entries.filter { it != ExtraKey.ENTER }.forEach { KeyCap(it, modifiers, onKey) }
             }
+            Spacer(Modifier.width(4.dp))
+            KeyCap(ExtraKey.ENTER, modifiers, onKey)
+        }
+    }
+}
+
+@Composable
+private fun KeyCap(key: ExtraKey, modifiers: Modifiers, onKey: (ExtraKey) -> Unit) {
+    val ios = LocalIos.current
+    val armed = (key == ExtraKey.CTRL && modifiers.ctrl) || (key == ExtraKey.ALT && modifiers.alt)
+    val ink = if (armed) Color.White else ios.label
+    Box(
+        Modifier
+            .widthIn(min = key.width.dp)
+            .height(30.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (armed) ios.accent else ios.secondaryFill)
+            .testTag("key-${key.name.lowercase()}")
+            .clickable { onKey(key) }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (key.glyph != null) {
+            Icon(key.glyph, key.title, Modifier.size(15.dp), tint = ink)
+        } else {
+            Text(key.title, color = ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

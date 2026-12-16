@@ -25,15 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
-import androidx.compose.material.icons.filled.ArrowCircleUp
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -102,8 +93,8 @@ fun HostHelperSection(hostId: String, opensSheet: Boolean) {
         Text(row.value, style = IosType.body, color = ios.secondaryLabel, maxLines = 1, modifier = Modifier.testTag("helper.value"))
         when (row.mark) {
             "progress" -> CircularProgressIndicator(Modifier.padding(start = 6.dp).size(16.dp), strokeWidth = 2.dp, color = ios.secondaryLabel)
-            "update" -> Icon(Icons.Default.ArrowCircleUp, "Update available", Modifier.padding(start = 6.dp).size(20.dp), tint = ios.accent)
-            "warning" -> Icon(Icons.Outlined.WarningAmber, null, Modifier.padding(start = 6.dp).size(20.dp), tint = ios.orange)
+            "update" -> Icon(Glyphs.ArrowUpCircle, "Update available", Modifier.padding(start = 6.dp).size(20.dp), tint = ios.accent)
+            "warning" -> Icon(Glyphs.ExclamationmarkTriangleFill, null, Modifier.padding(start = 6.dp).size(20.dp), tint = ios.orange)
         }
     }
     // So the sheet's last rows scroll clear of the navigation bar, measured in
@@ -136,7 +127,7 @@ private fun HostHelperSheet(hostId: String, sheet: HostHelperSheetState, navigat
                                 .padding(horizontal = 4.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.size(28.dp), tint = ios.accent)
+                            Icon(Glyphs.ChevronLeft, null, Modifier.size(28.dp), tint = ios.accent)
                             Text(back, style = IosType.body, color = ios.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(96.dp))
                         }
                     }
@@ -246,9 +237,9 @@ private fun SheetContent(
 }
 
 private fun locationIcon(kind: String): ImageVector = when (kind) {
-    "service" -> Icons.Outlined.Settings
-    "extensions" -> Icons.Default.Extension
-    else -> Icons.Outlined.Folder
+    "service" -> Glyphs.Gearshape
+    "extensions" -> Glyphs.PuzzlepieceExtension
+    else -> Glyphs.Folder
 }
 
 @Composable
@@ -286,7 +277,7 @@ private fun FolderContent(folder: HostHelperFolder, onFolder: (HostHelperFolder)
                 Modifier.fillMaxWidth().clickable { onFolder(child) }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Folder, null, Modifier.size(24.dp), tint = ios.accent)
+                Icon(Glyphs.Folder, null, Modifier.size(24.dp), tint = ios.accent)
                 Spacer(Modifier.width(16.dp))
                 Text(child.name, style = IosType.body, fontFamily = FontFamily.Monospace, color = ios.label, modifier = Modifier.weight(1f))
                 Text(child.count, style = IosType.body, color = ios.secondaryLabel)
@@ -297,7 +288,7 @@ private fun FolderContent(folder: HostHelperFolder, onFolder: (HostHelperFolder)
             if (!first) RowSeparator(start = 56.dp)
             first = false
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Outlined.InsertDriveFile, null, Modifier.size(24.dp), tint = ios.secondaryLabel)
+                Icon(Glyphs.DocText, null, Modifier.size(24.dp), tint = ios.secondaryLabel)
                 Spacer(Modifier.width(16.dp))
                 SelectionContainer { Text(name, style = IosType.body, fontFamily = FontFamily.Monospace, color = ios.label) }
             }

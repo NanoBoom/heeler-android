@@ -28,6 +28,7 @@ struct BridgeEndToEndTests {
 
         try await declinedKeySavesNothing(bridge, host)
         let hostID = try await addHost(bridge, host)
+        try await theHostsListReadsTheHostsLoadAndAsksBeforeRemoving(bridge, hostID: hostID)
         try await aNewListenerGetsTheState(bridge, hostID: hostID)
         try await usageReadsTheHost(bridge, host, hostID: hostID)
         let agentPane = try await consoleListsTheAgent(bridge, host, hostID: hostID)
@@ -105,6 +106,29 @@ struct BridgeEndToEndTests {
         #expect(record["address"] as? String == host.address)
         #expect(record["port"] as? Int == host.port)
         return hostID
+    }
+
+    /// While the Hosts list shows, the row carries the Host's CPU, memory and
+    /// disk as iOS's does, under its chips; Remove asks first in iOS's words.
+    private func theHostsListReadsTheHostsLoadAndAsksBeforeRemoving(_ bridge: BridgeHarness, hostID: String) async throws {
+        func machine(_ snapshot: JSON) -> JSON? {
+            snapshot.objects("machines").first { ($0["hostIds"] as? [String])?.contains(hostID) == true }
+        }
+        try await bridge.call("host.listVisible", ["visible": true])
+        let hosts = try await bridge.latest("hosts", timeout: .seconds(60)) { machine($0)?.objects("metrics").count == 3 }
+        let row = try #require(machine(hosts))
+        #expect(row.objects("metrics").map { $0["symbol"] as? String } == ["cpu", "memorychip", "internaldrive"])
+        #expect(row.objects("metrics").allSatisfy { ($0["text"] as? String)?.hasSuffix("%") == true })
+        #expect(row.objects("metrics").first?["spoken"] as? String == "CPU \(row.objects("metrics").first?["text"] as? String ?? "")")
+        #expect(row.objects("chips").first?["tone"] as? String == "connected")
+        try await bridge.call("host.listVisible", ["visible": false])
+
+        let removal = try await bridge.call("host.removal", ["hostId": hostID])
+        #expect((removal[path: "confirmation", "title"] as? String)?.hasPrefix("Remove") == true)
+        #expect((removal[path: "confirmation", "message"] as? String)?.isEmpty == false)
+        #expect((removal[path: "confirmation", "button"] as? String)?.isEmpty == false)
+        // Asking removed nothing.
+        #expect(try await bridge.latest("hosts").objects("hosts").contains { $0["hostId"] as? String == hostID })
     }
 
     /// The device key replaces the password: its line goes into
@@ -275,6 +299,23 @@ struct BridgeEndToEndTests {
         _ = try await bridge.latest("console") { snapshot in terminals(snapshot, hostID).contains { $0["paneId"] as? String == pane } }
         try await bridge.call("terminal.closePane", ["hostId": hostID, "paneId": pane])
         _ = try await bridge.latest("console") { snapshot in !terminals(snapshot, hostID).contains { $0["paneId"] as? String == pane } }
+
+        // The Terminals list's row: its menu as iOS's, and its close.
+        let second = try await bridge.call("terminal.new", ["hostId": hostID, "columns": 80, "rows": 24], timeout: .seconds(90))
+        let secondPane = try #require(second["paneId"] as? String)
+        try await bridge.call("terminal.close", ["terminal": second["terminal"] ?? 0])
+        let list = try await bridge.latest("terminalList") { list in
+            list.objects("items").contains { $0.objects("terminals").contains { $0["paneId"] as? String == secondPane } }
+        }
+        let row = try #require(list.objects("items").flatMap { $0.objects("terminals") }.first { $0["paneId"] as? String == secondPane })
+        #expect((row["menuTitle"] as? String)?.contains(" · ") == true)
+        #expect((row["cwd"] as? String)?.hasPrefix("/") == true)
+        #expect(row["newHere"] as? Bool == true)
+        let close = try #require(row["close"] as? JSON)
+        #expect(["Close Tab", "Close Pane", "Close Workspace"].contains(close["title"] as? String ?? ""))
+        #expect((close["question"] as? String)?.hasSuffix("?") == true)
+        try await bridge.call("terminal.closeRow", ["hostId": hostID, "paneId": secondPane])
+        _ = try await bridge.latest("console") { snapshot in !terminals(snapshot, hostID).contains { $0["paneId"] as? String == secondPane } }
     }
 
     static let probeFolder = "/private/tmp/heeler-tmp-chat/probe-claude"
@@ -370,6 +411,7 @@ struct BridgeEndToEndTests {
         #expect((probe["changes"] as? [JSON])?.compactMap { $0["text"] as? String } == ["+3", "\u{2212}1"])
         #expect((console.objects("hosts").first { $0["hostId"] as? String == hostID }?["latency"] as? String)?.hasSuffix(" ms") == true)
         #expect(probe[path: "menu", "close"] as? String == "Close Agent")
+        #expect(probe[path: "menu", "swipeClose"] as? String == "Close")
         #expect(probe[path: "menu", "renameAgent", "hint"] as? String == "Leave empty to fall back to the detected kind (claude).")
         #expect((probe[path: "menu", "copyPaneId"] as? String)?.isEmpty == false)
         #expect((probe[path: "menu", "renameTab"] != nil) == (host.backend == .tmux))

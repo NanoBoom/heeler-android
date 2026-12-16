@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -238,7 +236,7 @@ private fun DayReadout(day: UsageDay, modifier: Modifier) {
         day.programs.forEach { ReadoutRow(it) { Box(Modifier.size(7.dp).clip(CircleShape).background(it.color?.color() ?: ios.secondaryLabel)) } }
         if (day.hosts.isNotEmpty()) {
             Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).height(0.5.dp).background(ios.separator))
-            day.hosts.forEach { ReadoutRow(it) { Icon(Icons.Default.Computer, null, Modifier.size(9.dp), tint = ios.secondaryLabel) } }
+            day.hosts.forEach { ReadoutRow(it) { Icon(Glyphs.Desktopcomputer, null, Modifier.size(9.dp), tint = ios.secondaryLabel) } }
         }
     }
 }

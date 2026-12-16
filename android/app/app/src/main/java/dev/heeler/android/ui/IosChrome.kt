@@ -32,9 +32,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -126,7 +123,7 @@ fun SearchField(query: String, onQuery: (String) -> Unit, placeholder: String) {
             .clip(CircleShape).background(ios.tertiaryFill).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Default.Search, null, Modifier.size(22.dp), tint = ios.secondaryLabel)
+        Icon(Glyphs.Magnifyingglass, null, Modifier.size(22.dp), tint = ios.secondaryLabel)
         Spacer(Modifier.width(8.dp))
         BasicTextField(
             query, onQuery, singleLine = true, textStyle = IosType.body.copy(color = ios.label),
@@ -160,7 +157,7 @@ fun RowSeparator(start: Dp) {
 
 @Composable
 fun Chevron(modifier: Modifier = Modifier) {
-    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, modifier.size(22.dp), tint = LocalIos.current.tertiaryLabel)
+    Icon(Glyphs.ChevronRight, null, modifier.size(22.dp), tint = LocalIos.current.tertiaryLabel)
 }
 
 /** A section header: the title, then quieter text, then a disclosure chevron. */
@@ -178,7 +175,7 @@ fun SectionHeader(
         Spacer(Modifier.width(6.dp))
         Text(detail.orEmpty(), style = IosType.subheadline, color = ios.tertiaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+            Glyphs.ChevronRight, null,
             Modifier.size(18.dp).rotate(if (collapsed) 0f else 90f), tint = ios.secondaryLabel,
         )
     }

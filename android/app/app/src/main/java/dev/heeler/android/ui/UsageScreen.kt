@@ -30,12 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -167,7 +161,7 @@ private fun ScopeButton(state: UsageState) {
                 modifier = Modifier.padding(start = 18.dp).widthIn(max = 220.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.padding(end = 14.dp).size(20.dp), tint = ios.secondaryLabel)
+            Icon(Glyphs.ChevronDown, null, Modifier.padding(end = 14.dp).size(20.dp), tint = ios.secondaryLabel)
         }
         IosMenu(
             expanded = open,
@@ -183,9 +177,9 @@ private fun ScopeButton(state: UsageState) {
                     MenuItem(
                         title = item.title,
                         icon = when (item.icon) {
-                            "all" -> Icons.Default.Layers
-                            "offline" -> Icons.Default.WifiOff
-                            else -> Icons.Default.Computer
+                            "all" -> Glyphs.SquareStack3dUp
+                            "offline" -> Glyphs.WifiSlash
+                            else -> Glyphs.Desktopcomputer
                         },
                         subtitle = item.detail,
                         checked = item.chosen,
@@ -499,7 +493,7 @@ private fun HostsSection(hosts: UsageHosts) {
                         Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(if (row.excluded) ios.secondaryFill else ios.accent),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(if (row.offline) Icons.Default.WifiOff else Icons.Default.Computer, null, Modifier.size(17.dp), tint = Color.White)
+                        Icon(if (row.offline) Glyphs.WifiSlash else Glyphs.Desktopcomputer, null, Modifier.size(17.dp), tint = Color.White)
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -563,7 +557,7 @@ private fun FailureBanner(message: String, note: String) {
     val ios = LocalIos.current
     UsageCard(Modifier.padding(top = 14.dp)) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Icon(Icons.Default.Warning, null, Modifier.size(18.dp), tint = ios.orange)
+            Icon(Glyphs.ExclamationmarkTriangleFill, null, Modifier.size(18.dp), tint = ios.orange)
             Spacer(Modifier.width(11.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Last refresh failed", style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel)
@@ -617,7 +611,7 @@ private fun LoadingContent(state: UsageState, onSheet: (UsageSheet) -> Unit) {
                     if (index > 0) RowSeparator(start = 58.dp)
                     Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(ios.accent.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Computer, null, Modifier.size(17.dp), tint = Color.White)
+                            Icon(Glyphs.Desktopcomputer, null, Modifier.size(17.dp), tint = Color.White)
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {

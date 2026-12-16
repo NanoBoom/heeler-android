@@ -138,6 +138,43 @@ struct BridgeHostRowTests {
         #expect(try row([:], [herdr]).group == .trying)
         #expect(try row([herdr.id: .suspended], [herdr]).group == .notConnected)
     }
+
+    /// iOS's chips: the four Servers that most need the user when there are
+    /// more, kept in their order, then the count of the rest, then at most
+    /// two found Servers, dashed, and the count of the others.
+    @Test func chipsKeepTheServersThatNeedTheUserAndPointOutFoundOnes() throws {
+        let sockets = (1...5).map { Host(address: "studio.local", port: 22, username: "me", serverKind: .tmux, sessionName: "s\($0)") }
+        var statuses: [HeelerCore.Host.ID: EventsSessionStatus] = [:]
+        for host in sockets { statuses[host.id] = .connected }
+        statuses[sockets[4].id] = .failed(.tmuxServerNotRunning(socketName: "s5"))
+        let chips = try row(statuses, sockets).chips(unseen: ["Herdr TUI", "Rex", "Herdr Core"])
+        // The fourth connected socket gives way to the one that stopped.
+        #expect(chips.prefix(3).allSatisfy { $0.tone == .connected })
+        #expect(chips[3].tone != .connected && chips[3].tone != nil)
+        #expect(chips[4].text == "+1 more" && chips[4].tone == nil)
+        #expect(chips.suffix(3).map(\.text) == ["Herdr TUI", "Rex", "1 more"])
+        #expect(chips.suffix(3).filter(\.isFound).count == 3)
+    }
+
+    /// The CPU, memory and disk line reads only the connected Server's, and
+    /// turns orange from 80 % and red from 90 %, rounded as iOS rounds it.
+    @Test func theMetricsLineComesFromTheConnectedServer() throws {
+        let tmux = tmux
+        let machine = try #require(HostMachine.grouped([herdr, tmux]).first)
+        let row = BridgeHostRow(
+            machine: machine, statuses: [herdr.id: .connecting, tmux.id: .connected], standingFailures: [:],
+            latencies: [:], systemMetrics: [herdr.id: HostSystemMetrics(cpu: 0.1), tmux.id: HostSystemMetrics(cpu: 0.344, memory: 0.799, disk: 0.904)],
+            syncIssues: [:])
+        let line = BridgeMetricFigure.line(try #require(row.systemMetrics))
+        #expect(line.map(\.symbol) == ["cpu", "memorychip", "internaldrive"])
+        #expect(line.map(\.text) == ["34%", "80%", "90%"])
+        #expect(line.map(\.level) == ["normal", "high", "critical"])
+        #expect(line[0].spoken == "CPU 34%")
+        let down = BridgeHostRow(
+            machine: machine, statuses: [herdr.id: .connecting, tmux.id: .connecting], standingFailures: [:],
+            latencies: [:], systemMetrics: [tmux.id: HostSystemMetrics(cpu: 0.3)], syncIssues: [:])
+        #expect(down.systemMetrics == nil)
+    }
 }
 
 /// Agent rows read as the iOS Agents list's: Row 1's text with the Host on

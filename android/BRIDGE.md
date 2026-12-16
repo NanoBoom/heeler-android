@@ -181,8 +181,12 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 | `onboarding.finish` | `servers` (optional array of `{"kind", "name"}`) | `{"hostId": "..."}`. Saves the Host with these servers on (default: the ones found running). |
 | `onboarding.cancel` | none | `{}`. Ends Add Host; a key trusted for a Host never saved is forgotten. |
 | `host.update` | `hostId`, and any of `name`, `address`, `port`, `username`, `auth`, `password` | `{}`. Applies to every record of the Host's machine. An empty or missing `password` keeps the stored one. |
+| `host.removal` | `hostId` | `{"confirmation": {"title", "message", "button"}}`: what to ask before `host.remove`, in iOS's words (the Hosts list's swipe and context menu). Removes nothing. |
 | `host.remove` | `hostId` | `{}`. Removes every record of the Host's machine, its password and its pinned key. |
 | `host.retry` | `hostId` | `{}`. Reconnects now. |
+| `host.sort` | `order` (one of `sort.orders`) | `{}`. Sort Hosts: the Hosts list's order, kept as iOS keeps it. |
+| `host.listVisible` | `visible` (bool) | `{}`. Send `true` when the Hosts list shows and `false` when it leaves. While it shows and the app is in front, Swift reads each connected Host's CPU, memory and disk every 10 s (`metrics` in `hosts`) and looks once at each Host it reaches for Servers found since the last look, at most once an hour (`chips` with `found`), as iOS's list does. |
+| `host.seen` | `hostId` | `{}`. The user opened the Host: its found Servers stop showing as found, as iOS's Host detail marks them seen. |
 | `host.trustNewKey` | `hostId` | `{}`. When the Host's status has a `hostKey` issue, pins the presented key for every record of the machine and reconnects. Show the fingerprints and ask the user first. |
 
 ### Terminals
@@ -192,6 +196,8 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 | `terminal.open` | `hostId`, `paneId`, `columns`, `rows` | `{"terminal": 3}`. Attaches to an agent's pane or a plain terminal listed in `console`. Output starts with a full repaint of the pane. |
 | `terminal.new` | `hostId`, `columns`, `rows`, `workspaceId` (optional, default the Host's first session), `cwd` (optional, default the directory of a pane in that session) | `{"terminal": 4, "paneId": "%7"}`. Opens a shell in a new tmux window, Herdr tab or Herdr Core terminal and attaches to it. |
 | `terminal.closePane` | `hostId`, `paneId` | `{}`. The shell screen's Close Terminal: closes the pane on the Host, ending what runs in it. `refused` where the Host cannot close terminals (a row's `closes` is false). |
+| `terminal.closeRow` | `hostId`, `paneId` | `{}`. The Terminals list's close, after the row's `close` confirmation: the tab, its workspace, or the pane, as `close.title` says. `failed` carries iOS's message. |
+| `terminal.renameTab` | `hostId`, `paneId`, `name` | `{}`. The row's Rename Tab, where the row has `renameTab`; `refused` with the reason for a name the Host rejects. |
 | `newTerminal.open` | `hostId`, `workspaceId` (both optional) | `{}`. Opens iOS's New Terminal form over HeelerKit's `NewTerminalStore`; its state comes as `newTerminal` snapshots. |
 | `newTerminal.set` | any of `host`, `server`, `workspaceId`, `newWorkspace` (true), `directory`, `workspaceLabel`, `tabLabel` | `{}`. Changes the form. |
 | `newTerminal.create` | none | `{"hostId", "paneId"}` of the new shell once it is listed (open it with `terminal.open`); the form closes. A `failed` error carries the form's message. |
@@ -285,7 +291,11 @@ The Usage tab's view state, as iOS keeps it beside its page (`usage`, below).
   "hostIds": ["..."], "name": "heeler@10.0.2.2", "icon": "server",
   "group": "connected", "tone": "connected", "subtitle": "heeler@10.0.2.2:2222", "isProblem": false,
   "trailing": "4 ms",
-  "servers": [{"hostId": "...", "label": "Tmux", "tone": "connected", "offersRetry": false, "isDialing": false}]
+  "servers": [{"hostId": "...", "label": "Tmux", "tone": "connected", "offersRetry": false, "isDialing": false}],
+  "chips": [{"text": "Tmux", "tone": "connected"}, {"text": "Herdr TUI", "found": true}],
+  "metrics": [{"symbol": "cpu", "text": "34%", "level": "normal", "spoken": "CPU 34%"},
+              {"symbol": "memorychip", "text": "60%", "level": "normal", "spoken": "Memory 60%"},
+              {"symbol": "internaldrive", "text": "91%", "level": "critical", "spoken": "Disk 91%"}]
 }]}
 ```
 
@@ -303,6 +313,19 @@ The Usage tab's view state, as iOS keeps it beside its page (`usage`, below).
   the address while all is well, else the state; `isProblem` shows it in red.
   `trailing` is the best latency. A server with `offersRetry` has stopped;
   `host.retry` its `hostId`. `icon` is the Host's `HostIcon`.
+- `chips` are the row's server chips as iOS draws them (`HostServerChips`):
+  one per Server that is on, in `tone`'s colors (the four that most need the
+  user when there are more), then a muted chip (no `tone`) for "+2 more" or
+  "No servers on". `found` chips are dashed with a plus: Servers found running
+  and off since the user last opened the Host (`host.seen`), at most two and
+  then "3 more".
+- `metrics` is the CPU, memory and disk line under the chips, present while
+  a connected Server has read them (`host.listVisible`). `symbol` is the SF
+  Symbol, `level` `normal`, `high` (80 % and over, orange) or `critical`
+  (90 % and over, red), `spoken` the figure for a screen reader.
+- `sort`, beside `machines`, is Sort Hosts while there is more than one
+  Host: the `order` in use and the `orders` to pick from (`{"order":
+  "nameAscending", "title": "Name (A–Z)"}`). iOS's Reorder Hosts is not offered.
 - `kind`: `tmux`, `herdrTUI`, `herdrCore`, `rex`, or `unconfirmed` (saved with
   no server on; the console does not connect to it).
 - `status.state`: `connecting`, `connected`, `reconnecting` (with `attempt`),
@@ -402,7 +425,9 @@ The agent screen's status line and "…" menu, as iOS draws them:
   absent when not offered: Copy Pane ID (the ID to copy), Rename Tab, Rename
   Agent, Rename Workspace (each with the sheet's starting `value` and the
   `hint` under its field), New Agent, and Close Agent (`close`, the item's
-  title: "Close Agent", or "Remove Saved Chat").
+  title: "Close Agent", or "Remove Saved Chat"; `swipeClose`, the list row's
+  swipe button for it: "Close", or "Remove"). The Agents list's rows offer
+  the same items in their context menu and swipes, as iOS's do.
 
 Each entry of `hosts` also has `latency`, the status line's right end ("6 ms"),
 present while the Host is connected and measured.
@@ -489,7 +514,13 @@ The Terminals list as iOS draws it, in order:
   `readiness` (absent while connected), `collapsed`, and while folded
   `count` ("3 terminals") and `running`.
 - Each terminal row carries what its screen's menu offers: `copyPaneId`
-  and `closes` (Close Terminal).
+  and `closes` (Close Terminal). For the row's context menu and swipe, as
+  iOS's: `menuTitle` ("bash · main · Studio Mac"), `cwd` (the folder Copy
+  Path copies, present where a Terminal can start there) with `newHere` (New
+  Terminal Here: `terminal.new` with the row's workspace and `cwd`),
+  `renameTab` (`{"value"}`, `terminal.renameTab`), and `close`
+  (`{"title": "Close Tab", "question": "Close Tab?", "message"}`, then
+  `terminal.closeRow`).
 
 ### `newTerminal`
 

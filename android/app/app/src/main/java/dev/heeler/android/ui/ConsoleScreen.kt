@@ -1,7 +1,6 @@
 package dev.heeler.android.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -159,11 +155,11 @@ internal fun Trailing(entries: List<CardTrailing>) {
 }
 
 @Composable
-internal fun AgentRow(agent: Agent, onClick: () -> Unit) {
+internal fun AgentRow(agent: Agent) {
     val ios = LocalIos.current
     val card = agent.card
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("agent-row")
+        Modifier.fillMaxWidth().testTag("agent-row")
             .padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

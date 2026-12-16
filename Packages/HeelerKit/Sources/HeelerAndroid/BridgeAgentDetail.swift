@@ -143,6 +143,8 @@ struct BridgeAgentMenu: Encodable, Equatable {
     var newAgent: Bool?
     /// Close Agent's title: "Close Agent", or "Remove Saved Chat".
     var close: String?
+    /// The list row's swipe button for the same: "Close", or "Remove".
+    var swipeClose: String?
 
     @MainActor
     init(_ agent: ConsoleAgent, _ console: ConsoleStore) {
@@ -158,7 +160,10 @@ struct BridgeAgentMenu: Encodable, Equatable {
         }
         if offers.renameWorkspace { renameWorkspace = Rename(value: agent.workspaceLabel ?? "") }
         if offers.newAgent { newAgent = true }
-        if offers.close { close = savedChat ? SavedChatRemovalCopy.action : String(localized: "Close Agent") }
+        if offers.close {
+            close = savedChat ? SavedChatRemovalCopy.action : String(localized: "Close Agent")
+            swipeClose = savedChat ? SavedChatRemovalCopy.confirm : String(localized: "Close")
+        }
     }
 
     @MainActor

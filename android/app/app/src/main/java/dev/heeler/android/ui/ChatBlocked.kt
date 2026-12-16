@@ -22,24 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.HelpOutline
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.PanTool
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -56,7 +38,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -127,25 +108,12 @@ fun BlockedCard(chat: Int, blocked: Blocked, chrome: CardChrome? = null) {
 private fun CardHeader(symbol: String, title: String, detail: String?, acting: Boolean) {
     val ios = LocalIos.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(symbolIcon(symbol), null, Modifier.size(18.dp), tint = ios.secondaryLabel)
+        Icon(glyph(symbol) ?: Glyphs.EllipsisRectangle, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
         Text(title, style = IosType.headline, color = ios.label, maxLines = 2, modifier = Modifier.weight(1f, fill = false))
         detail?.let { Text(it, style = IosType.footnote, color = ios.secondaryLabel) }
         if (acting) CircularProgressIndicator(Modifier.size(14.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
         Spacer(Modifier.weight(0.001f))
     }
-}
-
-/** BlockedDialog.symbol's SF Symbols, as their nearest Material icons. */
-private fun symbolIcon(symbol: String): ImageVector = when (symbol) {
-    "terminal" -> Icons.Default.Terminal
-    "pencil" -> Icons.Default.Edit
-    "doc.text" -> Icons.Default.Description
-    "globe" -> Icons.Default.Language
-    "list.bullet" -> Icons.AutoMirrored.Filled.List
-    "questionmark.circle" -> Icons.Default.HelpOutline
-    "folder" -> Icons.Default.Folder
-    "hand.raised" -> Icons.Default.PanTool
-    else -> Icons.Default.Warning
 }
 
 @Composable
@@ -306,7 +274,7 @@ private fun MoreOptions(options: List<BlockedOption>, enabled: Boolean, actions:
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("More Options", style = IosType.callout, color = ios.secondaryLabel, modifier = Modifier.weight(1f))
-            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp).rotate(if (open) 180f else 0f), tint = ios.secondaryLabel)
+            Icon(Glyphs.ChevronDown, null, Modifier.size(18.dp).rotate(if (open) 180f else 0f), tint = ios.secondaryLabel)
         }
         if (open) options.forEach { option ->
             OptionRow(option.label, option.detail, divided = true, emphasis = option.emphasis, caution = option.caution, enabled = enabled) {
@@ -343,8 +311,8 @@ private fun OptionRow(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (mark) {
-                is Mark.Choice -> Icon(if (mark.on) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, null, Modifier.size(22.dp), tint = if (mark.on) ios.accent else ios.tertiaryLabel)
-                is Mark.Check -> Icon(if (mark.on) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank, null, Modifier.size(22.dp), tint = if (mark.on) ios.accent else ios.tertiaryLabel)
+                is Mark.Choice -> Icon(if (mark.on) Glyphs.CheckmarkCircleFill else Glyphs.Circle, null, Modifier.size(22.dp), tint = if (mark.on) ios.accent else ios.tertiaryLabel)
+                is Mark.Check -> Icon(if (mark.on) Glyphs.CheckmarkSquareFill else Glyphs.Square, null, Modifier.size(22.dp), tint = if (mark.on) ios.accent else ios.tertiaryLabel)
                 Mark.None -> Unit
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -352,7 +320,7 @@ private fun OptionRow(
                 detail?.takeIf { it.isNotEmpty() && it != label }?.let { Text(it, style = IosType.footnote, color = ios.secondaryLabel) }
                 if (emphasis == "caution" && caution != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Warning, null, Modifier.size(12.dp), tint = ios.caution)
+                        Icon(Glyphs.ExclamationmarkTriangleFill, null, Modifier.size(12.dp), tint = ios.caution)
                         Text(caution, style = IosType.caption, color = ios.caution)
                     }
                 }
@@ -399,7 +367,7 @@ private fun CardField(placeholder: String, text: String, enabled: Boolean, modif
         modifier.heightIn(min = 46.dp).clip(cardShape).background(ios.control).padding(horizontal = rowInset, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(Icons.Default.Edit, null, Modifier.size(16.dp), tint = ios.secondaryLabel)
+        Icon(Glyphs.Pencil, null, Modifier.size(16.dp), tint = ios.secondaryLabel)
         BasicTextField(
             text, onChange, enabled = enabled, textStyle = IosType.body.copy(color = ios.label), cursorBrush = SolidColor(ios.accent),
             modifier = Modifier.weight(1f).testTag("blocked-field"),
@@ -438,7 +406,7 @@ private fun Entry(entry: CardEntry, enabled: Boolean, addingNote: Boolean, setAd
                 Modifier.heightIn(min = 44.dp).clickable(enabled = enabled) { setAddingNote(true) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(16.dp), tint = ios.accent)
+                Icon(Glyphs.TextBubble, null, Modifier.size(16.dp), tint = ios.accent)
                 Text("Add a Note", style = IosType.subheadline, color = ios.accent)
             }
         }
@@ -472,7 +440,7 @@ private fun CardFooter(
     val ios = LocalIos.current
     notice?.let {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
-            Icon(Icons.Default.ErrorOutline, null, Modifier.padding(top = 2.dp).size(14.dp), tint = ios.caution)
+            Icon(Glyphs.ExclamationmarkCircle, null, Modifier.padding(top = 2.dp).size(14.dp), tint = ios.caution)
             Text(it, style = IosType.footnote, color = ios.secondaryLabel)
         }
     }
@@ -573,7 +541,7 @@ private fun FormCard(blocked: Blocked, form: QuestionFormSpec, actions: CardActi
                 Modifier.heightIn(min = 46.dp).clip(cardShape).background(ios.control).clickable(enabled = ready) { page -= 1 }.padding(horizontal = rowInset),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.size(18.dp), tint = ios.label)
+                Icon(Glyphs.ChevronLeft, null, Modifier.size(18.dp), tint = ios.label)
                 Text("Back", style = IosType.body, color = ios.label)
             }
         }
