@@ -374,21 +374,34 @@ struct BridgeEndToEndTests {
             ["done", "idle"].contains(agents(snapshot, hostID).first { $0["paneId"] as? String == paneID }?["status"] as? String)
         }
         try await chatShowsMarkdownToolsAndEarlierMessages(bridge, chat: chat)
-        try await chatAnswersQuestionsAndPlans(bridge, chat: chat)
+        try await chatAnswersQuestionsAndPlans(bridge, chat: chat, hostID: hostID, paneID: paneID)
         try await bridge.call("chat.close", ["chat": chat])
     }
 
     /// Claude Code's AskUserQuestion and plan dialogs (the stand-in's `ask`,
     /// `askmulti`, `askform` and `plan`), laid out and answered as iOS's
     /// Blocked card does.
-    private func chatAnswersQuestionsAndPlans(_ bridge: BridgeHarness, chat: Int) async throws {
+    private func chatAnswersQuestionsAndPlans(
+        _ bridge: BridgeHarness, chat: Int, hostID: String, paneID: String
+    ) async throws {
         func card(after text: String, _ matches: @escaping (JSON) -> Bool) async throws -> JSON {
             try await bridge.call("chat.send", ["chat": chat, "text": text])
             let snapshot = try await bridge.latest("chat") { ($0["blocked"] as? JSON).map(matches) == true }
             return try #require(snapshot["blocked"] as? JSON)
         }
+        // The turn ends with the answer: the transcript records the call's
+        // result, and the agent is no longer blocked.
         func answered() async throws {
-            _ = try await bridge.latest("chat", timeout: .seconds(90)) { $0["blocked"] is NSNull || $0["blocked"] == nil }
+            _ = try await bridge.latest("chat", timeout: .seconds(90)) { snapshot in
+                !snapshot.objects("messages").contains {
+                    let status = ($0[path: "tool", "status"] ?? $0[path: "plan", "status"]) as? String
+                    return ["running", "awaitingApproval"].contains(status)
+                }
+            }
+            _ = try await bridge.latest("console", timeout: .seconds(90)) { snapshot in
+                ["done", "idle"].contains(
+                    agents(snapshot, hostID).first { $0["paneId"] as? String == paneID }?["status"] as? String)
+            }
         }
 
         // One question: its answers as rows, and a field for one's own.
