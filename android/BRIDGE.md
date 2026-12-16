@@ -69,7 +69,13 @@ snapshot. Pass the same configuration each time.
   `android.system.Os.setenv`, **before** `System.loadLibrary("heelerandroid")`:
   `XDG_CONFIG_HOME` = `filesDir/config`, `XDG_DATA_HOME` = `filesDir/data`,
   `XDG_CACHE_HOME` = `cacheDir`, `TMPDIR` = `cacheDir/tmp` (directories created
-  first). CoreFoundation reads them once, when the library loads, so Swift's
+  first), and `TZ` = the device's zone (`TimeZone.getDefault().id`) and `LANG`
+  = its language and region (`en_US.UTF-8`). Without `TZ` Swift guesses the
+  zone from its abbreviation (`CST` read as US Central time), and Usage
+  counts its days in that zone. Foundation's `Locale.current` is `en_001` on
+  Android whatever the environment says (measured on the emulator), so the
+  Usage page reads `LANG` itself to write dates and figures as the device
+  does; other screens still format in `en_001`. CoreFoundation reads them once, when the library loads, so Swift's
   own `setenv` in `start` comes too late for it (measured on Linux corelibs
   Foundation). UserDefaults does not depend on them: CoreFoundation never
   saves it on Android, so Swift keeps it in its own file (Platform services).
@@ -88,7 +94,7 @@ After a 0, Swift sends one of:
 {"type": "fatal", "code": "badConfig", "message": "..."}
 ```
 
-then the snapshots (`hosts`, `console`). Check `protocol`: a different number
+then the snapshots (`hosts`, `console`, `usage`). Check `protocol`: a different number
 means this document does not describe the library you loaded.
 
 After `ready`, Swift may also send:
@@ -207,6 +213,19 @@ The agent screen's "…" menu and switcher, as iOS's (`console`, `menu` and
 | `chat.submitForm` | `chat`, `answers` | `{}`. Answers every question of a `blocked.form` at once, in order, each `{"option": i}`, `{"options": [i, j], "text": "…"}`, `{"text": "…"}` or `{"skipped": true}` (indices into the question's `options`). |
 | `chat.dismiss` | `chat` | `{}`. Presses Esc on the open `blocked` dialog. |
 | `chat.close` | `chat` | `{}`. Stops following the conversation. |
+
+### Usage
+
+The Usage tab's view state, as iOS keeps it beside its page (`usage`, below).
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `usage.open` | none | `{}`. Send when the Usage tab first shows. From then on Swift reads every Host's Usage, as iOS does once the tab is mounted, and reads again whenever a Host's limits choice changes. |
+| `usage.scope` | `hostId` (a record of the Host, or null for All Hosts) | `{}`. `notFound` for a Host Usage does not list. |
+| `usage.metric` | `metric`: `cost` or `tokens` | `{}` |
+| `usage.range` | `range`: `today`, `last7Days` or `last30Days` | `{}` |
+| `usage.refresh` | none | `{}` once the scoped Hosts were read again (pull to refresh). |
+| `usage.setChoice` | `hostId`, and any of `readsUsage`, `claude`, `codex`, `agy` (bools) | `{}`. Settings › Usage for that Host: whether Heeler reads its Usage, and which programs' Usage Limits it asks for. Claude Code limits start off, as on iOS. |
 
 ## Snapshots and events
 
@@ -552,6 +571,68 @@ Each block is what `ChatMarkdown.blocks` gives iOS's `ChatMarkdownView`:
 - `table`: `columns`, each column's alignment (`left`, `center`, `right`),
   and `rows`, the header row first, each cell as `runs`.
 
+### `usage`
+
+The iPhone's Usage tab (`AgentUsageDashboard`), every figure and label
+written by Swift from the same stores and presentations iOS reads. Draw what
+is here; do not add up, format or name anything.
+
+```json
+{"type": "usage", "open": true, "scope": null, "metric": "cost", "range": "last30Days",
+ "metrics": [{"id": "cost", "title": "Est. Cost"}, {"id": "tokens", "title": "Tokens"}],
+ "ranges": [{"id": "today", "title": "Today"}, {"id": "last7Days", "title": "7 Days"}, {"id": "last30Days", "title": "30 Days"}],
+ "title": "All Hosts", "subtitle": "Updated 9:41 AM", "canRefresh": true, "content": "report",
+ "menu": [{"hostId": null, "title": "All Hosts", "detail": null, "enabled": true, "chosen": true, "icon": "all"}],
+ "hero": {"label": "Estimated API cost · Last 30 days", "dayLabel": " · Estimated API cost", "value": "$15,466.07",
+          "unit": null, "lines": ["32.7B tokens on this Host"], "unpriced": "Includes unpriced tokens (532M)", "notIncluded": null},
+ "limits": {"detail": null, "off": null, "loading": false, "chips": [{"id": "...", "program": "codex",
+            "color": {"light": "#1C1C1E", "dark": "#F2F2F7"}, "top": "Codex", "bottom": "Weekly",
+            "percent": 57, "percentText": "57%", "ring": "program", "loading": false}]},
+ "chart": {...}, "days": [...], "calendar": {...}, "hosts": null, "programs": {...},
+ "footer": ["Estimated API cost is based on recorded Token Usage, not your subscription bill.", "..."],
+ "details": {...}, "settings": [...]}
+```
+
+- `content` decides the page: `noHosts` (no Host Usage can read: offer Add
+  Host), `message` (`message.lines`; `message.kind` `usageOff` offers Usage
+  Settings), `loading` (the first read: `hero.label`, `limits` with
+  `loading` placeholders, `calendar` and `loadingHosts` names), or `report`.
+- `menu` is the scope menu: All Hosts, the Hosts that report (with their
+  30-day estimate), the ones still loading, then the ones left out
+  (`enabled` false, `detail` says why; `icon` `offline` when not connected).
+  `title` labels the menu's button.
+- `failures`: a banner per Host whose last refresh failed (`message`, `note`).
+- `hero`: the figure for the range. While the chart is held on a day, show
+  that day's `days[].hero` instead, under the label `days[].title + dayLabel`.
+- `limits`: each Host's tightest window per program, fullest first. `ring`
+  colors the ring: `red` (90% and up), `orange` (70% and up), or the
+  program's `color`. `off` replaces the chips when there are none.
+- `chart`: `dates` (the newest 30 days, or 7 for Today and 7 Days); `bands`
+  bottom first, each `lower` and `upper` per date, drawn as a monotone curve
+  with its area at `fill` opacity; `ticks` the y axis (`value`, `text`) up to
+  `top`; `labels` four day labels by date `index`, `anchor` `leading` for
+  the first, `trailing` for the last; `legend` in iOS's order.
+- `days`: each of the calendar's 30 days and the chart's: `title` ("Fri,
+  Oct 23"), `hero`, and the readout and day sheet rows: `programs` (`cost`,
+  `tokens`, `tokensLine`, and `split` by token type with its `color`) and,
+  with several Hosts, `hosts` (`detail` names the day and time zone).
+- `calendar`: a month grid (`cells` in rows of 7 from the locale's first
+  weekday, `weekdays` over them). Each cell has `level` (0 to 4, the shade),
+  `today`, `future`, `uncovered` (hatched: before the first day recorded)
+  and `selectable` (tap opens the day). `caption`, or `shortCaption` when it
+  does not fit; `note` under the card.
+- `hosts` (All Hosts with several Hosts): each Host's 30-day share; an
+  `excluded` row says why in `subtitle`. Tapping a row scopes to it.
+- `programs`: `bar` (each program's share of the metric) and `rows`.
+- `details` is the Usage Limits sheet (Details): per scoped Host, a `state`
+  line, `off`, or `cards`. A card has `title`, `plan`, `warning` (an Account
+  that adds nothing), `loading`, `notes`, `message` (why there is no
+  reading), and `groups` of `windows`, each with `name`, `percent`,
+  `percentText`, `note`, `reset` ("Resets Nov 30, 3:00 PM") and `countdown`
+  ("in 2d 3h"). Countdowns move on once a minute while the tab is open.
+- `settings`: Settings › Usage per Host: `readsUsage`, `summary`, the
+  `limits` switches (`id` for `usage.setChoice`) and `notes` under them.
+
 ## Terminal bytes
 
 - `onTerminalOutput(terminal, bytes)` carries the pane's output exactly as the
@@ -700,4 +781,6 @@ Choices made without the owner, each easy to change:
   and removals per machine as on iOS.
 - Keyboard-interactive (2FA) prompts are declined: the app offers password and
   device-key logins only.
-- Usage and GitHub reads are off: the Android UI shows neither yet.
+- GitHub reads are off: the Android UI does not show GitHub yet.
+- Usage is on, as on iOS. Widgets and background refresh are not built
+  (`PLAN.md`, Decided), so Usage reads only while the app is open.

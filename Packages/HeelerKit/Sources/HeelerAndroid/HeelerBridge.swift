@@ -34,6 +34,7 @@ package final class HeelerBridge {
     }
     var terminals: [Int: BridgeTerminal] = [:]
     var chats: [Int: BridgeChat] = [:]
+    let usageView = BridgeUsageView()
     private var watches: [any Resendable] = []
     private var nextNumber = 1
     /// Where UserDefaults is kept; nil when the saved file could not be read,
@@ -171,6 +172,9 @@ package final class HeelerBridge {
         if command.hasPrefix("agent.") {
             return try await performAgentCommand(command, data, core)
         }
+        if command.hasPrefix("usage.") {
+            return try await performUsageCommand(command, data, core)
+        }
         throw BridgeError.unknownCommand(command)
     }
 
@@ -293,7 +297,8 @@ package final class HeelerBridge {
                 defaults: .standard, saveDebounce: HerdrCoreHostMemory.defaultSaveDebounce),
             harnessEdits: HarnessConfigEditStore(defaults: .standard),
             pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard))
-        console.setUsageEnabled(false)
+        // Usage is on, as iOS has it by default; earlier builds turned it off.
+        console.setUsageEnabled(true)
         console.setGitHubEnabled(false)
         let removalDependencies = HostRemovalDependencies(
             forgetHostRecords: { [weak console] id in
@@ -358,6 +363,7 @@ package final class HeelerBridge {
         feed { [weak self] in self?.hostsSnapshot(core) ?? Data() }
         feed { [weak self] in self?.consoleSnapshot(core) ?? Data() }
         feed { [weak self] in self?.onboardingSnapshot() ?? Data() }
+        observeUsage(core)
     }
 
     // MARK: Wire types

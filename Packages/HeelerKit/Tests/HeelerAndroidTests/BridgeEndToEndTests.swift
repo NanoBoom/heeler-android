@@ -24,10 +24,12 @@ struct BridgeEndToEndTests {
         #expect(devicePublicKey.hasPrefix("ssh-ed25519 "))
         #expect(try await bridge.call("device.publicKey")["publicKey"] as? String == devicePublicKey)
         try await malformedCommandsGetErrors(bridge)
+        try await usageWithoutHosts(bridge)
 
         try await declinedKeySavesNothing(bridge, host)
         let hostID = try await addHost(bridge, host)
         try await aNewListenerGetsTheState(bridge, hostID: hostID)
+        try await usageReadsTheHost(bridge, host, hostID: hostID)
         let agentPane = try await consoleListsTheAgent(bridge, host, hostID: hostID)
         try await agentDetailChromeAndMenu(bridge, host, hostID: hostID, agentPane: agentPane)
         let shellPane = try await consoleListsTheShell(bridge, host, hostID: hostID)
