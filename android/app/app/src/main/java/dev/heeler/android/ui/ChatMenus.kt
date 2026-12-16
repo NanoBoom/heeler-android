@@ -24,12 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.UnfoldLess
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -104,8 +98,8 @@ fun RowTextMenus(copyText: String?, selectsInPlace: Boolean, content: @Composabl
                     listOf(
                         MenuSection(
                             listOf(
-                                MenuItem("Copy", Icons.Outlined.ContentCopy) { copyText(context, "Heeler", copyText) },
-                                MenuItem("Select Text", Icons.Outlined.SelectAll) { selecting = true },
+                                MenuItem("Copy", Glyphs.DocOnDoc) { copyText(context, "Heeler", copyText) },
+                                MenuItem("Select Text", Glyphs.SelectionPinInOut) { selecting = true },
                             ),
                         ),
                     ),
@@ -219,16 +213,16 @@ fun JumpControl(
                 Modifier.padding(end = 8.dp).size(36.dp).clip(CircleShape).background(ios.glass).border(1.dp, ios.glassRim, CircleShape)
                     .clickable(onClick = onCollapse).semantics { contentDescription = "Collapse Current Trajectory" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Default.UnfoldLess, null, Modifier.size(18.dp), tint = ios.label) }
+            ) { Icon(Glyphs.ArrowDownAndLineHorizontalAndArrowUp, null, Modifier.size(18.dp), tint = ios.label) }
         }
         if (showsUp || showsDown) {
             Column(
                 Modifier.width(36.dp).clip(RoundedCornerShape(18.dp)).background(ios.glass).border(1.dp, ios.glassRim, RoundedCornerShape(18.dp)),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (showsUp) JumpButton(Icons.Default.KeyboardArrowUp, "Earlier message", onUp, onTop)
+                if (showsUp) JumpButton(Glyphs.ChevronUp, "Earlier message", onUp, onTop)
                 if (showsUp && showsDown) Box(Modifier.width(16.dp).height(1.dp).background(ios.label.copy(alpha = 0.14f)))
-                if (showsDown) JumpButton(Icons.Default.KeyboardArrowDown, "Newer message", onDown, onLatest)
+                if (showsDown) JumpButton(Glyphs.ChevronDown, "Newer message", onDown, onLatest)
             }
         }
     }

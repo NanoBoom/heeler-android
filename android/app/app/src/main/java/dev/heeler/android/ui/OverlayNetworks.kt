@@ -29,22 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.HourglassEmpty
-import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,7 +64,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -203,7 +186,7 @@ private fun GroupedScreen(
 
 @Composable
 private fun BackButton(onBack: () -> Unit) {
-    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+    IconButton(onClick = onBack) { Icon(Glyphs.ChevronLeft, "Back") }
 }
 
 /** An inset grouped section: an uppercase-free header, a card, a footer. */
@@ -264,7 +247,7 @@ private fun NetworkTile(size: androidx.compose.ui.unit.Dp = 30.dp) {
         Modifier.size(size).clip(RoundedCornerShape(size * 0.28f))
             .background(Brush.verticalGradient(listOf(Color(0xFF3D9BFF), Color(0xFF0A6CFF)))),
         contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Default.Hub, null, Modifier.size(size * 0.55f), tint = Color.White) }
+    ) { Icon(Glyphs.Point3FilledConnectedTrianglepathDotted, null, Modifier.size(size * 0.55f), tint = Color.White) }
 }
 
 @Composable
@@ -287,14 +270,6 @@ private fun toneText(tone: String): Color {
         "failed" -> ios.errorInk
         else -> ios.secondaryLabel
     }
-}
-
-private fun symbolIcon(symbol: String): ImageVector = when (symbol) {
-    "checkmark" -> Icons.Default.Check
-    "person.fill" -> Icons.Default.Person
-    "hourglass" -> Icons.Default.HourglassEmpty
-    "exclamationmark" -> Icons.Default.PriorityHigh
-    else -> Icons.Default.Pause
 }
 
 /** A capsule button with a spinner, as OverlayActivityButton draws one. */
@@ -366,13 +341,13 @@ fun SettingsScreen(nav: NavHostController, onBack: () -> Unit) {
         Section(header = "Connections") {
             CardRow(
                 onClick = { nav.navigate(OverlayRoutes.LIST) }, modifier = Modifier.testTag("settings-overlays"),
-                leading = { Icon(Icons.Default.Hub, null, Modifier.size(24.dp), tint = ios.accent) },
+                leading = { Icon(Glyphs.Point3ConnectedTrianglepathDotted, null, Modifier.size(24.dp), tint = ios.accent) },
                 trailing = { Chevron() },
             ) { Text("Overlay Networks", style = IosType.body, color = ios.label) }
             RowSeparator(start = 52.dp)
             CardRow(
                 onClick = { nav.navigate(Routes.DEVICE_KEY) },
-                leading = { Icon(Icons.Default.Key, null, Modifier.size(24.dp), tint = ios.accent) },
+                leading = { Icon(Glyphs.Key, null, Modifier.size(24.dp), tint = ios.accent) },
                 trailing = { Chevron() },
             ) { Text("SSH Identity", style = IosType.body, color = ios.label) }
         }
@@ -390,14 +365,14 @@ fun OverlayNetworksScreen(nav: NavHostController, onBack: () -> Unit) {
     GroupedScreen(
         "Overlay Networks", snackbar,
         navigation = { BackButton(onBack) },
-        actions = { IconButton(onClick = { nav.navigate(OverlayRoutes.ADD) }) { Icon(Icons.Default.Add, "Add Network") } },
+        actions = { IconButton(onClick = { nav.navigate(OverlayRoutes.ADD) }) { Icon(Glyphs.Plus, "Add Network") } },
     ) {
         if (networks.isEmpty()) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 64.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(Icons.Default.Hub, null, Modifier.size(44.dp), tint = ios.secondaryLabel)
+                Icon(Glyphs.Point3FilledConnectedTrianglepathDotted, null, Modifier.size(44.dp), tint = ios.secondaryLabel)
                 Spacer(Modifier.height(12.dp))
                 Text("No Networks", style = IosType.title2, color = ios.label)
                 Spacer(Modifier.height(8.dp))
@@ -609,7 +584,7 @@ private fun CopyRow(title: String, value: String) {
         onClick = copy,
         trailing = {
             Icon(
-                if (copied) Icons.Default.Check else Icons.Default.ContentCopy, "Copy $title",
+                if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, "Copy $title",
                 Modifier.size(18.dp), tint = if (copied) ios.green else ios.accent,
             )
         },
@@ -679,16 +654,16 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
         actions = {
             Box {
                 IconButton(onClick = { menu = true }, enabled = network.control != "signingOut", modifier = Modifier.testTag("overlay-more")) {
-                    Icon(Icons.Default.MoreHoriz, "More")
+                    Icon(Glyphs.Ellipsis, "More")
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text("Edit") }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        text = { Text("Edit") }, leadingIcon = { Icon(Glyphs.Pencil, null) },
                         onClick = { menu = false; nav.navigate(OverlayRoutes.edit(networkId)) },
                     )
                     network.nodeId?.let { nodeId ->
                         DropdownMenuItem(
-                            text = { Text("Copy Node ID") }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+                            text = { Text("Copy Node ID") }, leadingIcon = { Icon(Glyphs.DocOnDoc, null) },
                             onClick = { menu = false; copyText(context, "Node ID", nodeId) },
                         )
                     }
@@ -696,14 +671,14 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
                     if (network.control != "signIn") {
                         DropdownMenuItem(
                             text = { Text("Sign Out", color = ios.red) },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, null, tint = ios.red) },
+                            leadingIcon = { Icon(Glyphs.RectanglePortraitAndArrowRight, null, tint = ios.red) },
                             enabled = network.control != "connecting" && !preparing,
                             onClick = { menu = false; confirmSignOut = true },
                         )
                     }
                     DropdownMenuItem(
                         text = { Text("Delete Network", color = ios.red) },
-                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = ios.red) },
+                        leadingIcon = { Icon(Glyphs.Trash, null, tint = ios.red) },
                         onClick = { menu = false; confirmDelete = true },
                     )
                 }
@@ -741,7 +716,7 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
                         onClick = { openInBrowser(context, "https://login.tailscale.com/admin/machines") },
                         shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
+                        Icon(Glyphs.ArrowUpForwardApp, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Open Admin Console", fontWeight = FontWeight.SemiBold)
                     }
@@ -817,7 +792,7 @@ private fun StatusHeader(network: OverlayNetwork, preparing: Boolean) {
     val tone = toneColor(network.tone)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(tone.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
-            Icon(symbolIcon(network.symbol), null, Modifier.size(16.dp), tint = tone)
+            Icon(glyph(network.symbol) ?: Glyphs.PauseFill, null, Modifier.size(16.dp), tint = tone)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -854,7 +829,7 @@ private fun SignInLink(url: String) {
         )
         Spacer(Modifier.width(8.dp))
         Icon(
-            if (copied) Icons.Default.Check else Icons.Default.ContentCopy, "Copy Sign-In Link",
+            if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, "Copy Sign-In Link",
             Modifier.size(18.dp), tint = if (copied) ios.green else ios.accent,
         )
     }
@@ -881,7 +856,7 @@ private fun DeviceAddress(network: OverlayNetwork) {
                 Modifier.size(36.dp).clip(CircleShape).background(ios.accent.copy(alpha = 0.12f)).clickable(onClick = copy),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(if (copied) Icons.Default.Check else Icons.Default.ContentCopy, "Copy $primary", Modifier.size(18.dp), tint = ios.accent)
+                Icon(if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, "Copy $primary", Modifier.size(18.dp), tint = ios.accent)
             }
         }
         network.addresses.filter { it != primary }.forEach {
@@ -898,7 +873,7 @@ private fun Machines(network: OverlayNetwork, nav: NavHostController) {
     if (network.machines.isEmpty()) {
         Section(header = "Machines") {
             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Hub, null, Modifier.size(32.dp), tint = ios.secondaryLabel)
+                Icon(Glyphs.Point3FilledConnectedTrianglepathDotted, null, Modifier.size(32.dp), tint = ios.secondaryLabel)
                 Spacer(Modifier.height(8.dp))
                 Text("Only This Device So Far", style = IosType.headline, color = ios.label)
                 Spacer(Modifier.height(4.dp))
@@ -1047,7 +1022,7 @@ fun NetworkPicker(selected: String?, enabled: Boolean, onSelect: (String?) -> Un
 fun SignInLinkButton(url: String) {
     val context = LocalContext.current
     TextButton(onClick = { openInBrowser(context, url) }) {
-        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(16.dp))
+        Icon(Glyphs.PersonBadgeKey, null, Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
         Text("Open Sign-In Link")
     }

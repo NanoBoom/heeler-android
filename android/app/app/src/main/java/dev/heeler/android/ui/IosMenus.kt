@@ -23,12 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -110,7 +104,7 @@ fun IosMenu(expanded: Boolean, onDismiss: () -> Unit, sections: List<MenuSection
                 Modifier.fillMaxWidth().clickable { open = null }.padding(horizontal = 16.dp).heightIn(min = 44.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.size(20.dp), tint = ios.secondaryLabel)
+                Icon(Glyphs.ChevronLeft, null, Modifier.size(20.dp), tint = ios.secondaryLabel)
                 Spacer(Modifier.width(10.dp))
                 Text(submenu.title, style = IosType.body, fontWeight = FontWeight.SemiBold, color = ios.label)
             }
@@ -163,7 +157,7 @@ private fun MenuRow(
     ) {
         Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
             when {
-                checked -> Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = ink)
+                checked -> Icon(Glyphs.Checkmark, null, Modifier.size(18.dp), tint = ink)
                 icon != null -> Icon(icon, null, Modifier.size(20.dp), tint = ink)
             }
         }
@@ -173,7 +167,7 @@ private fun MenuRow(
             subtitle?.let { Text(it, style = IosType.footnote, color = ios.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         if (checked && icon != null) Icon(icon, null, Modifier.padding(start = 8.dp).size(18.dp), tint = ios.secondaryLabel)
-        if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.padding(start = 8.dp).size(18.dp), tint = ios.secondaryLabel)
+        if (chevron) Icon(Glyphs.ChevronRight, null, Modifier.padding(start = 8.dp).size(18.dp), tint = ios.secondaryLabel)
     }
 }
 
@@ -302,7 +296,7 @@ fun IosTextPrompt(
                     )
                     if (text.isNotEmpty() && !saving) {
                         Icon(
-                            Icons.Default.Cancel, "Clear text", Modifier.size(28.dp).clip(CircleShape).clickable { text = "" }.padding(4.dp),
+                            Glyphs.XmarkCircleFill, "Clear text", Modifier.size(28.dp).clip(CircleShape).clickable { text = "" }.padding(4.dp),
                             tint = ios.tertiaryLabel,
                         )
                     }
@@ -316,7 +310,7 @@ fun IosTextPrompt(
                             .background(ios.card).padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Default.Warning, null, Modifier.size(18.dp), tint = ios.errorInk)
+                        Icon(Glyphs.ExclamationmarkTriangle, null, Modifier.size(18.dp), tint = ios.errorInk)
                         Spacer(Modifier.width(10.dp))
                         Text(it, style = IosType.body, color = ios.errorInk)
                     }

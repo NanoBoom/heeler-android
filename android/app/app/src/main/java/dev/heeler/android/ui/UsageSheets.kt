@@ -24,13 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -70,13 +63,13 @@ internal fun UsageSheets(state: UsageState, sheet: UsageSheet?, onSheet: (UsageS
     when (sheet) {
         null -> {}
         UsageSheet.Limits -> SheetFrame("Usage Limits", onClose = { onSheet(null) }, trailing = {
-            CircleButton(Icons.Default.Settings, "Usage Settings", Modifier.testTag("usage.settings")) { onSheet(UsageSheet.Settings(null)) }
+            CircleButton(Glyphs.Gearshape, "Usage Settings", Modifier.testTag("usage.settings")) { onSheet(UsageSheet.Settings(null)) }
         }) { LimitsDetails(state) { onSheet(UsageSheet.Settings(it)) } }
         is UsageSheet.Settings -> {
             val host = sheet.hostId?.let { id -> state.settings.firstOrNull { it.hostId == id } }
             SheetFrame(
                 host?.name ?: "Usage", onClose = { onSheet(null) },
-                leading = { CircleButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back") { onSheet(if (host != null) UsageSheet.Settings(null) else UsageSheet.Limits) } },
+                leading = { CircleButton(Glyphs.ChevronLeft, "Back") { onSheet(if (host != null) UsageSheet.Settings(null) else UsageSheet.Limits) } },
             ) {
                 if (host != null) HostSettings(host) else SettingsList(state.settings) { onSheet(UsageSheet.Settings(it)) }
             }
@@ -107,7 +100,7 @@ private fun SheetFrame(
             ) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(60.dp)) {
                     Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircleButton(Icons.Default.Close, "Close", Modifier.testTag("usage.sheet.close"), onClose)
+                        CircleButton(Glyphs.Xmark, "Close", Modifier.testTag("usage.sheet.close"), onClose)
                         leading()
                     }
                     Text(title, style = IosType.headline, color = ios.label, maxLines = 1, modifier = Modifier.align(Alignment.Center))
@@ -163,7 +156,7 @@ private fun LimitsDetails(state: UsageState, onSettings: (String) -> Unit) {
     state.details.hosts.forEach { host ->
         val header: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Computer, null, Modifier.size(20.dp), tint = ios.label)
+                Icon(Glyphs.Desktopcomputer, null, Modifier.size(20.dp), tint = ios.label)
                 Spacer(Modifier.width(8.dp))
                 Text(host.name, style = IosType.title3.copy(fontWeight = FontWeight.Bold), color = ios.label)
             }
@@ -219,7 +212,7 @@ private fun LimitsCard(card: UsageLimitsCard) {
         }
         card.warning?.let {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Warning, null, Modifier.size(15.dp), tint = ios.orange)
+                Icon(Glyphs.ExclamationmarkTriangleFill, null, Modifier.size(15.dp), tint = ios.orange)
                 Spacer(Modifier.width(5.dp))
                 Text(it, style = IosType.subheadline, color = ios.secondaryLabel)
             }
@@ -281,14 +274,14 @@ private fun SettingsList(hosts: List<UsageHostSettings>, onHost: (String) -> Uni
                     .testTag("usage.settings.host"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Computer, null, Modifier.size(22.dp), tint = ios.accent)
+                Icon(Glyphs.Desktopcomputer, null, Modifier.size(22.dp), tint = ios.accent)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(host.name, style = IosType.body, color = ios.label)
                     if (host.readsUsage) Text(host.summary, style = IosType.footnote, color = ios.secondaryLabel)
                 }
                 Text(if (host.readsUsage) "On" else "Off", style = IosType.body, color = ios.secondaryLabel)
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(22.dp), tint = ios.tertiaryLabel)
+                Icon(Glyphs.ChevronRight, null, Modifier.size(22.dp), tint = ios.tertiaryLabel)
             }
         }
     }
@@ -348,9 +341,9 @@ private fun DaySheet(day: UsageDay, dates: List<String>, onDay: (String) -> Unit
                         Text(day.title, style = IosType.title2, color = ios.label)
                         Text(day.place, style = IosType.footnote, color = ios.secondaryLabel)
                     }
-                    DayButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous Day", index > 0) { onDay(dates[index - 1]) }
-                    DayButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next Day", index in 0 until dates.size - 1) { onDay(dates[index + 1]) }
-                    CircleButton(Icons.Default.Close, "Close", onClick = onClose)
+                    DayButton(Glyphs.ChevronLeft, "Previous Day", index > 0) { onDay(dates[index - 1]) }
+                    DayButton(Glyphs.ChevronRight, "Next Day", index in 0 until dates.size - 1) { onDay(dates[index + 1]) }
+                    CircleButton(Glyphs.Xmark, "Close", onClick = onClose)
                 }
                 Text(day.cost, fontSize = 34.sp, fontWeight = FontWeight.SemiBold, color = ios.label, style = Figures, modifier = Modifier.padding(top = 10.dp))
                 Text(day.line, style = IosType.subheadline.merge(Figures), color = ios.secondaryLabel)
@@ -395,7 +388,7 @@ private fun DayButton(icon: ImageVector, description: String, enabled: Boolean, 
 private fun HostDayRow(row: UsageDayRow) {
     val ios = LocalIos.current
     Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.Computer, null, Modifier.width(20.dp).size(18.dp), tint = ios.secondaryLabel)
+        Icon(Glyphs.Desktopcomputer, null, Modifier.width(20.dp).size(18.dp), tint = ios.secondaryLabel)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(row.name, style = IosType.subheadline, fontWeight = FontWeight.Medium, color = ios.label)

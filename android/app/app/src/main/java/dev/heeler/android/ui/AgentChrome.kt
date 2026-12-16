@@ -27,25 +27,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.CallSplit
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DriveFileRenameOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.outlined.KeyboardHide
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Tag
-import androidx.compose.material.icons.outlined.VerticalAlignTop
-import androidx.compose.material.icons.outlined.WebAsset
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -141,7 +122,7 @@ fun AgentStatusLine(agent: Agent, latency: String?, permission: Pair<String, Str
         }
         permission?.let { (mode, title) ->
             // iOS writes "⏸" or "⏵⏵" before the title; Android's fonts draw those as emoji.
-            Icon(if (mode == "plan") Icons.Filled.Pause else Icons.Filled.FastForward, null, Modifier.size(11.dp), tint = permissionInk(mode))
+            Icon(if (mode == "plan") Glyphs.PauseFill else Glyphs.ForwardFill, null, Modifier.size(11.dp), tint = permissionInk(mode))
             Spacer(Modifier.width(2.dp))
             Text(title, style = IosType.caption2, fontWeight = FontWeight.Medium, color = permissionInk(mode), maxLines = 1)
             if (git != null) StatusDivider()
@@ -150,7 +131,7 @@ fun AgentStatusLine(agent: Agent, latency: String?, permission: Pair<String, Str
             if (git != null) {
                 Row(Modifier.testTag("agent-status-git"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Filled.CallSplit, null, Modifier.size(10.dp).padding(end = 0.dp), tint = branchInk())
+                        Icon(Glyphs.ArrowTriangleBranch, null, Modifier.size(10.dp).padding(end = 0.dp), tint = branchInk())
                         Spacer(Modifier.width(3.dp))
                         if (git.detached) Text("@", style = IosType.caption2, fontWeight = FontWeight.Medium, color = ios.label)
                         Text(
@@ -236,14 +217,14 @@ fun AgentSwitcherRow(hostId: String, paneId: String, onSwitch: (SwitcherChip) ->
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 164.dp),
                             color = if (isSelected) ios.label else ios.secondaryLabel,
                         )
-                        if (chip.pinned) Icon(Icons.Filled.PushPin, "Pinned", Modifier.size(11.dp), tint = ios.secondaryLabel)
+                        if (chip.pinned) Icon(Glyphs.PinFill, "Pinned", Modifier.size(11.dp), tint = ios.secondaryLabel)
                     }
                     IosMenu(
                         expanded = pinning == chip, onDismiss = { pinning = null },
                         sections = listOf(
                             MenuSection(
                                 listOf(
-                                    MenuItem(if (chip.pinned) "Unpin" else "Pin", if (chip.pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin) {
+                                    MenuItem(if (chip.pinned) "Unpin" else "Pin", if (chip.pinned) Glyphs.PinSlash else Glyphs.Pin) {
                                         AppState.send("agent.pin", JSONObject().put("hostId", chip.hostId).put("paneId", chip.paneId))
                                     },
                                 ),
@@ -271,7 +252,7 @@ fun SwitcherButton(icon: androidx.compose.ui.graphics.vector.ImageVector, descri
 /** The switcher's keyboard toggle: show the keyboard, or dismiss it while it is up. */
 @Composable
 fun KeyboardToggle(up: Boolean, onToggle: () -> Unit) {
-    SwitcherButton(if (up) Icons.Outlined.KeyboardHide else Icons.Outlined.Keyboard, if (up) "Dismiss keyboard" else "Show keyboard", onToggle)
+    SwitcherButton(if (up) Glyphs.KeyboardChevronCompactDown else Glyphs.Keyboard, if (up) "Dismiss keyboard" else "Show keyboard", onToggle)
 }
 
 /** What the "…" menu asks of the screen around it. */
@@ -311,20 +292,20 @@ fun AgentMoreMenu(agent: Agent, host: AgentMenuHost, anchor: @Composable (open: 
         IosMenu(
             expanded, { expanded = false },
             listOf(
-                MenuSection(listOf(MenuItem("Back to Console", Icons.AutoMirrored.Filled.ArrowBack, onClick = host.onBack))),
+                MenuSection(listOf(MenuItem("Back to Console", Glyphs.ChevronLeft, onClick = host.onBack))),
                 MenuSection(
                     listOfNotNull(
-                        menu.renameTab?.let { MenuItem("Rename Tab", Icons.Outlined.DriveFileRenameOutline) { renaming = Triple("tab", "Rename Tab", it) } },
-                        menu.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Icons.Outlined.Tag, subtitle = id) { copyText(context, "Pane ID", id) } },
+                        menu.renameTab?.let { MenuItem("Rename Tab", Glyphs.RectangleAndPencilAndEllipsis) { renaming = Triple("tab", "Rename Tab", it) } },
+                        menu.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Glyphs.Number, subtitle = id) { copyText(context, "Pane ID", id) } },
                         Submenu(
-                            "Agent", Icons.Outlined.MoreHoriz,
+                            "Agent", Glyphs.EllipsisCircle,
                             listOf(
-                                MenuSection(listOfNotNull(host.onNewAgent?.takeIf { menu.newAgent }?.let { MenuItem("New Agent", Icons.Default.Add, onClick = it) })),
+                                MenuSection(listOfNotNull(host.onNewAgent?.takeIf { menu.newAgent }?.let { MenuItem("New Agent", Glyphs.Plus, onClick = it) })),
                                 MenuSection(
                                     listOfNotNull(
-                                        menu.renameAgent?.let { MenuItem("Rename Agent", Icons.Outlined.Edit) { renaming = Triple("agent", "Rename Agent", it) } },
-                                        menu.renameWorkspace?.let { MenuItem("Rename Workspace", Icons.Outlined.EditNote) { renaming = Triple("workspace", "Rename Workspace", it) } },
-                                        menu.close?.let { MenuItem(it, Icons.Outlined.Delete, destructive = true) { close(confirmed = false) } },
+                                        menu.renameAgent?.let { MenuItem("Rename Agent", Glyphs.Pencil) { renaming = Triple("agent", "Rename Agent", it) } },
+                                        menu.renameWorkspace?.let { MenuItem("Rename Workspace", Glyphs.PencilLine) { renaming = Triple("workspace", "Rename Workspace", it) } },
+                                        menu.close?.let { MenuItem(it, Glyphs.Trash, destructive = true) { close(confirmed = false) } },
                                     ),
                                 ),
                             ),
@@ -333,8 +314,8 @@ fun AgentMoreMenu(agent: Agent, host: AgentMenuHost, anchor: @Composable (open: 
                 ),
                 MenuSection(
                     listOf(
-                        if (host.headerExpanded) MenuItem("Collapse", Icons.Outlined.VerticalAlignTop, onClick = host.onToggleHeader)
-                        else MenuItem("Expand", Icons.Outlined.WebAsset, onClick = host.onToggleHeader),
+                        if (host.headerExpanded) MenuItem("Collapse", Glyphs.MenubarArrowUpRectangle, onClick = host.onToggleHeader)
+                        else MenuItem("Expand", Glyphs.InsetFilledTopthirdRectangle, onClick = host.onToggleHeader),
                     ),
                 ),
             ),
@@ -378,4 +359,4 @@ fun AgentMoreMenu(agent: Agent, host: AgentMenuHost, anchor: @Composable (open: 
 }
 
 /** The "…" glyph the header's menu button shows. */
-val MoreGlyph = Icons.Default.MoreHoriz
+val MoreGlyph = Glyphs.Ellipsis

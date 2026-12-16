@@ -6,15 +6,6 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.NoteAdd
-import androidx.compose.material.icons.filled.QuestionAnswer
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
@@ -51,19 +42,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -226,7 +204,7 @@ private fun Composer(chat: Int, ready: Boolean, chrome: CardChrome, focus: Focus
     ComposerCard(chrome = chrome) {
         failure?.let {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-                Icon(Icons.Default.Warning, null, Modifier.size(14.dp), tint = ios.errorInk)
+                Icon(Glyphs.ExclamationmarkTriangle, null, Modifier.size(14.dp), tint = ios.errorInk)
                 Spacer(Modifier.width(6.dp))
                 Text(it, style = IosType.footnote, color = ios.errorInk)
             }
@@ -272,7 +250,7 @@ private fun Composer(chat: Int, ready: Boolean, chrome: CardChrome, focus: Focus
                     contentAlignment = Alignment.Center,
                 ) {
                     if (sending) CircularProgressIndicator(Modifier.size(16.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
-                    else Icon(Icons.Default.ArrowUpward, contentDescription = "Send", Modifier.size(18.dp), tint = if (canSend) ios.background else ios.secondaryLabel)
+                    else Icon(Glyphs.ArrowUp, contentDescription = "Send", Modifier.size(18.dp), tint = if (canSend) ios.background else ios.secondaryLabel)
                 }
             }
         }

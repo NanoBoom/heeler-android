@@ -24,11 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -145,7 +140,7 @@ private fun TerminalsToolbar(list: TerminalList?, nav: NavHostController) {
                 ),
             )
         }
-        if (list?.offersNew != false) GlassButton(Icons.Default.Add, "New Terminal") { nav.navigate(Routes.newTerminal()) }
+        if (list?.offersNew != false) GlassButton(Glyphs.Plus, "New Terminal") { nav.navigate(Routes.newTerminal()) }
     }
 }
 
@@ -170,7 +165,7 @@ private fun TerminalHostHeader(item: TerminalListItem) {
             )
         }
         item.running?.let { RunningBadge(it, command = false) }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp).rotate(if (item.collapsed) 0f else 90f), tint = ios.secondaryLabel)
+        Icon(Glyphs.ChevronRight, null, Modifier.size(18.dp).rotate(if (item.collapsed) 0f else 90f), tint = ios.secondaryLabel)
     }
 }
 
@@ -192,7 +187,7 @@ private fun TerminalWorkspaceHeader(item: TerminalListItem) {
         item.detail?.let { Text(it, style = IosType.subheadline, color = ios.tertiaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
         item.running?.let { RunningBadge(it, command = false) }
         Spacer(Modifier.weight(1f))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp).rotate(if (item.collapsed) 0f else 90f), tint = ios.secondaryLabel)
+        Icon(Glyphs.ChevronRight, null, Modifier.size(18.dp).rotate(if (item.collapsed) 0f else 90f), tint = ios.secondaryLabel)
     }
 }
 
@@ -244,7 +239,7 @@ private fun ShellRowView(row: ShellRow, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(ios.tertiaryFill), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Terminal, null, Modifier.size(17.dp), tint = ios.secondaryLabel)
+            Icon(Glyphs.Terminal, null, Modifier.size(17.dp), tint = ios.secondaryLabel)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -270,7 +265,7 @@ private fun NewTerminalRow(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Add, null, Modifier.size(20.dp), tint = ios.secondaryLabel)
+            Icon(Glyphs.Plus, null, Modifier.size(20.dp), tint = ios.secondaryLabel)
         }
         Spacer(Modifier.width(12.dp))
         Text("New Terminal", style = IosType.subheadline, color = ios.secondaryLabel)
@@ -383,7 +378,7 @@ fun NewTerminalScreen(hostId: String?, workspaceId: String?, onClose: () -> Unit
                     if (directory.isEmpty()) {
                         RowDivider()
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Home, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
+                            Icon(Glyphs.House, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
                             Spacer(Modifier.width(10.dp))
                             Text("Directory: the Host's home directory", style = IosType.callout, color = ios.secondaryLabel)
                         }

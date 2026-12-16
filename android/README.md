@@ -52,6 +52,7 @@ Downloads and build output go to `android/.work` (git-ignored; override with
 | `scripts/smoke-device.sh` | the same plus a URLSession request, on the connected phone as a command-line binary |
 | `markdown-diff/run.sh [CORPUS]`, `markdown-diff/blocks.sh [CORPUS]` | Chat's Markdown off Apple (Linux musl in docker) against Apple's Foundation, run for run and block for block; `markdown-diff/docs-corpus.py DIR` writes the repository-docs and deep-nesting corpora |
 | `scripts/agent-marks.py [--check]` | the iOS app's program marks (`Sources/Heeler/Resources/AgentMarks.xcassets/AgentMark`) as the app's vector drawables and their table (`ui/AgentMarks.kt`) |
+| `scripts/glyphs.py [--check]` | the SF Symbols the iOS app shows, as look-alikes from Lucide's line icons (`lucide-static`, pinned by version and SHA-256), written as the app's ImageVectors with `glyph(symbol)` for names the bridge sends (`ui/Glyphs.kt`); Lucide's license in `app/LICENSE-lucide.txt` |
 | `scripts/build-jni.sh` | `libheelerandroid.so`, `libc++_shared.so` and `libtailscale.so` for the Gradle app, in `.work/jniLibs/arm64-v8a` |
 | `scripts/build-overlay-native.sh` | `libtailscale.so` for Android arm64 from heeler-overlay-natives' pins (Go, libtailscale, tailscale.com and its patches), every download checked by SHA-256 or go.sum |
 | `scripts/test-tailnet.sh start\|stop` | a tailnet without an account: Headscale with its DERP relay, and the tmux test host joined with tailscaled |

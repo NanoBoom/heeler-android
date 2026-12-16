@@ -27,11 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.CreateNewFolder
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -199,7 +194,7 @@ fun NewAgentScreen(hostId: String?, besideHostId: String?, besidePaneId: String?
                         if (directory.isEmpty()) {
                             RowDivider()
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.Home, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
+                                Icon(Glyphs.House, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
                                 Spacer(Modifier.width(10.dp))
                                 Text("Directory: the Host's home directory", style = IosType.callout, color = ios.secondaryLabel)
                             }
@@ -238,7 +233,7 @@ fun NewAgentScreen(hostId: String?, besideHostId: String?, besidePaneId: String?
                         Text(current.agentsMessage.orEmpty(), style = IosType.subheadline, color = ios.secondaryLabel, textAlign = TextAlign.Center)
                     }
                     "failed" -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Warning, null, Modifier.size(16.dp), tint = ios.errorInk)
+                        Icon(Glyphs.ExclamationmarkTriangle, null, Modifier.size(16.dp), tint = ios.errorInk)
                         Spacer(Modifier.width(8.dp))
                         Text(current.agentsMessage.orEmpty(), style = IosType.body, color = ios.errorInk)
                     }
@@ -304,7 +299,7 @@ fun FormError(message: String) {
     val ios = LocalIos.current
     FormSection(null, null) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Warning, null, Modifier.size(18.dp), tint = ios.errorInk)
+            Icon(Glyphs.ExclamationmarkTriangle, null, Modifier.size(18.dp), tint = ios.errorInk)
             Spacer(Modifier.width(10.dp))
             Text(message, style = IosType.body, color = ios.errorInk)
         }
@@ -326,14 +321,14 @@ fun PickerRow(label: String, value: String, detail: String?, choices: List<FormC
                 Text(label, style = IosType.body, color = ios.label)
                 Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
                 Text(value, style = IosType.body, color = ios.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(Icons.Default.UnfoldMore, null, Modifier.padding(start = 4.dp).size(16.dp), tint = ios.secondaryLabel)
+                Icon(Glyphs.ChevronUpChevronDown, null, Modifier.padding(start = 4.dp).size(16.dp), tint = ios.secondaryLabel)
             }
             detail?.let { Text(it, style = IosType.subheadline, color = ios.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         IosMenu(
             open, { open = false },
             listOf(MenuSection(choices.map { choice ->
-                MenuItem(choice.title, if (choice.id == NEW_WORKSPACE) Icons.Outlined.CreateNewFolder else null, subtitle = choice.detail, checked = choice.selected) { onSelect(choice) }
+                MenuItem(choice.title, if (choice.id == NEW_WORKSPACE) Glyphs.FolderBadgePlus else null, subtitle = choice.detail, checked = choice.selected) { onSelect(choice) }
             })),
         )
     }

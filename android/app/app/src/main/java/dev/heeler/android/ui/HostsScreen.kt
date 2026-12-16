@@ -17,21 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.LaptopMac
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -70,17 +55,20 @@ fun endpoint(username: String, address: String, port: Int) =
 
 val Machine.title: String get() = name
 
-/** HostIcon's SF Symbol, as the nearest Material icon. */
+/** HostIcon's SF Symbol (HostIcon.symbolName). */
 fun hostIcon(icon: String): ImageVector = when (icon) {
-    "desktop" -> Icons.Default.DesktopWindows
-    "laptop" -> Icons.Default.LaptopMac
-    "macMini", "macStudio", "macPro", "pc" -> Icons.Default.Computer
-    "cloud" -> Icons.Default.Cloud
-    "board" -> Icons.Default.Memory
-    "nas" -> Icons.Default.Storage
-    "container" -> Icons.Default.Inventory2
-    "home" -> Icons.Default.Home
-    else -> Icons.Default.Dns
+    "desktop" -> Glyphs.Desktopcomputer
+    "laptop" -> Glyphs.Laptopcomputer
+    "macMini" -> Glyphs.Macmini
+    "macStudio" -> Glyphs.Macstudio
+    "macPro" -> Glyphs.MacproGen3
+    "pc" -> Glyphs.Pc
+    "cloud" -> Glyphs.Cloud
+    "board" -> Glyphs.Cpu
+    "nas" -> Glyphs.Externaldrive
+    "container" -> Glyphs.Shippingbox
+    "home" -> Glyphs.House
+    else -> Glyphs.ServerRack
 }
 
 @Composable
@@ -90,9 +78,9 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
     Column(modifier) {
         ToolbarRow {
             GlassCapsule {
-                GlassButton(Icons.Default.Settings, "Settings") { nav.navigate(OverlayRoutes.SETTINGS) }
-                GlassButton(Icons.Default.Key, "Device Key") { nav.navigate(Routes.DEVICE_KEY) }
-                GlassButton(Icons.Default.Add, "Add Host") { nav.navigate(Routes.ADD_HOST) }
+                GlassButton(Glyphs.Gearshape, "Settings") { nav.navigate(OverlayRoutes.SETTINGS) }
+                GlassButton(Glyphs.Key, "Device Key") { nav.navigate(Routes.DEVICE_KEY) }
+                GlassButton(Glyphs.Plus, "Add Host") { nav.navigate(Routes.ADD_HOST) }
             }
         }
         if (machines.isEmpty()) {
@@ -139,7 +127,7 @@ private fun GroupHeader(group: HostGroup, count: Int, collapsed: Boolean, onTogg
         Text("$count", style = IosType.footnote, fontWeight = FontWeight.Medium, color = ios.tertiaryLabel)
         Spacer(Modifier.weight(1f))
         Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+            Glyphs.ChevronRight, null,
             Modifier.size(18.dp).rotate(if (collapsed) 0f else 90f), tint = ios.tertiaryLabel,
         )
     }
@@ -201,7 +189,7 @@ private fun HostRow(machine: Machine, onClick: () -> Unit) {
                 Box(
                     Modifier.size(28.dp).clip(CircleShape).background(if (ios.dark) ios.tertiaryFill else ios.quaternaryFill),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Default.Refresh, null, Modifier.size(16.dp), tint = ios.secondaryLabel) }
+                ) { Icon(Glyphs.ArrowClockwise, null, Modifier.size(16.dp), tint = ios.secondaryLabel) }
             }
         } else {
             Spacer(Modifier.width(4.dp))

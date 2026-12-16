@@ -20,9 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -151,7 +148,7 @@ private fun Marker(marker: String) {
     Box(Modifier.widthIn(min = listIndent - 6.dp), contentAlignment = Alignment.TopEnd) {
         when (marker) {
             "☐", "☑" -> Icon(
-                if (marker == "☑") Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                if (marker == "☑") Glyphs.CheckmarkSquare else Glyphs.Square,
                 if (marker == "☑") "Checked" else "Unchecked",
                 Modifier.padding(top = 3.dp).size(16.dp), tint = ios.secondaryLabel,
             )
