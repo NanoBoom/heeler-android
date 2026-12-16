@@ -168,6 +168,9 @@ package final class HeelerBridge {
         if command.hasPrefix("chat.") {
             return try await performChatCommand(command, data, core)
         }
+        if command.hasPrefix("agent.") {
+            return try await performAgentCommand(command, data, core)
+        }
         throw BridgeError.unknownCommand(command)
     }
 

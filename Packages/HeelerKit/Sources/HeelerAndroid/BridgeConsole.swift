@@ -27,9 +27,13 @@ extension HeelerBridge {
         let hosts = core.hostStore.hosts.filter { $0.serverKind.isConfirmed }.map { host in
             ConsoleHost(
                 hostId: host.id.uuidString,
+                latency: HostTelemetryPresentation(
+                    status: console.hostStatuses[host.id], latency: console.hostLatencies[host.id])?.title,
                 agents: (agentsByHost[host.id] ?? []).map { agent in
                     let presentation = presentations[agent.id]
                         ?? AgentCardPresentation(agent: agent, layout: layout(agent.hostID), leadsWithMark: true)
+                    let changes = console.rowChanges.store(for: agent)
+                    let totals = BridgeChangesBadge.parts(changes)
                     return ConsoleAgentSnapshot(
                         paneId: agent.agent.paneID, kind: agent.agent.kind, title: agent.agent.title,
                         name: agent.agent.name, status: agent.agent.status.rawValue,
@@ -41,10 +45,13 @@ extension HeelerBridge {
                         card: BridgeAgentCard(
                             presentation: presentation, qualifier: qualifiers[agent.id], hostName: agent.hostName,
                             status: agent.agent.status,
-                            changes: BridgeChangesBadge.parts(console.rowChanges.store(for: agent))),
+                            changes: totals),
                         detailTitle: AgentTerminalDisplayTitle.title(for: agent),
                         folder: agent.agent.cwd.isEmpty ? nil : RemoteHostPath.lastComponent(of: agent.agent.cwd),
-                        mark: BridgeAgentMark(kind: agent.agent.kind))
+                        mark: BridgeAgentMark(kind: agent.agent.kind),
+                        git: BridgeGitItem(changes),
+                        changes: totals,
+                        menu: BridgeAgentMenu(agent, console))
                 },
                 terminals: (terminalsByHost[host.id] ?? []).map { terminal in
                     ConsoleTerminalSnapshot(
@@ -69,16 +76,21 @@ extension HeelerBridge {
                             command: terminal.runningCommand)
                     })
             }
-        return BridgeWire.encode(Event(type: "console", body: ConsoleSnapshot(hosts: hosts, terminalWorkspaces: workspaces)))
+        let switcher = BridgeSwitcherChip.chips(console.agents, hostFilter: [], pins: console.pins, layout: layout)
+        return BridgeWire.encode(Event(
+            type: "console", body: ConsoleSnapshot(hosts: hosts, terminalWorkspaces: workspaces, switcher: switcher)))
     }
 
     private struct ConsoleSnapshot: Encodable {
         let hosts: [ConsoleHost]
         let terminalWorkspaces: [TerminalWorkspaceSnapshot]
+        let switcher: [BridgeSwitcherChip]
     }
 
     private struct ConsoleHost: Encodable {
         let hostId: String
+        /// The status line's latency, as "6 ms": the Host is connected and measured.
+        let latency: String?
         let agents: [ConsoleAgentSnapshot]
         let terminals: [ConsoleTerminalSnapshot]
     }
@@ -100,6 +112,9 @@ extension HeelerBridge {
         let detailTitle: String
         let folder: String?
         let mark: BridgeAgentMark
+        let git: BridgeGitItem?
+        let changes: [BridgeChangesBadge.Part]?
+        let menu: BridgeAgentMenu
     }
 
     private struct ConsoleTerminalSnapshot: Encodable {

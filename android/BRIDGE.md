@@ -183,6 +183,17 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 | `terminal.retry` | `terminal` | `{}`. Reattaches a terminal whose status is `ended`. |
 | `terminal.close` | `terminal` | `{}`. Detaches. The pane keeps running on the Host. |
 
+### Agents
+
+The agent screen's "…" menu and switcher, as iOS's (`console`, `menu` and
+`switcher`, below).
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `agent.pin` | `hostId`, `paneId` | `{}`. Pins the agent, or unpins it: pinned agents lead the switcher and the list. |
+| `agent.rename` | `hostId`, `paneId`, `subject` (`agent`, `workspace` or `tab`), `name` | `{}` once renamed, or `refused` with the reason (a name Herdr would reject, a subject the menu does not offer). For `agent` an empty `name` goes back to the program's own name. |
+| `agent.close` | `hostId`, `paneId`, `confirmed` (default false) | `{"confirmation": {"title", "message", "button"}}` when iOS would ask first (a turn in progress, a conversation Resume cannot bring back, the workspace's last tab): show it and send again with `confirmed: true`. Otherwise closes the agent's pane (or removes its saved chat) and answers `{"closed": true}`. |
+
 ### Chat
 
 | `cmd` | Arguments | Result |
@@ -309,6 +320,39 @@ strings as they are rather than building names from the fields above:
   `asset` tinted `tint` (`tintDark` in dark mode, label color when null), or
   `monogram` when `asset` is null.
 
+The agent screen's status line and "…" menu, as iOS draws them:
+
+```json
+{"git": {"branch": "main", "detached": false, "counts": ["!1", "?1"]},
+ "changes": [{"text": "+3", "tone": "added"}, {"text": "−1", "tone": "removed"}],
+ "menu": {"copyPaneId": "%0", "renameTab": {"value": "claude"},
+          "renameAgent": {"value": "", "hint": "Leave empty to fall back to the detected kind (claude)."},
+          "renameWorkspace": {"value": "main"}, "newAgent": true, "close": "Close Agent"}}
+```
+
+- `git` is the status line's Git item (Tide's prompt): the branch, or with
+  `detached` the short commit to show after `@`, then the nonzero counts in
+  order (behind `⇣`, ahead `⇡`, conflicted `~`, staged `+`, modified `!`,
+  untracked `?`). Null until the bridge has read the Checkout.
+- `changes` is the Checkout's totals for the status line's right side,
+  parts as in `card` (null when clean or unread).
+- `menu` holds the items the "…" menu offers for this agent's Host, each
+  absent when not offered: Copy Pane ID (the ID to copy), Rename Tab, Rename
+  Agent, Rename Workspace (each with the sheet's starting `value` and the
+  `hint` under its field), New Agent, and Close Agent (`close`, the item's
+  title: "Close Agent", or "Remove Saved Chat").
+
+Each entry of `hosts` also has `latency`, the status line's right end ("6 ms"),
+present while the Host is connected and measured.
+
+`switcher`, beside `hosts`, is the agent switcher under the terminal and in
+Chat's composer card: every agent in the Console's order, each
+`{"hostId", "paneId", "title", "qualifier", "status", "pinned", "hidden"}`.
+`title` is the list row's first line on one line; `qualifier` (or null) is
+the program, when another program's chip reads the same. `hidden` chips are
+on Hosts the lists' Host filter leaves out; show them only for the agent on
+screen.
+
 `terminalWorkspaces`, beside `hosts`, is the iOS Terminals list (By Workspace):
 one card per workspace with plain terminals, titled `title` with `hostName`
 beside it; each terminal row has `paneId`, `title`, `subtitle` (the tab when
@@ -347,6 +391,9 @@ used again).
  "blocked": null, "sending": []}
 ```
 
+- `permissionMode` and `permissionTitle`: the program's permission mode when
+  it is not the default (`acceptEdits`, "accept edits"), for the status line
+  in Chat; absent otherwise.
 - `modelLine`: the model and effort of the newest reply as iOS's header
   writes them ("Opus 5.5 · xhigh"), absent when the transcript names none:
   Claude's model by its title, Codex's and Antigravity CLI's by their

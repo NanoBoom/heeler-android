@@ -20,7 +20,13 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import dev.heeler.android.core.AgentStatus
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -105,8 +111,18 @@ import org.json.JSONObject
 // Chat (AgentChatSurfaceView): the agent's conversation, a composer, and the
 // agent's open dialog in the composer's place while it is Blocked.
 
+/**
+ * The agent's Chat. [statusLine] heads the composer card (and the Blocked
+ * card in its place); [switcher] ends it, given whether the keyboard is up
+ * and a toggle for it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChatSurface(hostId: String, paneId: String, onShowTerminal: () -> Unit) {
+fun ChatSurface(
+    hostId: String, paneId: String, onShowTerminal: () -> Unit,
+    statusLine: @Composable (ChatState?) -> Unit = {},
+    switcher: @Composable (keyboardUp: Boolean, toggleKeyboard: () -> Unit) -> Unit = { _, _ -> },
+) {
     val scope = rememberCoroutineScope()
     var number by remember { mutableStateOf<Int?>(null) }
     var openError by remember { mutableStateOf<String?>(null) }
@@ -131,8 +147,24 @@ fun ChatSurface(hostId: String, paneId: String, onShowTerminal: () -> Unit) {
     }
 
     val ios = LocalIos.current
-    val console by AppState.console.collectAsState()
-    val status = console.firstOrNull { it.hostId == hostId }?.agents?.firstOrNull { it.paneId == paneId }?.status
+    val composerFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val keyboardUp = WindowInsets.isImeVisible
+    val chrome = CardChrome(
+        top = { statusLine(chat) },
+        bottom = {
+            switcher(keyboardUp) {
+                if (keyboardUp) {
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                } else {
+                    runCatching { composerFocus.requestFocus() }
+                    keyboard?.show()
+                }
+            }
+        },
+    )
     Column(Modifier.fillMaxSize().background(ios.background)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
@@ -157,40 +189,41 @@ fun ChatSurface(hostId: String, paneId: String, onShowTerminal: () -> Unit) {
         if (chat != null) {
             val blocked = chat.blocked
             // The bridge refuses chat.send until the conversation is found.
-            if (blocked != null) BlockedCard(chat.chat, blocked) else Composer(chat.chat, ready = chat.phase == ChatPhase.FOLLOWING, status = status)
+            if (blocked != null) BlockedCard(chat.chat, blocked, chrome) else Composer(chat.chat, ready = chat.phase == ChatPhase.FOLLOWING, chrome, composerFocus)
+        } else {
+            ComposerCard(chrome = chrome) {}
         }
     }
 }
 
-/** The composer card (AgentComposerView): the status strip, the field, the send button. */
+/** What heads and ends the composer card: the status line and the agent switcher. */
+class CardChrome(val top: @Composable () -> Unit, val bottom: @Composable () -> Unit)
+
+/** The composer card (AgentComposerView): the status line, the field and send button, the agent switcher. */
 @Composable
-fun ComposerCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun ComposerCard(modifier: Modifier = Modifier, chrome: CardChrome? = null, content: @Composable ColumnScope.() -> Unit) {
     val ios = LocalIos.current
     Column(
         modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(ios.background).background(ios.label.copy(alpha = 0.04f))
             .border(1.dp, ios.secondaryLabel.copy(alpha = 0.16f), RoundedCornerShape(24.dp)),
-        content = content,
-    )
+    ) {
+        chrome?.let { Box(Modifier.padding(top = 10.dp)) { it.top() } }
+        content()
+        chrome?.bottom?.invoke()
+    }
 }
 
 @Composable
-private fun Composer(chat: Int, ready: Boolean, status: AgentStatus?) {
+private fun Composer(chat: Int, ready: Boolean, chrome: CardChrome, focus: FocusRequester) {
     val ios = LocalIos.current
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     val canSend = ready && draft.isNotBlank() && !sending
-    ComposerCard {
-        status?.label()?.let { title ->
-            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(status.ink()))
-                Spacer(Modifier.width(5.dp))
-                Text(title, style = IosType.caption2, fontWeight = FontWeight.Medium, color = status.ink())
-            }
-        }
+    ComposerCard(chrome = chrome) {
         failure?.let {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
                 Icon(Icons.Default.Warning, null, Modifier.size(14.dp), tint = ios.errorInk)
@@ -205,7 +238,7 @@ private fun Composer(chat: Int, ready: Boolean, status: AgentStatus?) {
                     textStyle = IosType.body.copy(color = ios.label),
                     cursorBrush = SolidColor(ios.accent),
                     maxLines = 6,
-                    modifier = Modifier.fillMaxWidth().testTag("composer"),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("composer"),
                     decorationBox = { field ->
                         Box {
                             if (draft.isEmpty()) Text("Message Agent", style = IosType.body, color = ios.tertiaryLabel)

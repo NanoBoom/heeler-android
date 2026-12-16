@@ -96,6 +96,12 @@ private fun Navigation(nav: NavHostController) {
                 hostId = entry.arguments?.getString("hostId").orEmpty(),
                 paneId = entry.arguments?.getString("paneId").orEmpty(),
                 onBack = { nav.leave(entry) },
+                // Another agent takes this one's place; Back still returns to the list.
+                onSwitch = { hostId, paneId ->
+                    if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        nav.navigate(Routes.agent(hostId, paneId)) { popUpTo(Routes.HOME) }
+                    }
+                },
             )
         }
         composable(

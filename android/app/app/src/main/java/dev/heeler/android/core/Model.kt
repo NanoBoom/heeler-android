@@ -117,6 +117,33 @@ data class Agent(
     val detailTitle: String,
     val folder: String?,
     val mark: AgentMark,
+    /** The status line's Git item, once the Checkout was read. */
+    val git: GitItem?,
+    /** The Checkout's totals, as the status line's right side shows them. */
+    val changes: List<ChangesPart>,
+    val menu: AgentMenu,
+)
+
+/** The branch (or the short commit, [detached]) and Tide's nonzero counts, "⇣1 ⇡2 ~1 +3 !4 ?2". */
+data class GitItem(val branch: String, val detached: Boolean, val counts: List<String>)
+
+/** A rename sheet's starting text and the hint under it. */
+data class RenameOffer(val value: String, val hint: String?)
+
+/** What the agent's "…" menu offers (BRIDGE.md, `console`, `menu`); null is not offered. */
+data class AgentMenu(
+    val copyPaneId: String?,
+    val renameTab: RenameOffer?,
+    val renameAgent: RenameOffer?,
+    val renameWorkspace: RenameOffer?,
+    val newAgent: Boolean,
+    val close: String?,
+)
+
+/** One chip of the agent switcher; [hidden] ones are outside the lists' Host filter. */
+data class SwitcherChip(
+    val hostId: String, val paneId: String, val title: String, val qualifier: String?,
+    val status: AgentStatus, val pinned: Boolean, val hidden: Boolean,
 )
 
 data class Pane(
@@ -130,7 +157,7 @@ data class Pane(
     val command: String?,
 )
 
-data class ConsoleHost(val hostId: String, val agents: List<Agent>, val terminals: List<Pane>)
+data class ConsoleHost(val hostId: String, val agents: List<Agent>, val terminals: List<Pane>, val latency: String? = null)
 
 data class TerminalRow(val hostId: String, val paneId: String, val title: String, val subtitle: String, val command: String?)
 
@@ -265,6 +292,9 @@ data class ChatState(
     val title: String?,
     /** The model and effort of the newest reply, as "Opus 5.5 · xhigh". */
     val modelLine: String?,
+    /** The status line's permission mode when not the default ("acceptEdits"), and its title ("accept edits"). */
+    val permissionMode: String?,
+    val permissionTitle: String?,
     val hasOlder: Boolean,
     val rows: List<TimelineRow>,
     val messages: List<Message>,
@@ -379,6 +409,9 @@ object Parse {
                             m?.str("asset"), m?.str("tint"), m?.str("tintDark"),
                         )
                     },
+                    git = it.obj("git")?.let { g -> GitItem(g.optString("branch"), g.optBoolean("detached"), g.optJSONArray("counts").strings()) },
+                    changes = it.optJSONArray("changes").items { p -> ChangesPart(p.optString("text"), p.optString("tone")) },
+                    menu = menu(it.obj("menu")),
                 )
             },
             terminals = o.optJSONArray("terminals").items {
@@ -393,8 +426,26 @@ object Parse {
                     command = it.str("command"),
                 )
             },
+            latency = o.str("latency"),
         )
     }
+
+    private fun rename(o: JSONObject?) = o?.let { RenameOffer(it.optString("value"), it.str("hint")) }
+
+    private fun menu(o: JSONObject?) = AgentMenu(
+        copyPaneId = o?.str("copyPaneId"),
+        renameTab = rename(o?.obj("renameTab")),
+        renameAgent = rename(o?.obj("renameAgent")),
+        renameWorkspace = rename(o?.obj("renameWorkspace")),
+        newAgent = o?.optBoolean("newAgent") == true,
+        close = o?.str("close"),
+    )
+
+    fun switcherChip(o: JSONObject) = SwitcherChip(
+        hostId = o.optString("hostId"), paneId = o.optString("paneId"), title = o.optString("title"),
+        qualifier = o.str("qualifier"), status = wireEnum(o.str("status"), AgentStatus.UNKNOWN),
+        pinned = o.optBoolean("pinned"), hidden = o.optBoolean("hidden"),
+    )
 
     private fun trailing(a: org.json.JSONArray?) = a.items {
         CardTrailing(
@@ -529,6 +580,8 @@ object Parse {
         reason = o.str("reason"),
         title = o.str("title"),
         modelLine = o.str("modelLine"),
+        permissionMode = o.str("permissionMode"),
+        permissionTitle = o.str("permissionTitle"),
         hasOlder = o.optBoolean("hasOlder"),
         messages = o.optJSONArray("messages").items { m ->
             Message(

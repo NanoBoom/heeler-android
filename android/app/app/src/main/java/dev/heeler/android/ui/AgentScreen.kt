@@ -18,9 +18,16 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -42,48 +49,75 @@ import dev.heeler.android.core.Agent
 import dev.heeler.android.core.AppState
 
 // Agent detail (AgentDetailView): one surface at a time, the live terminal or
-// Chat, under iOS's floating header: a glass back circle, the title capsule
-// and the surface switch. The choice is remembered, default Terminal.
+// Chat, under iOS's floating header: a glass back circle, the title capsule,
+// and one capsule with the surface switch and the "…" menu. The status line
+// and the agent switcher sit under the surface, in the terminal's chrome or
+// in Chat's composer card. The surface choice is remembered, default
+// Terminal; the header can fold to its trailing controls, as on iOS.
 
 private const val PREFS = "heeler"
 private const val SURFACE = "agentSurface"
+private const val HEADER_EXPANDED = "agentHeaderExpanded"
 
 /** The floating header (AgentDetailHeader): back, a title capsule, and trailing controls. */
 @Composable
 private fun DetailHeader(
-    title: String,
+    title: String?,
     subtitle: @Composable (() -> Unit)?,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     trailing: @Composable () -> Unit = {},
 ) {
     val ios = LocalIos.current
     Row(
-        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        GlassCircle(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", onClick = onBack)
-        GlassCapsule(Modifier.weight(1f)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(title, style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                subtitle?.invoke()
+        if (title != null) {
+            GlassCircle(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", onClick = onBack)
+            GlassCapsule(Modifier.weight(1f)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(title, style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    subtitle?.invoke()
+                }
             }
+        } else {
+            Spacer(Modifier.weight(1f))
         }
         trailing()
     }
 }
 
+/** The surface switch's glyph: a text bubble toward Chat, a code bubble toward the terminal. */
 @Composable
-fun AgentScreen(hostId: String, paneId: String, onBack: () -> Unit) {
+private fun SurfaceGlyph(toChat: Boolean) {
+    val ios = LocalIos.current
+    if (toChat) {
+        Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(22.dp), tint = ios.label)
+    } else {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(22.dp), tint = ios.label)
+            Icon(Icons.Default.Code, null, Modifier.padding(bottom = 2.dp).size(11.dp), tint = ios.label)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AgentScreen(hostId: String, paneId: String, onBack: () -> Unit, onSwitch: (String, String) -> Unit) {
     val context = LocalContext.current
     val ios = LocalIos.current
     val console by AppState.console.collectAsState()
-    val live = console.firstOrNull { it.hostId == hostId }?.agents?.firstOrNull { it.paneId == paneId }
+    val consoleHost = console.firstOrNull { it.hostId == hostId }
+    val live = consoleHost?.agents?.firstOrNull { it.paneId == paneId }
     var last by remember { mutableStateOf<Agent?>(null) }
     if (live != null) last = live
     val agent = live ?: last
+    val latency = consoleHost?.latency
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     var chat by remember { mutableStateOf(prefs.getString(SURFACE, "terminal") == "chat") }
+    var expanded by remember { mutableStateOf(prefs.getBoolean(HEADER_EXPANDED, true)) }
     val showChat = chat && agent?.chat == true
     val chats by AppState.chats.collectAsState()
     val modelLine = chats.values.firstOrNull { it.hostId == hostId && it.paneId == paneId }?.modelLine
@@ -91,29 +125,77 @@ fun AgentScreen(hostId: String, paneId: String, onBack: () -> Unit) {
         chat = toChat
         prefs.edit().putString(SURFACE, if (toChat) "chat" else "terminal").apply()
     }
-
-    // The terminal keeps its own black; Chat sits on the app's background.
-    Column(Modifier.fillMaxSize().background(if (showChat) ios.background else Color.Black)) {
+    val menuHost = AgentMenuHost(
+        onBack = onBack,
+        headerExpanded = expanded,
+        onToggleHeader = {
+            expanded = !expanded
+            prefs.edit().putBoolean(HEADER_EXPANDED, expanded).apply()
+        },
+        onNewAgent = null,
+    )
+    val switcher: @Composable (Boolean, () -> Unit) -> Unit = { keyboardUp, toggleKeyboard ->
+        AgentSwitcherRow(hostId, paneId, onSwitch = { onSwitch(it.hostId, it.paneId) }) {
+            KeyboardToggle(keyboardUp, toggleKeyboard)
+        }
+    }
+    val header: @Composable (Modifier) -> Unit = { modifier ->
         DetailHeader(
-            title = agent?.detailTitle ?: "Agent",
+            title = if (expanded) agent?.detailTitle ?: "Agent" else null,
             subtitle = agent?.let { { AgentSubtitle(it, if (showChat) modelLine else null) } },
             onBack = onBack,
+            modifier = modifier,
         ) {
-            if (agent?.chat == true) {
-                if (showChat) {
-                    GlassCircle(Icons.Default.Terminal, "Show Agent Terminal") { choose(false) }
-                } else {
-                    GlassCircle(Icons.AutoMirrored.Filled.Chat, "Show Chat") { choose(true) }
+            if (agent != null) {
+                AgentMoreMenu(agent, menuHost) { open ->
+                    GlassCapsule {
+                        if (agent.chat) {
+                            Spacer(Modifier.width(4.dp))
+                            Box(
+                                Modifier.width(36.dp).height(44.dp).clickable { choose(!showChat) }
+                                    .semantics { contentDescription = if (showChat) "Show Agent Terminal" else "Show Chat" },
+                                contentAlignment = Alignment.Center,
+                            ) { SurfaceGlyph(toChat = !showChat) }
+                        }
+                        GlassButton(MoreGlyph, "More", width = if (agent.chat) 36.dp else 44.dp, onClick = open)
+                        if (agent.chat) Spacer(Modifier.width(4.dp))
+                    }
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) {
-            if (showChat) {
-                ChatSurface(hostId, paneId, onShowTerminal = { choose(false) })
-            } else {
-                TerminalSurface(hostId, paneId, agent = true, modifier = Modifier.fillMaxSize())
+    }
+
+    // The terminal keeps its own black; Chat sits on the app's background.
+    Box(Modifier.fillMaxSize().background(if (showChat) ios.background else Color.Black)) {
+        Column(Modifier.fillMaxSize()) {
+            if (expanded) header(Modifier) else Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars))
+            Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) {
+                if (showChat) {
+                    ChatSurface(
+                        hostId, paneId, onShowTerminal = { choose(false) },
+                        statusLine = { state ->
+                            agent?.let {
+                                val permission = state?.permissionMode?.let { mode -> mode to (state.permissionTitle ?: mode) }
+                                AgentStatusLine(it, latency, permission)
+                            }
+                        },
+                        switcher = switcher,
+                    )
+                } else {
+                    TerminalSurface(
+                        hostId, paneId, agent = true, modifier = Modifier.fillMaxSize(),
+                        above = {
+                            // The status line takes the terminal's colors, as iOS's takes the terminal theme's.
+                            CompositionLocalProvider(LocalIos provides DarkIos) {
+                                agent?.let { AgentStatusLine(it, latency, modifier = Modifier.background(Color.Black).padding(vertical = 6.dp)) }
+                            }
+                        },
+                        below = switcher,
+                    )
+                }
             }
         }
+        if (!expanded) header(Modifier.align(Alignment.TopEnd))
     }
 }
 

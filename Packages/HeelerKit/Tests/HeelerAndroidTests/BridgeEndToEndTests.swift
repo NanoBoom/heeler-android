@@ -29,6 +29,7 @@ struct BridgeEndToEndTests {
         let hostID = try await addHost(bridge, host)
         try await aNewListenerGetsTheState(bridge, hostID: hostID)
         let agentPane = try await consoleListsTheAgent(bridge, host, hostID: hostID)
+        try await agentDetailChromeAndMenu(bridge, host, hostID: hostID, agentPane: agentPane)
         let shellPane = try await consoleListsTheShell(bridge, host, hostID: hostID)
         try await shellTerminalRoundTrips(bridge, hostID: hostID, paneID: shellPane)
         try await deviceKeyLogsIn(bridge, host, hostID: hostID, shellPane: shellPane, key: devicePublicKey)
@@ -219,6 +220,66 @@ struct BridgeEndToEndTests {
     }
 
     static let probeFolder = "/private/tmp/heeler-tmp-chat/probe-claude"
+    static let webFolder = "/home/heeler/web-app"
+
+    /// The agent screen's chrome as iOS draws it: the status line's branch,
+    /// diff totals and latency read from the agent's Checkout and Host, the
+    /// switcher's chips, and the "…" menu's pin, rename and close.
+    private func agentDetailChromeAndMenu(
+        _ bridge: BridgeHarness, _ host: TestHost, hostID: String, agentPane: String
+    ) async throws {
+        // Both test folders are Checkouts with 3 lines added, 1 removed and
+        // a file not yet tracked (android/testhost/setup-user.sh).
+        let console = try await bridge.latest("console") { snapshot in
+            let probe = agents(snapshot, hostID).first { $0["paneId"] as? String == agentPane }
+            let web = agents(snapshot, hostID).first { $0["cwd"] as? String == Self.webFolder }
+            return probe?[path: "git", "branch"] as? String == "main"
+                && web?[path: "git", "branch"] as? String == "feature/login"
+                && snapshot.objects("hosts").first { $0["hostId"] as? String == hostID }?["latency"] as? String != nil
+        }
+        let probe = try #require(agents(console, hostID).first { $0["paneId"] as? String == agentPane })
+        #expect(probe[path: "git", "counts"] as? [String] == ["!1", "?1"])
+        #expect((probe["changes"] as? [JSON])?.compactMap { $0["text"] as? String } == ["+3", "\u{2212}1"])
+        #expect((console.objects("hosts").first { $0["hostId"] as? String == hostID }?["latency"] as? String)?.hasSuffix(" ms") == true)
+        #expect(probe[path: "menu", "close"] as? String == "Close Agent")
+        #expect(probe[path: "menu", "renameAgent", "hint"] as? String == "Leave empty to fall back to the detected kind (claude).")
+        #expect((probe[path: "menu", "copyPaneId"] as? String)?.isEmpty == false)
+        #expect((probe[path: "menu", "renameTab"] != nil) == (host.backend == .tmux))
+
+        // Every agent has a chip, in the Console's order, titled as its row.
+        let chips = console.objects("switcher").filter { $0["hostId"] as? String == hostID }
+        #expect(chips.count == 2)
+        #expect(chips.allSatisfy { ($0["title"] as? String)?.isEmpty == false && $0["pinned"] as? Bool == false })
+
+        let web = try #require(agents(console, hostID).first { $0["cwd"] as? String == Self.webFolder })
+        let webPane = try #require(web["paneId"] as? String)
+        let webRef: JSON = ["hostId": hostID, "paneId": webPane]
+        try await bridge.call("agent.pin", webRef)
+        _ = try await bridge.latest("console") { snapshot in
+            snapshot.objects("switcher").first { $0["paneId"] as? String == webPane && $0["hostId"] as? String == hostID }?["pinned"] as? Bool == true
+        }
+        try await bridge.call("agent.pin", webRef)
+
+        // Rename Agent checks the name as herdr does before sending it.
+        let invalid = try await bridge.reply("agent.rename", webRef.merging(["subject": "agent", "name": "Bad Name"]) { $1 })
+        #expect(invalid[path: "error", "code"] as? String == "refused")
+        try await bridge.call("agent.rename", webRef.merging(["subject": "agent", "name": "reviewer"]) { $1 })
+        _ = try await bridge.latest("console") { snapshot in
+            agents(snapshot, hostID).first { $0["paneId"] as? String == webPane }?["name"] as? String == "reviewer"
+        }
+
+        // Closing the web agent takes its workspace's last tab: iOS asks first.
+        let ask = try await bridge.call("agent.close", webRef)
+        let confirmation = try #require(ask["confirmation"] as? JSON)
+        #expect((confirmation["title"] as? String)?.hasPrefix("Close ") == true)
+        #expect(confirmation["button"] as? String == "Close Agent")
+        #expect((confirmation["message"] as? String)?.isEmpty == false)
+        #expect(try await bridge.call("agent.close", webRef.merging(["confirmed": true]) { $1 })["closed"] as? Bool == true)
+        _ = try await bridge.latest("console") { snapshot in
+            !agents(snapshot, hostID).contains { $0["paneId"] as? String == webPane }
+                && agents(snapshot, hostID).contains { $0["paneId"] as? String == agentPane }
+        }
+    }
 
     /// The plain shell, started in the home directory. Its title is the
     /// server's: tmux names it after the program, herdr shows the one bash

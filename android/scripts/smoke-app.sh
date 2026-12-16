@@ -175,6 +175,38 @@ wait_for agent-row 40 || fail "no agent listed"
 shot 05-agents
 tap agent-row
 
+log "read the status line, switch agents and open the agent's menu as on iOS"
+wait_for "~Claude Code v" 30 || fail "the agent's terminal shows nothing"
+# The test folders are Checkouts with changes (testhost/setup-user.sh).
+wait_for agent-status-git 30 || fail "no branch on the status line"
+wait_for "~main" 5 || fail "the status line does not name the branch"
+wait_for "~ ms" 30 || fail "no latency on the status line"
+shot 05a-agent-status
+tap More
+wait_for "Back to Console" 10 || fail "the agent's menu did not open"
+tap Agent
+wait_for "~Close Agent" 10 || fail "no Close Agent in the agent's menu"
+shot 05b-agent-menu
+back
+# The second agent runs in ~/web-app; its chip opens it in this screen's place.
+wait_for switcher-chip 10 || fail "no agent switcher"
+dump
+chip=$(/usr/bin/python3 -I - "$UI/last.xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+chips = [n for n in ET.parse(sys.argv[1]).getroot().iter("node") if n.get("resource-id") == "switcher-chip"]
+if len(chips) > 1:
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", chips[1].get("bounds")))
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+PY
+)
+[ -n "$chip" ] || fail "the switcher lists one agent"
+# shellcheck disable=SC2086
+adb shell input tap $chip
+wait_for "~feature/login" 30 || fail "switching did not open the second agent"
+shot 05c-switched
+tap "Back"
+tap agent-row
+
 log "type into its terminal"
 wait_for "~Claude Code v" 30 || fail "the agent's terminal shows nothing"
 tap "$TERMINAL"

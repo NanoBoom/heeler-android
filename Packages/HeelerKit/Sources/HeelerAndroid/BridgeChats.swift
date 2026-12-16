@@ -204,13 +204,17 @@ extension HeelerBridge {
 
     func chatSnapshot(_ chat: BridgeChat, _ core: Core) -> Data {
         let conversation = chat.store.conversation
+        let settings = Self.headerSettings(
+            program: chat.program, transcript: conversation.transcript, codex: chat.store.codexModelCatalog)
         var snapshot = ChatSnapshot(
             chat: chat.number, hostId: chat.agentID.hostID.uuidString, paneId: chat.agentID.paneID,
             phase: "locating", title: conversation.transcript.title,
-            modelLine: Self.headerSettings(
-                program: chat.program, transcript: conversation.transcript, codex: chat.store.codexModelCatalog
-            ).modelLine,
+            modelLine: settings.modelLine,
             hasOlder: false)
+        if let mode = settings.notablePermissionMode {
+            snapshot.permissionMode = mode
+            snapshot.permissionTitle = AgentSessionSettings.permissionTitle(mode)
+        }
         switch conversation.phase {
         case .locating: snapshot.phase = "locating"
         case .following: snapshot.phase = "following"
@@ -320,6 +324,9 @@ extension HeelerBridge {
         let title: String?
         /// The model and effort of the newest reply, as iOS's header writes them.
         let modelLine: String?
+        /// The status line's permission mode when it is not the default, and its title.
+        var permissionMode: String?
+        var permissionTitle: String?
         var hasOlder: Bool
         var rows: [RowSnapshot] = []
         var messages: [MessageSnapshot] = []
@@ -336,6 +343,8 @@ extension HeelerBridge {
             try container.encodeIfPresent(reason, forKey: .reason)
             try container.encode(title, forKey: .title)
             try container.encodeIfPresent(modelLine, forKey: .modelLine)
+            try container.encodeIfPresent(permissionMode, forKey: .permissionMode)
+            try container.encodeIfPresent(permissionTitle, forKey: .permissionTitle)
             try container.encode(hasOlder, forKey: .hasOlder)
             try container.encode(rows, forKey: .rows)
             try container.encode(messages, forKey: .messages)
@@ -345,7 +354,8 @@ extension HeelerBridge {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case chat, hostId, paneId, phase, reason, title, modelLine, hasOlder, rows, messages, missingOutputText
+            case chat, hostId, paneId, phase, reason, title, modelLine, permissionMode, permissionTitle, hasOlder, rows
+            case messages, missingOutputText
             case blocked, sending
         }
     }

@@ -45,6 +45,9 @@ object AppState : HeelerListener {
     private val _terminalWorkspaces = MutableStateFlow<List<TerminalWorkspace>>(emptyList())
     /** The Terminals list's workspace cards, named as on iOS. */
     val terminalWorkspaces: StateFlow<List<TerminalWorkspace>> = _terminalWorkspaces.asStateFlow()
+    private val _switcher = MutableStateFlow<List<SwitcherChip>>(emptyList())
+    /** The agent switcher's chips, in the Console's order. */
+    val switcher: StateFlow<List<SwitcherChip>> = _switcher.asStateFlow()
     private val _terminals = MutableStateFlow<Map<Int, TerminalState>>(emptyMap())
     val terminals: StateFlow<Map<Int, TerminalState>> = _terminals.asStateFlow()
     private val _chats = MutableStateFlow<Map<Int, ChatState>>(emptyMap())
@@ -158,6 +161,7 @@ object AppState : HeelerListener {
             "console" -> {
                 _console.value = event.optJSONArray("hosts").items(Parse::consoleHost)
                 _terminalWorkspaces.value = event.optJSONArray("terminalWorkspaces").items(Parse::terminalWorkspace)
+                _switcher.value = event.optJSONArray("switcher").items(Parse::switcherChip)
             }
             "terminal" -> Parse.terminal(event).let { state ->
                 _terminals.update { if (state.status == TerminalStatus.CLOSED) it - state.terminal else it + (state.terminal to state) }

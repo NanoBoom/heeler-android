@@ -15,6 +15,9 @@ import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -147,8 +150,18 @@ private class Modifiers {
 
 private var fontSizePx = 0
 
+/**
+ * A pane's terminal with the key strip under it. [above] sits between the
+ * output and the keys (the agent's status line); [below] under the keys
+ * (the agent switcher), given whether the keyboard is up and a toggle for it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TerminalSurface(hostId: String, paneId: String, agent: Boolean, modifier: Modifier = Modifier, workspaceId: String? = null) {
+fun TerminalSurface(
+    hostId: String, paneId: String, agent: Boolean, modifier: Modifier = Modifier, workspaceId: String? = null,
+    above: @Composable () -> Unit = {},
+    below: @Composable (keyboardUp: Boolean, toggleKeyboard: () -> Unit) -> Unit = { _, _ -> },
+) {
     val context = LocalContext.current
     val window = LocalView.current
     val scope = rememberCoroutineScope()
@@ -175,7 +188,20 @@ fun TerminalSurface(hostId: String, paneId: String, agent: Boolean, modifier: Mo
             )
             StatusOverlay(state, remote, agent)
         }
+        above()
         ExtraKeys(modifiers) { key -> view?.let { key.send(it, modifiers) } }
+        val keyboardUp = WindowInsets.isImeVisible
+        below(keyboardUp) {
+            val input = context.getSystemService(InputMethodManager::class.java)
+            if (keyboardUp) {
+                input.hideSoftInputFromWindow(window.windowToken, 0)
+            } else {
+                view?.let {
+                    it.requestFocus()
+                    input.showSoftInput(it, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        }
     }
 }
 

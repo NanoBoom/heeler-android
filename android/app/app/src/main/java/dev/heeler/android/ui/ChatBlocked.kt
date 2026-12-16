@@ -110,11 +110,11 @@ private class CardActions(val chat: Int, val scope: kotlinx.coroutines.Coroutine
 }
 
 @Composable
-fun BlockedCard(chat: Int, blocked: Blocked) {
+fun BlockedCard(chat: Int, blocked: Blocked, chrome: CardChrome? = null) {
     val scope = rememberCoroutineScope()
     var failure by remember(blocked) { mutableStateOf<String?>(null) }
     val actions = remember(chat, scope) { CardActions(chat, scope) { failure = it } }
-    ComposerCard(Modifier.testTag("blocked-card")) {
+    ComposerCard(Modifier.testTag("blocked-card"), chrome) {
         Column(Modifier.fillMaxWidth().padding(14.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val form = blocked.form
             if (form != null) FormCard(blocked, form, actions) else DialogCard(blocked, actions)
