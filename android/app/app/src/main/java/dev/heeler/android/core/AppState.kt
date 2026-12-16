@@ -35,6 +35,9 @@ object AppState : HeelerListener {
     val core: StateFlow<CoreState> = _core.asStateFlow()
     private val _hosts = MutableStateFlow<List<HostRecord>>(emptyList())
     val hosts: StateFlow<List<HostRecord>> = _hosts.asStateFlow()
+    private val _machines = MutableStateFlow<List<Machine>>(emptyList())
+    /** The Hosts as the Hosts list shows them, one per machine. */
+    val machines: StateFlow<List<Machine>> = _machines.asStateFlow()
     private val _onboarding = MutableStateFlow<Onboarding?>(null)
     val onboarding: StateFlow<Onboarding?> = _onboarding.asStateFlow()
     private val _console = MutableStateFlow<List<ConsoleHost>>(emptyList())
@@ -142,7 +145,12 @@ object AppState : HeelerListener {
             "reply" -> synchronized(pending) { pending.remove(event.optInt("id")) }?.complete(event)
             "ready" -> _core.value = CoreState.Ready(event.optString("devicePublicKey"))
             "fatal" -> _core.value = CoreState.Fatal(event.optString("message"))
-            "hosts" -> _hosts.value = event.optJSONArray("hosts").items(Parse::host)
+            "hosts" -> {
+                val records = event.optJSONArray("hosts").items(Parse::host)
+                val byId = records.associateBy { it.hostId }
+                _hosts.value = records
+                _machines.value = event.optJSONArray("machines").items { Parse.machine(it, byId) }.filterNotNull()
+            }
             "onboarding" -> _onboarding.value = Parse.onboarding(event)
             "console" -> _console.value = event.optJSONArray("hosts").items(Parse::consoleHost)
             "terminal" -> Parse.terminal(event).let { state ->

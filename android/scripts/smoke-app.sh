@@ -135,7 +135,7 @@ add_host() {
   tap "~Add Host with"
   wait_for "~heeler@" 30 || fail "the host is not listed"
   # One connected server makes the Host connected, as on iOS (ADR 0058).
-  wait_for "~Connected" 30 || fail "the host is not under Connected"
+  wait_for "Connected" 30 || fail "the host is not under Connected"
   dump
   find_node "~Trying" >/dev/null && fail "the host is under Trying while a server of it is connected"
   shot 04-hosts
@@ -216,7 +216,7 @@ fi
 adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
 tap "Hosts" 30
 wait_for "~heeler@" 20 || fail "the host was not kept across a restart (bridge-issues.md #2)"
-wait_for "~Connected" 30 || fail "the host did not reconnect after a restart"
+wait_for "Connected" 30 || fail "the host did not reconnect after a restart"
 dump
 find_node "~host key" >/dev/null && fail "the host key is no longer trusted after a restart"
 shot 10-restart

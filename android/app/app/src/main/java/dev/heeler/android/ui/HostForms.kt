@@ -71,7 +71,7 @@ import dev.heeler.android.core.FoundServer
 import dev.heeler.android.core.HostState
 import dev.heeler.android.core.Onboarding
 import dev.heeler.android.core.OnboardingStep
-import dev.heeler.android.core.machines
+import dev.heeler.android.core.Tone
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -388,8 +388,8 @@ private fun ServersStep(onboarding: Onboarding, onFinish: (JSONArray, String) ->
 
 @Composable
 fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit) {
-    val hosts by AppState.hosts.collectAsState()
-    val machine = hosts.machines().firstOrNull { m -> m.records.any { it.hostId == hostId } }
+    val machines by AppState.machines.collectAsState()
+    val machine = machines.firstOrNull { m -> m.records.any { it.hostId == hostId } }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var confirmRemove by remember { mutableStateOf(false) }
@@ -400,31 +400,19 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit)
         return
     }
     val host = machine.primary
-    val status = machine.status
     FormScaffold(
         machine.title, snackbar,
         navigation = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         actions = { TextButton(onClick = { nav.navigate(Routes.editHost(host.hostId)) }) { Text("Edit") } },
     ) {
-        Text(
-            when (status.state) {
-                HostState.CONNECTED -> "Connected"
-                HostState.CONNECTING -> "Connecting…"
-                HostState.RECONNECTING -> "Reconnecting" + (status.attempt?.let { " · Attempt $it" } ?: "")
-                HostState.FAILED -> "Can't Connect"
-                HostState.SUSPENDED -> "Paused"
-                HostState.ENDED -> "Unavailable"
-                HostState.IDLE -> "Not Connected"
-            },
-            style = MaterialTheme.typography.titleLarge,
-        )
-        Text(endpoint(host.username, host.address, host.port), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        status.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Text(machine.group.title, style = MaterialTheme.typography.titleLarge)
+        machine.subtitle?.let { Text(it, color = if (machine.isProblem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
         Text("Servers", style = MaterialTheme.typography.labelLarge)
-        machine.records.forEach { record ->
-            Text("• " + serverLabel(record.kind) + if (record.sessionName.isNotEmpty()) " · ${record.sessionName}" else "")
+        machine.servers.forEach { server ->
+            val record = machine.records.firstOrNull { it.hostId == server.hostId }
+            Text("• " + server.label + (record?.status?.message?.let { " · $it" } ?: ""))
         }
-        status.hostKey?.let { issue ->
+        machine.keyIssue?.let { issue ->
             val command = "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
             val (copied, copy) = rememberCopyAction(command)
             Spacer(Modifier.height(8.dp))
@@ -448,9 +436,10 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit)
             )
         }
         Spacer(Modifier.height(8.dp))
-        if (status.state != HostState.CONNECTED) {
+        val stopped = machine.servers.filter { it.tone != Tone.CONNECTED }
+        if (stopped.isNotEmpty()) {
             Button(onClick = {
-                machine.records.forEach { scope.command(snackbar, "host.retry", JSONObject().put("hostId", it.hostId)) }
+                stopped.forEach { scope.command(snackbar, "host.retry", JSONObject().put("hostId", it.hostId)) }
             }) { Text("Retry Now") }
         }
         if (host.auth == Auth.DEVICE_KEY) {
@@ -490,7 +479,7 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit)
         )
     }
     if (confirmKey) {
-        val issue = status.hostKey
+        val issue = machine.keyIssue
         AlertDialog(
             onDismissRequest = { confirmKey = false },
             title = { Text(if (issue?.known == null) "Trust this Host?" else "Replace the trusted Host key?") },

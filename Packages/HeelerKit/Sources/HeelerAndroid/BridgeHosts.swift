@@ -177,7 +177,23 @@ extension HeelerBridge {
                 auth: host.authMethod.rawValue, kind: host.serverKind.rawValue, sessionName: host.sessionName,
                 status: status(of: host, console.hostStatuses[host.id], console.hostStandingFailures[host.id], core))
         }
-        return BridgeWire.encode(Event(type: "hosts", body: HostsSnapshot(hosts: hosts)))
+        let statuses = console.hostStatuses, standingFailures = console.hostStandingFailures
+        let latencies = console.hostLatencies, syncIssues = console.hostSyncErrors
+        let machines = core.hostStore.machines.map { machine in
+            let row = BridgeHostRow(
+                machine: machine, statuses: statuses, standingFailures: standingFailures,
+                latencies: latencies, syncIssues: syncIssues)
+            return MachineSnapshot(
+                hostIds: machine.members.map(\.id.uuidString), name: row.name, icon: machine.icon.rawValue,
+                group: row.group.wire, tone: row.tone.wire, subtitle: row.subtitle, isProblem: row.isProblem,
+                trailing: row.trailing,
+                servers: row.servers.map { server in
+                    MachineSnapshot.Server(
+                        hostId: server.id.uuidString, label: server.label, tone: server.tone.wire,
+                        offersRetry: server.offersRetry, isDialing: server.isDialing)
+                })
+        }
+        return BridgeWire.encode(Event(type: "hosts", body: HostsSnapshot(hosts: hosts, machines: machines)))
     }
 
     private func status(
@@ -299,6 +315,28 @@ extension HeelerBridge {
 
     private struct HostsSnapshot: Encodable {
         let hosts: [HostSnapshot]
+        let machines: [MachineSnapshot]
+    }
+
+    /// A Host as the Hosts list shows it (BridgeHostRow).
+    private struct MachineSnapshot: Encodable {
+        struct Server: Encodable {
+            let hostId: String
+            let label: String
+            let tone: String
+            let offersRetry: Bool
+            let isDialing: Bool
+        }
+
+        let hostIds: [String]
+        let name: String
+        let icon: String
+        let group: String
+        let tone: String
+        let subtitle: String?
+        let isProblem: Bool
+        let trailing: String?
+        let servers: [Server]
     }
 
     private struct HostSnapshot: Encodable {

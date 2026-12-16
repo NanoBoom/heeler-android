@@ -97,3 +97,44 @@ struct SettingsFileTests {
         try SettingsFile(directory: folder(), defaults: defaults).check()
     }
 }
+
+/// The Hosts list files a Host as iOS does (ADR 0058): one connected Server
+/// makes the Host connected, whatever its other Servers are doing.
+struct BridgeHostRowTests {
+    private let herdr = Host(address: "studio.local", port: 22, username: "me", serverKind: .herdrTUI)
+    private var tmux: HeelerCore.Host { Host(address: "studio.local", port: 22, username: "me", serverKind: .tmux) }
+
+    private func row(_ statuses: [HeelerCore.Host.ID: EventsSessionStatus], _ hosts: [HeelerCore.Host]) throws -> BridgeHostRow {
+        let machine = try #require(HostMachine.grouped(hosts).first)
+        return BridgeHostRow(
+            machine: machine, statuses: statuses, standingFailures: [:],
+            latencies: [hosts[0].id: .milliseconds(12)], syncIssues: [:])
+    }
+
+    @Test func aConnectedServerMakesTheHostConnectedBesideOneThatIsDown() throws {
+        let tmux = tmux
+        let down = EventsSessionStatus.reconnecting(
+            attempt: 6, delay: .seconds(5), failure: .tmuxServerNotRunning(socketName: "default"))
+        let row = try row([herdr.id: .connected, tmux.id: down], [herdr, tmux])
+        #expect(HostMachine.grouped([herdr, tmux]).count == 1)
+        #expect(row.group == .connected)
+        #expect(row.tone == .connected)
+        #expect(row.detail == "me@studio.local")
+        #expect(row.trailing == "12 ms")
+        #expect(row.servers.map(\.label) == ["Herdr TUI", "Tmux"])
+        #expect(row.servers.map(\.tone) == [.connected, .reconnecting])
+    }
+
+    @Test func withNoServerConnectedTheOneThatMostNeedsTheUserFilesTheHost() throws {
+        let tmux = tmux
+        let row = try row([herdr.id: .connecting, tmux.id: .failed(.tmuxServerNotRunning(socketName: "default"))], [herdr, tmux])
+        #expect(row.group == .cannotConnect)
+        #expect(row.isProblem)
+        #expect(row.servers.map(\.offersRetry) == [false, true])
+    }
+
+    @Test func aServerNotHeardFromYetIsTrying() throws {
+        #expect(try row([:], [herdr]).group == .trying)
+        #expect(try row([herdr.id: .suspended], [herdr]).group == .notConnected)
+    }
+}

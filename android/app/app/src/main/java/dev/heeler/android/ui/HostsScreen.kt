@@ -2,7 +2,9 @@ package dev.heeler.android.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,59 +35,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import dev.heeler.android.core.AppState
-import dev.heeler.android.core.HostState
+import dev.heeler.android.core.HostGroup
+import dev.heeler.android.core.Tone
 import dev.heeler.android.core.Machine
-import dev.heeler.android.core.machines
 
 // Hosts: the list, Add Host, Host detail, Edit Host and the device key,
 // following Sources/Heeler/Hosts.
 
-private enum class HostGroup(val title: String) {
-    CANT_CONNECT("Can't Connect"), TRYING("Trying"), CONNECTED("Connected"), NOT_CONNECTED("Not Connected")
-}
-
-/** A row's subtitle, whether it reads as a problem, and its section (HostListView). */
-private data class HostLine(val text: String, val problem: Boolean, val group: HostGroup)
-
-private fun Machine.line(): HostLine {
-    val status = status
-    val host = primary
-    status.hostKey?.let {
-        val text = if (it.known == null) "The host key is not trusted" else "The host key changed"
-        return HostLine(text, true, HostGroup.CANT_CONNECT)
-    }
-    return when (status.state) {
-        HostState.CONNECTED -> HostLine(endpoint(host.username, host.address, host.port), false, HostGroup.CONNECTED)
-        HostState.CONNECTING -> HostLine("Connecting…", false, HostGroup.TRYING)
-        HostState.RECONNECTING -> HostLine(
-            listOfNotNull(status.message, status.attempt?.let { "Attempt $it" }).joinToString(" · ").ifEmpty { "Reconnecting…" },
-            false, HostGroup.TRYING,
-        )
-        HostState.FAILED -> HostLine(status.message ?: "Can't connect", true, HostGroup.CANT_CONNECT)
-        HostState.SUSPENDED -> HostLine("Paused", false, HostGroup.NOT_CONNECTED)
-        HostState.ENDED -> HostLine("Unavailable", false, HostGroup.NOT_CONNECTED)
-        HostState.IDLE -> HostLine(
-            if (records.all { it.kind == "unconfirmed" }) "No servers on" else endpoint(host.username, host.address, host.port),
-            false, HostGroup.NOT_CONNECTED,
-        )
-    }
-}
-
 fun endpoint(username: String, address: String, port: Int) =
     "$username@$address" + if (port == 22) "" else ":$port"
 
-private fun Machine.servers(): String =
-    records.filter { it.kind != "unconfirmed" }
-        .joinToString("  ") { serverLabel(it.kind) + if (it.sessionName.isNotEmpty()) " · ${it.sessionName}" else "" }
-        .ifEmpty { "No servers on" }
-
-val Machine.title: String get() = primary.name.ifEmpty { primary.displayName }
+val Machine.title: String get() = name
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HostsTab(nav: NavHostController, modifier: Modifier) {
-    val hosts by AppState.hosts.collectAsState()
-    val machines = hosts.machines()
+    val machines by AppState.machines.collectAsState()
     Scaffold(
         modifier = modifier,
         contentWindowInsets = WindowInsets(0),
@@ -111,30 +76,26 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
             ) { Button(onClick = { nav.navigate(Routes.ADD_HOST) }) { Text("Add Host") } }
             return@Scaffold
         }
-        val grouped = machines.groupBy { it.line().group }
+        val grouped = machines.groupBy { it.group }
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             for (group in HostGroup.entries) {
                 val rows = grouped[group] ?: continue
                 item(key = group.name) {
-                    Text(
-                        "${group.title}  ${rows.size}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-                    )
+                    Row(Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(group.title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text("${rows.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
                 items(rows, key = { it.hostId }) { machine ->
-                    val line = machine.line()
                     ListItem(
                         modifier = Modifier.clickable { nav.navigate(Routes.host(machine.hostId)) },
                         headlineContent = { Text(machine.title, fontWeight = FontWeight.SemiBold) },
                         supportingContent = {
                             Column {
-                                Text(
-                                    line.text,
-                                    color = if (line.problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(machine.servers(), style = MaterialTheme.typography.labelSmall)
+                                machine.subtitle?.let {
+                                    Text(it, color = if (machine.isProblem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(machine.servers.joinToString("  ") { it.label }.ifEmpty { "No servers on" }, style = MaterialTheme.typography.labelSmall)
                             }
                         },
                         leadingContent = { HostDot(machine) },
@@ -147,14 +108,13 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
 
 @Composable
 private fun HostDot(machine: Machine) {
-    val status = machine.status
-    val color = when {
-        status.hostKey != null || status.state == HostState.FAILED -> MaterialTheme.colorScheme.error
-        status.state == HostState.CONNECTED -> Color(0xFF40A02B)
-        status.state == HostState.CONNECTING || status.state == HostState.RECONNECTING -> Color(0xFFDF8E1D)
-        else -> MaterialTheme.colorScheme.outline
+    val color = when (machine.tone) {
+        Tone.UNAVAILABLE -> MaterialTheme.colorScheme.error
+        Tone.CONNECTED -> Color(0xFF40A02B)
+        Tone.RECONNECTING, Tone.WARNING -> Color(0xFFDF8E1D)
+        Tone.PENDING, Tone.PAUSED -> MaterialTheme.colorScheme.outline
     }
-    if (status.state == HostState.CONNECTING || status.state == HostState.RECONNECTING) {
+    if (machine.tone == Tone.RECONNECTING || machine.tone == Tone.PENDING) {
         CircularProgressIndicator(Modifier.size(14.dp), color = color, strokeWidth = 2.dp)
     } else {
         Box(Modifier.size(12.dp).background(color, CircleShape))

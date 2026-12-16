@@ -33,27 +33,36 @@ enum class HostState { CONNECTING, CONNECTED, RECONNECTING, FAILED, SUSPENDED, E
 
 data class HostKeyIssue(val known: String?, val presented: String)
 
-/** Records of one machine, shown as one Host (BRIDGE.md, `hosts`). */
-data class Machine(val records: List<HostRecord>) {
-    val primary get() = records.first()
-    val hostId get() = primary.hostId
-    /** The worst status among the records, so a problem on any server shows. */
-    val status: HostStatus
-        get() = records.map { it.status }.maxBy { severity(it) }
-
-    private fun severity(status: HostStatus) = when {
-        status.hostKey != null -> 6
-        status.state == HostState.FAILED -> 5
-        status.state == HostState.RECONNECTING -> 4
-        status.state == HostState.CONNECTING -> 3
-        status.state == HostState.ENDED || status.state == HostState.SUSPENDED -> 2
-        status.state == HostState.CONNECTED -> 1
-        else -> 0
-    }
+/** The Hosts list's groups, in the order iOS lists them (HostHealthGroup). */
+enum class HostGroup(val title: String) {
+    CANNOT_CONNECT("Can't Connect"), TRYING("Trying"), CONNECTED("Connected"), NOT_CONNECTED("Not Connected")
 }
 
-fun List<HostRecord>.machines(): List<Machine> =
-    groupBy { it.machine }.values.map { Machine(it) }
+/** How a connection reads at a glance (HostConnectionTone). */
+enum class Tone { CONNECTED, PENDING, PAUSED, RECONNECTING, WARNING, UNAVAILABLE }
+
+data class MachineServer(val hostId: String, val label: String, val tone: Tone, val offersRetry: Boolean, val isDialing: Boolean)
+
+/**
+ * One Host on the Hosts list: its records and the row the bridge computed
+ * for it as iOS does (BRIDGE.md, `hosts`, `machines`).
+ */
+data class Machine(
+    val records: List<HostRecord>,
+    val name: String,
+    val icon: String,
+    val group: HostGroup,
+    val tone: Tone,
+    val subtitle: String?,
+    val isProblem: Boolean,
+    val trailing: String?,
+    val servers: List<MachineServer>,
+) {
+    val primary get() = records.first()
+    val hostId get() = primary.hostId
+    /** A record whose connection stopped at a changed or unknown host key. */
+    val keyIssue: HostKeyIssue? get() = records.firstNotNullOfOrNull { it.status.hostKey }
+}
 
 data class Fingerprint(val host: String, val port: Int, val display: String, val printCommand: String)
 data class FoundServer(
@@ -181,6 +190,27 @@ object Parse {
             )
         },
     )
+
+    fun machine(o: JSONObject, records: Map<String, HostRecord>): Machine? {
+        val members = o.optJSONArray("hostIds").strings().mapNotNull { records[it] }
+        if (members.isEmpty()) return null
+        return Machine(
+            records = members,
+            name = o.optString("name"),
+            icon = o.optString("icon"),
+            group = wireEnum(o.str("group"), HostGroup.TRYING),
+            tone = wireEnum(o.str("tone"), Tone.PENDING),
+            subtitle = o.str("subtitle"),
+            isProblem = o.optBoolean("isProblem"),
+            trailing = o.str("trailing"),
+            servers = o.optJSONArray("servers").items {
+                MachineServer(
+                    it.optString("hostId"), it.optString("label"), wireEnum(it.str("tone"), Tone.PENDING),
+                    it.optBoolean("offersRetry"), it.optBoolean("isDialing"),
+                )
+            },
+        )
+    }
 
     fun onboarding(o: JSONObject) = Onboarding(
         step = wireEnum(o.str("step"), OnboardingStep.IDLE),

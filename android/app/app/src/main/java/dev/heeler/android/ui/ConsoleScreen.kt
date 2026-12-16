@@ -51,7 +51,7 @@ import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.HostState
 import dev.heeler.android.core.Machine
 import dev.heeler.android.core.Pane
-import dev.heeler.android.core.machines
+import dev.heeler.android.core.Tone
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -82,14 +82,13 @@ private val AgentStatus.bucket: Int
     }
 
 /** What a Host's section header says beside its name when it has nothing to list. */
-private fun Machine.readiness(empty: String): String? = when (status.state) {
-    HostState.CONNECTED -> empty
-    HostState.CONNECTING -> "Connecting…"
-    HostState.RECONNECTING -> "Reconnecting…"
-    HostState.FAILED -> if (status.hostKey != null) "Host key changed" else "Can't Connect"
-    HostState.SUSPENDED -> "Paused"
-    HostState.ENDED -> "Unavailable"
-    HostState.IDLE -> "Not Connected"
+private fun Machine.readiness(empty: String): String? = when (tone) {
+    Tone.CONNECTED -> empty
+    Tone.WARNING -> "Sync issue"
+    Tone.PENDING -> "Connecting…"
+    Tone.RECONNECTING -> "Reconnecting…"
+    Tone.UNAVAILABLE -> if (keyIssue != null) "Host key changed" else "Can't Connect"
+    Tone.PAUSED -> "Paused"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -104,7 +103,7 @@ private fun ConsoleTab(
     content: LazyListScope.() -> Unit,
 ) {
     val hosts by AppState.hosts.collectAsState()
-    val machines = hosts.machines()
+    val machines by AppState.machines.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
@@ -165,9 +164,9 @@ private fun HostHeader(machine: Machine, note: String?) {
 @Composable
 fun AgentsTab(nav: NavHostController, modifier: Modifier) {
     val console by AppState.console.collectAsState()
-    val hosts by AppState.hosts.collectAsState()
+    val machines by AppState.machines.collectAsState()
     val byHost = console.associateBy { it.hostId }
-    val groups = hosts.machines().map { machine ->
+    val groups = machines.map { machine ->
         machine to machine.records.flatMap { byHost[it.hostId]?.agents.orEmpty() }.sortedBy { it.status.bucket }
     }
     ConsoleTab(
@@ -205,9 +204,9 @@ private fun AgentRow(agent: Agent, onClick: () -> Unit) {
 @Composable
 fun TerminalsTab(nav: NavHostController, modifier: Modifier) {
     val console by AppState.console.collectAsState()
-    val hosts by AppState.hosts.collectAsState()
+    val machines by AppState.machines.collectAsState()
     val byHost = console.associateBy { it.hostId }
-    val groups = hosts.machines().map { machine ->
+    val groups = machines.map { machine ->
         machine to machine.records.flatMap { byHost[it.hostId]?.terminals.orEmpty() }
     }
     ConsoleTab(

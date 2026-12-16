@@ -38,6 +38,7 @@ struct BridgeEndToEndTests {
         try await reconnectsAfterTheLinkDrops(bridge, host, hostID: hostID, shellPane: shellPane)
         try await backgroundSuspendsAndForegroundReconnects(bridge, hostID: hostID)
         try await editAndRemove(bridge, host, hostID: hostID)
+        try await aStoppedServerLeavesItsHostConnected(bridge, host)
         try? FileManager.default.removeItem(at: directory)
     }
 
@@ -89,6 +90,9 @@ struct BridgeEndToEndTests {
             snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0[path: "status", "state"] as? String == "connected" }
         }
         let record = try #require(hosts.objects("hosts").first { $0["hostId"] as? String == hostID })
+        let machine = try #require(hosts.objects("machines").first { ($0["hostIds"] as? [String])?.contains(hostID) == true })
+        #expect(machine["group"] as? String == "connected")
+        #expect(machine["name"] as? String == "\(host.username)@\(host.address)")
         #expect(record["kind"] as? String == host.backend.serverKind)
         #expect(record["auth"] as? String == "password")
         #expect(record["address"] as? String == host.address)
@@ -154,6 +158,31 @@ struct BridgeEndToEndTests {
         try await bridge.call("onboarding.start", start(host))
         _ = try await bridge.latest("onboarding") { $0["step"] as? String == "trust" }
         try await bridge.call("onboarding.cancel")
+    }
+
+    /// A Host with every server found turned on, one of them not running
+    /// (tmux beside Herdr TUI or Herdr Core): the server that connected makes
+    /// the Host connected, as on iOS (ADR 0058), and the other keeps its own
+    /// state.
+    private func aStoppedServerLeavesItsHostConnected(_ bridge: BridgeHarness, _ host: TestHost) async throws {
+        try await bridge.call("onboarding.start", start(host))
+        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "trust" }
+        try await bridge.call("onboarding.trust", ["accept": true])
+        let found = try await bridge.latest("onboarding") { $0["step"] as? String == "servers" }.objects("servers")
+        let stopped = found.filter { $0["running"] as? Bool == false }
+        try await bridge.call("onboarding.finish", ["servers": found.map { ["kind": $0["kind"] ?? "", "name": $0["name"] ?? ""] }])
+        let hosts = try await bridge.latest("hosts") { snapshot in
+            snapshot.objects("machines").contains { machine in
+                machine["group"] as? String == "connected"
+                    && machine.objects("servers").count == found.count
+                    && machine.objects("servers").filter { $0["tone"] as? String == "connected" }.count == found.count - stopped.count
+            }
+        }
+        #expect(hosts.objects("machines").count == 1)
+        #expect(hosts.objects("hosts").count == found.count)
+        let anyRecord = try #require(hosts.objects("hosts").first?["hostId"] as? String)
+        try await bridge.call("host.remove", ["hostId": anyRecord])
+        _ = try await bridge.latest("hosts") { $0.objects("hosts").isEmpty && $0.objects("machines").isEmpty }
     }
 
     private func start(_ host: TestHost) -> JSON {

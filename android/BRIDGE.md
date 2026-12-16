@@ -204,11 +204,29 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
   "address": "10.0.2.2", "port": 2222, "username": "heeler", "auth": "password",
   "kind": "tmux", "sessionName": "default",
   "status": {"state": "connected"}
+}],
+ "machines": [{
+  "hostIds": ["..."], "name": "heeler@10.0.2.2", "icon": "server",
+  "group": "connected", "tone": "connected", "subtitle": "heeler@10.0.2.2:2222", "isProblem": false,
+  "trailing": "4 ms",
+  "servers": [{"hostId": "...", "label": "Tmux", "tone": "connected", "offersRetry": false, "isDialing": false}]
 }]}
 ```
 
-- One entry per Host record, in catalog order. Records of one machine share
-  `machine`; show them as one Host with several servers.
+- `hosts`: one entry per Host record, in catalog order. Records of one machine share
+  `machine`.
+- `machines`: the Hosts list, one entry per Host (the records that reach one
+  machine the same way, `hostIds` in catalog order), as the iOS Hosts list
+  reads them (`HostMachineRowPresentation`). Show these rows; do not derive a
+  Host's state from its records. While any server is connected the Host is
+  `connected`; otherwise the server that most needs the user decides.
+  `group` is the list section: `cannotConnect` ("Can't Connect"), `trying`,
+  `connected`, `notConnected`, in that order. `tone` (`connected`, `pending`,
+  `paused`, `reconnecting`, `warning`, `unavailable`) colors the Host's badge
+  and each server's chip. `subtitle` (absent when it would repeat `name`) is
+  the address while all is well, else the state; `isProblem` shows it in red.
+  `trailing` is the best latency. A server with `offersRetry` has stopped;
+  `host.retry` its `hostId`. `icon` is the Host's `HostIcon`.
 - `kind`: `tmux`, `herdrTUI`, `herdrCore`, `rex`, or `unconfirmed` (saved with
   no server on; the console does not connect to it).
 - `status.state`: `connecting`, `connected`, `reconnecting` (with `attempt`),
