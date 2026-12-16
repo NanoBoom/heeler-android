@@ -33,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -160,8 +159,9 @@ fun AgentScreen(
         }
     }
 
-    // The terminal keeps its own black; Chat sits on the app's background.
-    Box(Modifier.fillMaxSize().background(if (showChat) ios.background else Color.Black)) {
+    // The terminal's theme runs up under the header; Chat sits on the app's background.
+    val palette = terminalPalette()
+    Box(Modifier.fillMaxSize().background(if (showChat) ios.background else palette.background)) {
         Column(Modifier.fillMaxSize()) {
             if (expanded) header(Modifier) else Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars))
             Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) {
@@ -181,8 +181,8 @@ fun AgentScreen(
                         hostId, paneId, agent = true, modifier = Modifier.fillMaxSize(),
                         above = {
                             // The status line takes the terminal's colors, as iOS's takes the terminal theme's.
-                            CompositionLocalProvider(LocalIos provides DarkIos) {
-                                agent?.let { AgentStatusLine(it, latency, modifier = Modifier.background(Color.Black).padding(vertical = 6.dp)) }
+                            CompositionLocalProvider(LocalIos provides if (palette.dark) DarkIos else LightIos) {
+                                agent?.let { AgentStatusLine(it, latency, modifier = Modifier.background(palette.background).padding(vertical = 6.dp)) }
                             }
                         },
                         below = switcher,
@@ -237,7 +237,7 @@ fun ShellScreen(hostId: String, paneId: String, workspaceId: String?, cwd: Strin
         }
     }
     // Expanded, the header sits above the output; folded, its "…" floats over it.
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(terminalPalette().background)) {
         Column(Modifier.fillMaxSize()) {
             if (expanded) header(Modifier) else Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars))
             TerminalSurface(

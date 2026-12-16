@@ -245,7 +245,7 @@ private fun ShellRowView(row: ShellRow, onClick: () -> Unit) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    row.title, style = IosType.subheadline, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium,
+                    row.title, style = IosType.subheadline, fontFamily = TerminalFont, fontWeight = FontWeight.Medium,
                     color = ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 row.command?.let { RunningBadge(it, command = true) }
