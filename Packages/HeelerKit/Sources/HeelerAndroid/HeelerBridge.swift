@@ -54,6 +54,7 @@ package final class HeelerBridge {
         let removals: HostRemovalStore
         let removalDependencies: HostRemovalDependencies
         let devicePublicKey: String
+        let overlays: TailscaleNetworks
     }
 
     package init(configurationJSON: String, emit: @escaping @MainActor (Output) -> Void) {
@@ -171,6 +172,9 @@ package final class HeelerBridge {
         if command.hasPrefix("agent.") {
             return try await performAgentCommand(command, data, core)
         }
+        if command.hasPrefix("overlay.") {
+            return try await performOverlayCommand(command, data, core)
+        }
         throw BridgeError.unknownCommand(command)
     }
 
@@ -281,6 +285,18 @@ package final class HeelerBridge {
         _ = vault
         #endif
 
+        // Before any store that dials: they take the route resolver when made.
+        #if os(Android)
+        let tailscale: any TailscaleNative = LiveTailscaleNative()
+        #else
+        let tailscale: any TailscaleNative = UnavailableTailscaleNative()
+        #endif
+        let overlays = TailscaleNetworks(
+            defaults: .standard, secrets: KeychainSecretStore(service: TailscaleNetwork.secretService),
+            runtime: TailscaleRuntime(
+                stateRoot: files.appendingPathComponent("overlay/tailscale", isDirectory: true), native: tailscale))
+        OverlayRouteDefaults.register(overlays.runtime)
+
         let credentials = HostCredentialsProvider()
         let devicePublicKey = try credentials.deviceKey().authorizedKeysLine(comment: "heeler")
         let knownHosts = UserDefaultsKnownHostsStore.shared
@@ -306,14 +322,14 @@ package final class HeelerBridge {
             activity: AppActivityCoordinator(granter: GraceGranter()),
             knownHosts: knownHosts, credentials: credentials,
             removals: HostRemovalStore(store: hostStore), removalDependencies: removalDependencies,
-            devicePublicKey: devicePublicKey)
+            devicePublicKey: devicePublicKey, overlays: overlays)
     }
 
     /// What `HeelerAppModel.start()` does that applies here: hand the catalog
     /// to the Console, connect, and follow app activity, the network and
     /// declined 2FA prompts.
     private func start(_ core: Core) {
-        let hostStore = core.hostStore, console = core.console
+        let hostStore = core.hostStore, console = core.console, overlays = core.overlays
         console.setHosts(hostStore.hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
         console.onTmuxPathsResolved = { [weak hostStore] id, paths in
             try? hostStore?.noteTmuxPaths(paths, for: id)
@@ -322,12 +338,20 @@ package final class HeelerBridge {
         Task {
             await ConsoleActivityDriver(
                 activity: core.activity, console: console,
-                afterSuspend: {}, afterResume: {}, checkRoutes: {}
+                afterSuspend: { await overlays.suspend() }, afterResume: { await overlays.resume() },
+                checkRoutes: {}
             ).run()
         }
         Task {
+            var lastPath: NetworkPathChanges.Signature?
             for await signature in NetworkPathChanges.stream() {
                 await console.networkPathDidChange(isSatisfied: signature.isSatisfied)
+                // Tailscale nodes rebind when the way out changed, not on every report.
+                if let lastPath, lastPath.defaultInterface != signature.defaultInterface
+                    || lastPath.isSatisfied != signature.isSatisfied {
+                    await overlays.networkPathChanged(defaultInterface: signature.defaultInterface)
+                }
+                lastPath = signature
             }
         }
     }
@@ -358,6 +382,7 @@ package final class HeelerBridge {
         feed { [weak self] in self?.hostsSnapshot(core) ?? Data() }
         feed { [weak self] in self?.consoleSnapshot(core) ?? Data() }
         feed { [weak self] in self?.onboardingSnapshot() ?? Data() }
+        feed { [weak self] in self?.overlaysSnapshot(core) ?? Data() }
     }
 
     // MARK: Wire types

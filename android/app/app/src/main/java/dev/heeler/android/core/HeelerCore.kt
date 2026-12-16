@@ -14,6 +14,8 @@ interface HeelerListener {
 object HeelerCore {
     init {
         System.loadLibrary("c++_shared")
+        // The built-in Tailscale (BRIDGE.md, "Overlay networks"); libheelerandroid.so links it.
+        System.loadLibrary("tailscale")
         System.loadLibrary("heelerandroid")
     }
     /** Call once, on the main thread. Returns 0, or a negative code (see Start). */

@@ -87,6 +87,9 @@ extension HeelerBridge {
         wizard.draft.username = arguments.username
         wizard.draft.authMethod = try authMethod(arguments.auth)
         wizard.draft.password = arguments.password ?? ""
+        if let network = arguments.overlayNetworkId {
+            wizard.draft.overlayNetworkID = try overlayRoute(network, core)
+        }
         guard wizard.canConnect else {
             throw BridgeError.badArguments("an address, a username and, for password logins, a password")
         }
@@ -132,6 +135,7 @@ extension HeelerBridge {
         if let username = update.username { draft.username = username }
         if let auth = update.auth { draft.authMethod = try authMethod(auth) }
         if let password = update.password { draft.password = password }
+        if let network = update.overlayNetworkId { draft.overlayNetworkID = try overlayRoute(network, core) }
         guard draft.canSave(editing: record), let edited = draft.makeHost(id: record.id) else {
             throw BridgeError.badArguments("an address, a username and, for password logins, a password")
         }
@@ -140,6 +144,12 @@ extension HeelerBridge {
         } catch {
             throw BridgeError(code: "failed", message: "the Host could not be saved: \(error)")
         }
+    }
+
+    /// A route's network: `""` for this device's own network (Direct), else
+    /// an Overlay Network's ID.
+    private func overlayRoute(_ id: String, _ core: Core) throws -> UUID? {
+        id.isEmpty ? nil : try overlayNetwork(id, core).id
     }
 
     func record(_ id: String, _ core: Core) throws -> Host {
@@ -175,6 +185,8 @@ extension HeelerBridge {
                 name: host.name, displayName: host.displayName,
                 address: host.address, port: host.port, username: host.username,
                 auth: host.authMethod.rawValue, kind: host.serverKind.rawValue, sessionName: host.sessionName,
+                overlayNetworkId: host.primaryRoute.overlayNetworkID?.uuidString,
+                networkName: host.primaryRoute.overlayNetworkID.map { core.overlays.network($0)?.displayName ?? String(localized: "Unavailable network") },
                 status: status(of: host, console.hostStatuses[host.id], console.hostStandingFailures[host.id], core))
         }
         let statuses = console.hostStatuses, standingFailures = console.hostStandingFailures
@@ -264,7 +276,8 @@ extension HeelerBridge {
                 printCommand: candidate.fingerprint.printCommand)
         } else if let failure = wizard.failure {
             snapshot.step = "failed"
-            snapshot.failure = FailureSnapshot(summary: failure.summary, message: failure.message)
+            snapshot.failure = FailureSnapshot(
+                summary: failure.summary, message: failure.message, signInURL: failure.overlayLoginURL?.absoluteString)
         } else if case .failed(let failure) = wizard.scanner.phase, failure.isDeclinedTrust {
             snapshot.step = "declined"
         }
@@ -280,6 +293,7 @@ extension HeelerBridge {
         let auth: String
         let password: String?
         let name: String?
+        let overlayNetworkId: String?
     }
 
     private struct TrustAnswer: Decodable {
@@ -307,6 +321,7 @@ extension HeelerBridge {
         let username: String?
         let auth: String?
         let password: String?
+        let overlayNetworkId: String?
     }
 
     private struct SavedHost: Encodable {
@@ -350,6 +365,8 @@ extension HeelerBridge {
         let auth: String
         let kind: String
         let sessionName: String
+        let overlayNetworkId: String?
+        let networkName: String?
         let status: HostStatus
     }
 
@@ -399,5 +416,6 @@ extension HeelerBridge {
     private struct FailureSnapshot: Encodable {
         let summary: String
         let message: String
+        let signInURL: String?
     }
 }

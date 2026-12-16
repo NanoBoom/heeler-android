@@ -100,6 +100,9 @@ let package = Package(
                 .linkedLibrary("log", .when(platforms: [.android])),
             ]
         ),
+        // libtailscale.so (android/scripts/build-overlay-native.sh), the
+        // Android app's built-in Tailscale; HeelerAndroid imports it on Android only.
+        .systemLibrary(name: "CHeelerTailscale"),
         // The Android app's composition root: a JSON command and snapshot
         // protocol over the stores (platform-neutral, tested on Linux) and a
         // thin JNI layer (Android only).
@@ -112,6 +115,7 @@ let package = Package(
                 "HeelerTransport",
                 "HeelerDomain",
                 .target(name: "CHeelerAndroid", condition: .when(platforms: [.android])),
+                .target(name: "CHeelerTailscale", condition: .when(platforms: [.android])),
             ],
             swiftSettings: heelerSwiftSettings
         ),

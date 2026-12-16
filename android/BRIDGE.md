@@ -8,7 +8,7 @@ snapshots and events as JSON and terminal output as bytes. Protocol version 1.
 | --- | --- |
 | Kotlin package | `dev.heeler.android` |
 | JNI class | `dev.heeler.android.core.HeelerCore`, a Kotlin `object` |
-| Shared library | `libheelerandroid.so`, built by `android/scripts/build-jni.sh` into `android/.work/jniLibs/arm64-v8a/` with `libc++_shared.so` |
+| Shared library | `libheelerandroid.so`, built by `android/scripts/build-jni.sh` into `android/.work/jniLibs/arm64-v8a/` with `libc++_shared.so` and `libtailscale.so` |
 | Swift side | `Packages/HeelerKit/Sources/HeelerAndroid` (protocol core, runs on Linux too) and its `JNIBridge.swift` (Android only) |
 | C side | `Packages/HeelerKit/Sources/CHeelerAndroid` (`jni.h`, the main-queue Looper hook, stdout and stderr to logcat) |
 | Tests | `Packages/HeelerKit/Tests/HeelerAndroidTests`, run by `android/scripts/test-bridge.sh` against the test host below |
@@ -28,6 +28,7 @@ interface HeelerListener {
 object HeelerCore {
     init {
         System.loadLibrary("c++_shared")
+        System.loadLibrary("tailscale")
         System.loadLibrary("heelerandroid")
     }
     /** Call on the main thread. Returns 0, or a negative code (see Start). */
@@ -565,6 +566,66 @@ Each block is what `ChatMarkdown.blocks` gives iOS's `ChatMarkdownView`:
   it on every change. Swift starts the attach on the first size it gets after
   `terminal.open`, so `terminal.open` carries the first size too.
 - Bytes for a terminal number that is closed or unknown are dropped.
+
+## Overlay networks
+
+The app joins a tailnet itself, as the iOS app does: a Tailscale node
+(tsnet from libtailscale) runs inside the app process for each network, with
+no Tailscale app and no system VPN, and a Host whose route names the network
+dials SSH through it. Tailscale is the only overlay on Android (iOS also has
+ZeroTier, EasyTier and tailcat).
+
+| Piece | Where |
+| --- | --- |
+| Native library | `libtailscale.so` from `android/scripts/build-overlay-native.sh`: libtailscale, tailscale.com, Go and Heeler's patches at the pins heeler-overlay-natives builds iOS's `CTailscale` from. `build-jni.sh` links it and copies it to `jniLibs`; Kotlin loads it before `heelerandroid`. |
+| Swift | `HeelerAndroid/Overlay`: iOS's `TailscaleNode` and its status parsing (from `Packages/HeelerOverlay`), a runtime with one node per network that resolves Host routes (`OverlayRouteDefaults`), and the store behind these commands. |
+| Node state | `filesDir/overlay/tailscale/<networkId>/`: tsnet's keys and login. The catalog is UserDefaults' `overlayNetworks` in iOS's format; auth keys are sealed secrets (`overlay-tailscale-authkey-<networkId>`). |
+
+### Commands
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `overlay.add` | `name` (may be blank: shows as "Tailscale"), `hostname` (this device's name on the tailnet, required), `controlURL` (blank for Tailscale's own; else an https URL, or http for a Headscale without TLS), `authKey` (optional) | `{"networkId": "..."}` |
+| `overlay.update` | `networkId`, and any of `name`, `hostname`, `controlURL`, `authKey` (blank keeps the saved key) | `{}`. A new coordination server or auth key is a new login: the node restarts from a clean state. |
+| `overlay.remove` | `networkId` | `{}`. Removes the network, its auth key and its node's state. Hosts routed through it fail until edited. |
+| `overlay.connect` | `networkId` | `{"online": bool}` once the node came online or gave up (30 s). A failure shows in the snapshot. The switch and the only way back after Sign Out. |
+| `overlay.signIn` | `networkId` | `{"url": "..."}`: open it in the browser; the snapshot turns `online` once the login completes. `{}` when the network came online at once (a saved auth key) or failed. |
+| `overlay.cancelConnect` | `networkId` | `{}` |
+| `overlay.disconnect` | `networkId` | `{}`. Stops the node; a Host dial starts it again. |
+| `overlay.signOut` | `networkId` | `{}`. Logs this device out of the tailnet and deletes its login; Hosts leave the network alone until the next `overlay.connect` or `overlay.signIn`. |
+| `overlay.refresh` | `networkId` (optional) | `{}`. Reads the nodes' status and peers now. Send every 2 s while a screen shows networks, as iOS polls. |
+
+A Host's route goes through a network when `onboarding.start` or
+`host.update` carries `overlayNetworkId` (a network's ID, or `""` for Direct,
+this device's own network). The address is then the machine's tailnet
+address or name. `hosts` entries carry `overlayNetworkId` and `networkName`
+(null for Direct), and an Add Host failure that needs a sign-in carries
+`failure.signInURL`.
+
+### `overlays`
+
+```json
+{"type": "overlays", "networks": [{
+  "networkId": "...", "name": "", "displayName": "Tailscale", "hostname": "heeler",
+  "controlURL": "https://headscale.example.com", "hasAuthKey": true,
+  "state": "online", "signInURL": null, "addresses": ["100.64.0.2", "fd7a:115c:a1e0::2"],
+  "deviceName": "heeler.tailnet.example", "nodeId": "n1A2b3", "control": "toggle", "isOn": true,
+  "title": "Connected", "subtitle": "1 of 1 machine online", "rowSummary": "Connected · 1 of 1 online",
+  "symbol": "checkmark", "tone": "ok", "footer": null, "awaitingApproval": false, "signedOut": false,
+  "machines": [{"id": "...", "name": "heeler-test-host", "addresses": ["100.64.0.1"], "online": true,
+                "reachability": "Relayed", "hostId": null}]}]}
+```
+
+- `state`: `stopped`, `starting`, `needsLogin` (with `signInURL`), `waiting`
+  (a tailnet admin must approve the device), `online` or `failed`.
+- `control`: the row's trailing control, as iOS's: `signIn` (a Sign In
+  button), `connecting` (Cancel with a spinner), `signingOut` (disabled), or
+  `toggle` (a switch reading `isOn`).
+- `title`, `subtitle`, `rowSummary`, `symbol` (an SF Symbol name), `tone`
+  (`ok`, `attention`, `failed`, `idle`, `busy`) and `footer` are iOS's words
+  for the detail card, the list row and the card's footer. Kotlin draws them.
+- `machines`: the tailnet's other devices while online, online first. `hostId`
+  names the Host already routed to that machine through this network.
 
 ## Platform services
 

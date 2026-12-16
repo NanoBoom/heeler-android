@@ -1,0 +1,5 @@
+module CHeelerTailscale [system] {
+    header "shim.h"
+    link "tailscale"
+    export *
+}
