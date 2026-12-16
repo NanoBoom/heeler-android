@@ -196,6 +196,15 @@ tap "Send"
 wait_for "~The bold claim, an aside, a retracted line and inline_code() sit" 40 || fail "the Markdown reply is not drawn from its runs"
 wait_for markdown-table 10 || fail "no Markdown table"
 shot 08a-chat-markdown
+
+log "fold a finished turn's tool calls as iOS does"
+fill composer "tools"
+tap "Send"
+wait_for "~now returns 2" 40 || fail "no reply to tools"
+# The turn folds behind its header; opening it shows the calls' group.
+tap turn-header 20
+wait_for "~Ran 2 commands, Edited 1 file" 10 || fail "no tool group in the opened turn"
+shot 08b-chat-tools
 tap "Show Agent Terminal"
 tap "Back"
 
@@ -203,7 +212,7 @@ log "type into the shell"
 tap "Terminals"
 # The test hosts list one plain shell, the agent's pane being an agent.
 wait_for terminal-row 15 || fail "no shell listed"
-shot 08b-terminals
+shot 08c-terminals
 tap terminal-row
 wait_for "$TERMINAL" 20 || fail "no shell terminal"
 sleep 2

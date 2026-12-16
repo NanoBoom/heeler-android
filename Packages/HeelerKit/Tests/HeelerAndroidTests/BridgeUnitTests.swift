@@ -240,3 +240,39 @@ struct BridgeMarkdownTests {
         #expect(rows[1][1].first?["styles"] as? [String] == ["strong"])
     }
 }
+
+/// The timeline reaches the app folded as iOS folds it, every header open,
+/// each row naming the header that hides it when closed.
+@MainActor
+struct BridgeTimelineTests {
+    private func row(_ id: String, _ content: ChatRow.Content) -> ChatRow {
+        ChatRow(id: .entry(ChatEntryID(id)), content: content, revision: 1, topSpacing: 0)
+    }
+
+    private func tool(_ id: String, _ kind: ChatToolActivity.Kind = .command) -> ChatRow {
+        row(id, .tool(ChatToolActivity(kind: kind, name: "Bash", title: id, status: .succeeded)))
+    }
+
+    @Test func aFinishedTurnFoldsItsStepsAndItsCallsGroup() throws {
+        let rows = [
+            row("u1", .user(ChatUserMessage(text: "go"))),
+            row("r1", .reasoning(ChatReasoning(text: "thinking"))),
+            tool("t1"), tool("t2"), tool("t3", .fileRead),
+            row("a1", .assistant(source: "done", blocks: [])),
+        ]
+        let start = Date(timeIntervalSince1970: 1_791_266_142)
+        let turns = [ChatTurn(firstEntryID: ChatEntryID("u1"), startedAt: start, endedAt: start + 35, ending: .completed)]
+        let projected = HeelerBridge.projectedRows(
+            rows, turns: turns, precedingTurnEnd: nil, signals: ChatTurnSignals(activity: .idle))
+
+        let ids: [String] = projected.map { HeelerBridge.wireID($0.row.id) }
+        let parents: [String?] = projected.map { $0.parent.map(HeelerBridge.wireID) }
+        #expect(ids == ["u1", "turn:a1", "r1", "group:t3", "t1", "t2", "t3", "a1"])
+        #expect(parents == [nil, nil, "turn:a1", "turn:a1", "group:t3", "group:t3", "group:t3", nil])
+        guard case .toolGroup(let group) = projected[3].row.content else {
+            Issue.record("no group")
+            return
+        }
+        #expect(group.summary == "Ran 2 commands, Read 1 file")
+    }
+}

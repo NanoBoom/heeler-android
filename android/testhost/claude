@@ -126,9 +126,13 @@ def assistant(content, stop):
         "usage": {"input_tokens": 1, "output_tokens": 1}}})
 
 
-def tool_result(tool_id, text, error=False):
-    append({"type": "user", "message": {"role": "user", "content": [
-        {"tool_use_id": tool_id, "type": "tool_result", "content": text, "is_error": error}]}})
+def tool_result(tool_id, text, error=False, result=None):
+    """`result` is the record's toolUseResult, as Claude Code writes it beside the content."""
+    record = {"type": "user", "message": {"role": "user", "content": [
+        {"tool_use_id": tool_id, "type": "tool_result", "content": text, "is_error": error}]}}
+    if result is not None:
+        record["toolUseResult"] = result
+    append(record)
 
 
 def draw():
@@ -204,21 +208,33 @@ That is all."""
 
 def tools_turn():
     """Reasoning, then five tool calls with their results, then the answer."""
+    path = CWD + "/src/app.py"
+    def bash(out):
+        return {"stdout": out, "stderr": "", "interrupted": False, "isImage": False, "noOutputExpected": False}
     calls = [
-        ("Bash", {"command": "git status --short", "description": "Show changed files"}, " M src/app.py\n?? notes.txt"),
-        ("Bash", {"command": "pytest -q", "description": "Run the tests"}, "....\n4 passed in 0.12s"),
-        ("Read", {"file_path": CWD + "/src/app.py"}, "     1\tdef main():\n     2\t    return 1"),
-        ("Grep", {"pattern": "TODO", "path": CWD}, "src/app.py:3: # TODO"),
-        ("Edit", {"file_path": CWD + "/src/app.py", "old_string": "return 1", "new_string": "return 2"},
-         "The file " + CWD + "/src/app.py has been updated."),
+        ("Bash", {"command": "git status --short", "description": "Show changed files"},
+         " M src/app.py\n?? notes.txt", bash(" M src/app.py\n?? notes.txt")),
+        ("Bash", {"command": "pytest -q", "description": "Run the tests"},
+         "....\n4 passed in 0.12s", bash("....\n4 passed in 0.12s")),
+        ("Read", {"file_path": path}, "     1\tdef main():\n     2\t    return 1",
+         {"type": "text", "file": {"filePath": path, "content": "def main():\n    return 1", "numLines": 2,
+                                   "startLine": 1, "totalLines": 2}}),
+        ("Grep", {"pattern": "TODO", "path": CWD}, "src/app.py:3: # TODO",
+         {"mode": "content", "numFiles": 1, "filenames": [], "content": "src/app.py:3: # TODO", "numLines": 1}),
+        ("Edit", {"file_path": path, "old_string": "return 1", "new_string": "return 2"},
+         "The file " + path + " has been updated.",
+         {"filePath": path, "oldString": "return 1", "newString": "return 2",
+          "originalFile": "def main():\n    return 1\n", "userModified": False, "replaceAll": False,
+          "structuredPatch": [{"oldStart": 1, "oldLines": 2, "newStart": 1, "newLines": 2,
+                               "lines": [" def main():", "-    return 1", "+    return 2"]}]}),
     ]
     assistant([{"type": "thinking", "thinking": "I should look at the repository first, then run the tests.",
                 "signature": "sig"}], "tool_use")
-    for name, arguments, result in calls:
+    for name, arguments, text, result in calls:
         tool_id = "toolu_" + uuid.uuid4().hex[:24]
         assistant([{"type": "tool_use", "id": tool_id, "name": name, "input": arguments}], "tool_use")
         time.sleep(0.2)
-        tool_result(tool_id, result)
+        tool_result(tool_id, text, result=result)
     reply = "All **4 tests** pass, and `main()` now returns 2."
     assistant([{"type": "text", "text": reply}], "end_turn")
     return reply

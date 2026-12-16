@@ -14,8 +14,16 @@ final class BridgeChat {
     let composer: AgentComposerStore
     let viewer = UUID()
     var watches: [any Resendable] = []
-    /// Markdown blocks by source text; a snapshot rebuild parses only what is new.
+    /// Markdown blocks by source text; a snapshot converts only what is new.
     var blocks: [String: [BridgeBlock]] = [:]
+    /// How many of the newest entries the timeline shows; Load Earlier
+    /// Messages raises it.
+    var window = HeelerBridge.chatWindowStep
+    /// How many entries the store holds, marked and merged.
+    var entryCount = 0
+    /// Feeds the store's timeline; `window` is not observed, so a change to
+    /// it feeds the timeline again by hand.
+    weak var timelineWatch: (any Resendable)?
 
     init(number: Int, agentID: ConsoleAgent.ID, program: ChatProgram, store: AgentChatStore, composer: AgentComposerStore) {
         self.number = number
@@ -30,9 +38,6 @@ final class BridgeChat {
 
 /// Chat (BRIDGE.md, "Chat").
 extension HeelerBridge {
-    /// How many of the newest transcript entries a snapshot carries.
-    static let chatWindow = 200
-
     func performChatCommand(_ command: String, _ data: Data, _ core: Core) async throws -> Data {
         switch command {
         case "chat.open":
@@ -43,7 +48,10 @@ extension HeelerBridge {
             let outcome = try await sendMessage(arguments.text, in: try chat(arguments.chat), core)
             return BridgeWire.encode(SendOutcome(outcome: outcome))
         case "chat.loadOlder":
-            try chat(try BridgeWire.decode(ChatReference.self, from: data).chat).store.loadOlder()
+            loadOlder(try chat(try BridgeWire.decode(ChatReference.self, from: data).chat))
+        case "chat.loadOutput":
+            let arguments = try BridgeWire.decode(ChatEntryReference.self, from: data)
+            try chat(arguments.chat).store.loadOutput(ChatEntryID(arguments.id))
         case "chat.choose":
             let arguments = try BridgeWire.decode(ChatChoice.self, from: data)
             let chat = try chat(arguments.chat)
@@ -89,12 +97,25 @@ extension HeelerBridge {
         chats[chat.number] = chat
         composer.open()
         store.show(chat.viewer)
-        // What the Chat view does after each Composer change: the store
-        // matches sent messages against the transcript.
+        // What the Chat view does after each change to what was sent and
+        // whether it was delivered: the store matches sent messages
+        // against the transcript, and a delivered one stops showing as
+        // pending once the transcript records it.
         chat.watches.append(
-            watch({ composer.messages.map(\.id) }) { _ in
-                store.updateSends(ChatComposerEchoes.sentMessages(composer.messages, rules: chat.rules))
+            watch({ ChatComposerEchoes.sentMessages(composer.messages, rules: chat.rules) }) { messages in
+                store.updateSends(messages)
             })
+        // What the Chat view does after each change to what its timeline
+        // shows: the store's timeline builds its rows.
+        let timeline = watch({ [weak self, weak chat] () -> TimelineFeed? in
+            guard let self, let chat else { return nil }
+            return self.timelineFeed(chat, core)
+        }) { [weak self, weak chat] (feed: TimelineFeed?) in
+            guard let self, let chat, let feed else { return }
+            self.updateTimeline(chat, feed)
+        }
+        chat.timelineWatch = timeline
+        chat.watches.append(timeline)
         chat.watches.append(feed { [weak self, weak chat] in
             guard let self, let chat else { return Data() }
             return self.chatSnapshot(chat, core)
@@ -187,7 +208,7 @@ extension HeelerBridge {
             modelLine: AgentSessionSettings(
                 model: conversation.transcript.model, effort: conversation.transcript.effort
             ).modelLine,
-            hasOlder: chat.store.canLoadOlder)
+            hasOlder: false)
         switch conversation.phase {
         case .locating: snapshot.phase = "locating"
         case .following: snapshot.phase = "following"
@@ -195,7 +216,9 @@ extension HeelerBridge {
             snapshot.phase = "unavailable"
             snapshot.reason = reason.title
         }
-        snapshot.messages = conversation.transcript.entries.suffix(Self.chatWindow).map { message($0, chat) }
+        (snapshot.rows, snapshot.messages) = timelineRows(chat)
+        snapshot.hasOlder = snapshot.rows.contains { $0.older != nil && $0.older?.state != "loading" }
+        snapshot.missingOutputText = missingOutputText(chat, core)
         snapshot.blocked = blockedSnapshot(chat.store.blocked.content)
         snapshot.sending = chat.composer.messages.compactMap { message in
             guard chat.store.sendStatuses[message.id] != .recorded else { return nil }
@@ -204,45 +227,14 @@ extension HeelerBridge {
         return BridgeWire.encode(Event(type: "chat", body: snapshot))
     }
 
-    private func message(_ entry: ChatEntry, _ chat: BridgeChat) -> MessageSnapshot {
-        let id = entry.id.rawValue
-        switch entry.content {
-        case .user(let user):
-            return MessageSnapshot(id: id, role: "user", text: user.displayText)
-        case .assistant(let assistant):
-            return MessageSnapshot(
-                id: id, role: "assistant", text: ChatMarkdown.plainText(assistant.text),
-                blocks: blocks(assistant.text, chat))
-        case .reasoning(let reasoning):
-            return MessageSnapshot(id: id, role: "reasoning", text: reasoning.text)
-        case .tool(let tool):
-            return MessageSnapshot(
-                id: id, role: "tool", text: tool.title,
-                tool: ToolSnapshot(
-                    name: tool.name, kind: tool.kind.rawValue, title: tool.title, subtitle: tool.subtitle,
-                    status: tool.status.rawValue, exitCode: tool.exitCode, output: tool.preview?.text))
-        case .plan(let plan):
-            return MessageSnapshot(
-                id: id, role: "plan", text: ChatMarkdown.plainText(plan.text), blocks: blocks(plan.text, chat))
-        case .questions(let set):
-            let text = set.questions.map { question in
-                ([question.text] + question.options.map { "- " + $0.label }
-                    + (question.answer.map { ["Answer: " + $0] } ?? [])).joined(separator: "\n")
-            }.joined(separator: "\n\n")
-            return MessageSnapshot(id: id, role: "questions", text: text)
-        case .notice(let notice):
-            return MessageSnapshot(
-                id: id, role: "notice", text: [notice.title, notice.detail].compactMap(\.self).joined(separator: "\n"))
-        case .divider(let divider):
-            return MessageSnapshot(id: id, role: "divider", text: divider.detail ?? divider.kind.rawValue)
+    /// What an open tool row says while its output was never read (iOS's
+    /// `missingOutputText`).
+    private func missingOutputText(_ chat: BridgeChat, _ core: Core) -> String {
+        guard core.console.hostStatuses[chat.agentID.hostID] == .connected else {
+            return String(localized: "Output is available when connected.")
         }
-    }
-
-    private func blocks(_ source: String, _ chat: BridgeChat) -> [BridgeBlock] {
-        if let cached = chat.blocks[source] { return cached }
-        let parsed = ChatMarkdown.blocks(from: source).map(BridgeBlock.init)
-        chat.blocks[source] = parsed
-        return parsed
+        if case .unavailable = chat.store.conversation.phase { return ChatToolOutputFailure.gone.message }
+        return String(localized: "Loading output…")
     }
 
     private func blockedSnapshot(_ content: BlockedCardStore.Content) -> BlockedSnapshot? {
@@ -302,6 +294,11 @@ extension HeelerBridge {
         let text: String
     }
 
+    private struct ChatEntryReference: Decodable {
+        let chat: Int
+        let id: String
+    }
+
     private struct ChatChoice: Decodable {
         let chat: Int
         let ordinal: Int
@@ -320,8 +317,10 @@ extension HeelerBridge {
         let title: String?
         /// The model and effort of the newest reply, as iOS's header writes them.
         let modelLine: String?
-        let hasOlder: Bool
+        var hasOlder: Bool
+        var rows: [RowSnapshot] = []
         var messages: [MessageSnapshot] = []
+        var missingOutputText = ""
         var blocked: BlockedSnapshot?
         var sending: [SendingSnapshot] = []
 
@@ -335,32 +334,17 @@ extension HeelerBridge {
             try container.encode(title, forKey: .title)
             try container.encodeIfPresent(modelLine, forKey: .modelLine)
             try container.encode(hasOlder, forKey: .hasOlder)
+            try container.encode(rows, forKey: .rows)
             try container.encode(messages, forKey: .messages)
+            try container.encode(missingOutputText, forKey: .missingOutputText)
             try container.encode(blocked, forKey: .blocked)
             try container.encode(sending, forKey: .sending)
         }
 
         private enum CodingKeys: String, CodingKey {
-            case chat, hostId, paneId, phase, reason, title, modelLine, hasOlder, messages, blocked, sending
+            case chat, hostId, paneId, phase, reason, title, modelLine, hasOlder, rows, messages, missingOutputText
+            case blocked, sending
         }
-    }
-
-    private struct MessageSnapshot: Encodable {
-        let id: String
-        let role: String
-        let text: String
-        var blocks: [BridgeBlock]?
-        var tool: ToolSnapshot?
-    }
-
-    private struct ToolSnapshot: Encodable {
-        let name: String
-        let kind: String
-        let title: String
-        let subtitle: String?
-        let status: String
-        let exitCode: Int?
-        let output: String?
     }
 
     private struct BlockedSnapshot: Encodable {

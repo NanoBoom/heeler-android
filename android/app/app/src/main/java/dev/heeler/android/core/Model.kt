@@ -164,12 +164,56 @@ data class Run(val text: String, val styles: Set<String>, val link: String?, val
 /** A GFM table: each column's alignment (`left`, `center`, `right`), then the header row and the body rows. */
 data class MarkdownTable(val columns: List<String>, val rows: List<List<List<Run>>>)
 
+/** A tool call as iOS's ChatToolRow reads it (BRIDGE.md, "Timeline"). */
 data class Tool(
     val name: String, val kind: String, val title: String, val subtitle: String?,
     val status: String, val exitCode: Int?, val output: String?,
+    val subtitleIsProse: Boolean, val note: String?, val added: Int?, val removed: Int?,
+    val cardAnswer: String?, val notUpdating: Boolean, val expandable: Boolean, val ran: Boolean,
+    val outputTruncated: Boolean, val imageCount: Int, val outputRead: String?, val outputReadMessage: String?,
+    val readsOutput: Boolean, val questions: List<Question>, val imagePath: String?, val subagent: Subagent?,
+    val showsDiffAsOutput: Boolean, val files: List<ChangedFile>, val fileNotes: List<String>,
 )
 
-data class Message(val id: String, val role: Role, val text: String, val blocks: List<Block>, val tool: Tool?)
+data class Subagent(val title: String, val path: String?, val history: List<String>)
+
+data class ChangedFile(val path: String, val label: String, val added: Int, val removed: Int, val lines: List<DiffLine>, val hiddenLines: Int)
+
+/** `added`, `removed`, `context`, or `gap` (with [count] unchanged lines). */
+data class DiffLine(val kind: String, val text: String, val count: Int, val old: Int?, val new: Int?)
+
+data class Question(val header: String?, val text: String, val answer: String?, val queuedAnswer: String?, val skipped: Boolean)
+
+data class UserInfo(
+    val command: String?, val arguments: String?, val shellCommand: String?, val sender: String?,
+    val imageCount: Int, val attachments: List<String>, val queued: Boolean,
+)
+
+data class PlanInfo(val status: String, val cardAnswer: String?, val note: String?)
+
+data class NoticeInfo(val kind: String, val title: String, val detail: String?, val command: String?, val questions: List<Question>)
+
+data class DividerInfo(val kind: String, val detail: String?)
+
+data class Message(
+    val id: String, val role: Role, val text: String, val blocks: List<Block>, val tool: Tool?,
+    val user: UserInfo? = null, val durationMs: Int? = null, val plan: PlanInfo? = null,
+    val questions: List<Question> = emptyList(), val notice: NoticeInfo? = null, val divider: DividerInfo? = null,
+)
+
+/** One row of the timeline as iOS folds it, every header open; [parent] is the header that hides it when closed. */
+data class TimelineRow(
+    val id: String, val kind: String, val spacing: String, val parent: String?, val nested: Boolean, val muted: Boolean,
+    val message: String?, val pending: PendingEcho?, val older: OlderState?, val turn: TurnHeader?, val group: ToolGroup?,
+)
+
+data class PendingEcho(val text: String, val state: String, val detail: String?)
+data class OlderState(val state: String, val message: String?)
+data class TurnHeader(val state: String, val since: Long?, val duration: Double?, val steps: Int)
+data class ToolGroup(
+    val summary: String, val kind: String, val added: Int?, val removed: Int?,
+    val failed: Int, val running: Boolean, val calls: Int,
+)
 
 data class BlockedOption(
     val ordinal: Int, val number: Int?, val label: String, val detail: String?,
@@ -190,7 +234,10 @@ data class ChatState(
     /** The model and effort of the newest reply, as "Opus 5.5 · xhigh". */
     val modelLine: String?,
     val hasOlder: Boolean,
+    val rows: List<TimelineRow>,
     val messages: List<Message>,
+    /** What an open tool row says while its output was never read. */
+    val missingOutputText: String,
     val blocked: Blocked?,
     val sending: List<Sending>,
 )
@@ -371,6 +418,33 @@ object Parse {
         },
     )
 
+    private fun question(o: JSONObject) = Question(
+        o.str("header"), o.optString("text"), o.str("answer"), o.str("queuedAnswer"), o.optBoolean("skipped"),
+    )
+
+    private fun tool(o: JSONObject) = Tool(
+        name = o.optString("name"), kind = o.optString("kind"), title = o.optString("title"), subtitle = o.str("subtitle"),
+        status = o.optString("status"), exitCode = o.int("exitCode"), output = o.str("output"),
+        subtitleIsProse = o.optBoolean("subtitleIsProse"), note = o.str("note"),
+        added = o.obj("diff")?.optInt("added"), removed = o.obj("diff")?.optInt("removed"),
+        cardAnswer = o.str("cardAnswer"), notUpdating = o.optBoolean("notUpdating"),
+        expandable = o.optBoolean("expandable"), ran = o.optBoolean("ran", true),
+        outputTruncated = o.optBoolean("outputTruncated"), imageCount = o.optInt("imageCount"),
+        outputRead = o.str("outputRead"), outputReadMessage = o.str("outputReadMessage"),
+        readsOutput = o.optBoolean("readsOutput"), questions = o.optJSONArray("questions").items(::question),
+        imagePath = o.str("imagePath"),
+        subagent = o.obj("subagent")?.let { Subagent(it.optString("title"), it.str("path"), it.optJSONArray("history").strings()) },
+        showsDiffAsOutput = o.optBoolean("showsDiffAsOutput"),
+        files = o.optJSONArray("files").items { f ->
+            ChangedFile(
+                f.optString("path"), f.optString("label"), f.optInt("added"), f.optInt("removed"),
+                f.optJSONArray("lines").items { DiffLine(it.optString("kind"), it.optString("text"), it.optInt("count"), it.int("old"), it.int("new")) },
+                f.optInt("hiddenLines"),
+            )
+        },
+        fileNotes = o.optJSONArray("fileNotes").strings(),
+    )
+
     fun chat(o: JSONObject) = ChatState(
         chat = o.getInt("chat"),
         hostId = o.optString("hostId"),
@@ -386,14 +460,47 @@ object Parse {
                 role = wireEnum(m.str("role"), Role.NOTICE),
                 text = m.optString("text"),
                 blocks = m.optJSONArray("blocks").items(::block),
-                tool = m.obj("tool")?.let {
-                    Tool(
-                        it.optString("name"), it.optString("kind"), it.optString("title"), it.str("subtitle"),
-                        it.optString("status"), it.int("exitCode"), it.str("output"),
+                tool = m.obj("tool")?.let(::tool),
+                user = m.obj("user")?.let {
+                    UserInfo(
+                        it.str("command"), it.str("arguments"), it.str("shellCommand"), it.str("sender"),
+                        it.optInt("imageCount"), it.optJSONArray("attachments").strings(), it.optBoolean("queued"),
+                    )
+                },
+                durationMs = m.int("durationMs"),
+                plan = m.obj("plan")?.let { PlanInfo(it.optString("status"), it.str("cardAnswer"), it.str("note")) },
+                questions = m.optJSONArray("questions").items(::question),
+                notice = m.obj("notice")?.let {
+                    NoticeInfo(
+                        it.optString("kind"), it.optString("title"), it.str("detail"), it.str("command"),
+                        it.optJSONArray("questions").items(::question),
+                    )
+                },
+                divider = m.obj("divider")?.let { DividerInfo(it.optString("kind"), it.str("detail")) },
+            )
+        },
+        rows = o.optJSONArray("rows").items { r ->
+            TimelineRow(
+                id = r.optString("id"), kind = r.optString("kind"), spacing = r.optString("spacing"),
+                parent = r.str("parent"), nested = r.optBoolean("nested"), muted = r.optBoolean("muted"),
+                message = r.str("message"),
+                pending = r.obj("pending")?.let { PendingEcho(it.optString("text"), it.optString("state"), it.str("detail")) },
+                older = r.obj("older")?.let { OlderState(it.optString("state"), it.str("message")) },
+                turn = r.obj("turn")?.let {
+                    TurnHeader(
+                        it.optString("state"), if (it.isNull("since")) null else it.optDouble("since").toLong(),
+                        if (it.isNull("duration")) null else it.optDouble("duration"), it.optInt("steps"),
+                    )
+                },
+                group = r.obj("group")?.let {
+                    ToolGroup(
+                        it.optString("summary"), it.optString("kind"), it.int("added"), it.int("removed"),
+                        it.optInt("failed"), it.optBoolean("running"), it.optInt("calls"),
                     )
                 },
             )
         },
+        missingOutputText = o.optString("missingOutputText"),
         blocked = o.obj("blocked")?.let { b ->
             Blocked(
                 kind = b.optString("kind"),

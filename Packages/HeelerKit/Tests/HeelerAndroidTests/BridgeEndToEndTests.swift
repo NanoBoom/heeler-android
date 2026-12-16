@@ -373,7 +373,45 @@ struct BridgeEndToEndTests {
         _ = try await bridge.latest("console") { snapshot in
             ["done", "idle"].contains(agents(snapshot, hostID).first { $0["paneId"] as? String == paneID }?["status"] as? String)
         }
+        try await chatShowsMarkdownToolsAndEarlierMessages(bridge, chat: chat)
         try await bridge.call("chat.close", ["chat": chat])
+    }
+
+    /// The stand-in's `markdown`, `tools` and `long N` replies, as the app
+    /// draws them: styled runs, folded tool calls, and a window that Load
+    /// Earlier Messages widens.
+    private func chatShowsMarkdownToolsAndEarlierMessages(_ bridge: BridgeHarness, chat: Int) async throws {
+        try await bridge.call("chat.send", ["chat": chat, "text": "markdown"])
+        let markdown = try await bridge.latest("chat") { snapshot in
+            snapshot.objects("messages").contains { ($0["text"] as? String)?.contains("That is all.") == true }
+        }
+        let notes = try #require(markdown.objects("messages").last { ($0["text"] as? String)?.contains("That is all.") == true })
+        let runs = notes.objects("blocks").flatMap { $0.objects("runs") }
+        #expect(runs.contains { $0["text"] as? String == "bold claim" && $0["styles"] as? [String] == ["strong"] })
+        #expect(notes.objects("blocks").contains { $0["kind"] as? String == "table" && $0["table"] is [String: Any] })
+
+        try await bridge.call("chat.send", ["chat": chat, "text": "tools"])
+        let tools = try await bridge.latest("chat") { snapshot in
+            snapshot.objects("rows").contains { ($0[path: "group", "summary"] as? String)?.hasPrefix("Ran 2 commands") == true }
+                && snapshot.objects("messages").contains { ($0["text"] as? String)?.contains("now returns 2") == true }
+        }
+        let rows = tools.objects("rows")
+        let group = try #require(rows.last { $0["kind"] as? String == "group" })
+        let calls = rows.filter { $0["parent"] as? String == group["id"] as? String }
+        #expect(calls.count == 5)
+        #expect(calls.allSatisfy { $0["nested"] as? Bool == true })
+
+        try await bridge.call("chat.send", ["chat": chat, "text": "long 150"])
+        let long = try await bridge.latest("chat") { snapshot in
+            snapshot.objects("messages").contains { $0["text"] as? String == "Long transcript written." }
+        }
+        #expect(long["hasOlder"] as? Bool == true)
+        #expect(long.objects("rows").first?["kind"] as? String == "older")
+        #expect(!long.objects("messages").contains { $0["text"] as? String == "long question 1" })
+        try await bridge.call("chat.loadOlder", ["chat": chat])
+        _ = try await bridge.latest("chat") { snapshot in
+            snapshot.objects("messages").contains { $0["text"] as? String == "long question 1" }
+        }
     }
 
     private func agents(_ console: JSON, _ hostID: String) -> [JSON] {

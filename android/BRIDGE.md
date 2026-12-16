@@ -189,7 +189,8 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 | --- | --- | --- |
 | `chat.open` | `hostId`, `paneId` | `{"chat": 5}`. The agent must have `"chat": true` in `console`. |
 | `chat.send` | `chat`, `text` | `{"outcome": "delivered"}` (or `"unknown"` when the check after sending got no answer), or a `refused` error whose `message` says why. Types the message into the agent's input box after checking that the box is empty and the agent is not blocked. Send only while the chat's `phase` is `following`. |
-| `chat.loadOlder` | `chat` | `{}`. Reads further back; the `chat` snapshot grows. |
+| `chat.loadOlder` | `chat` | `{}`. Shows 200 more of the entries already read, or reads further back once all of them show; the `chat` snapshot grows. |
+| `chat.loadOutput` | `chat`, `id` (a tool message's `id`) | `{}`. Reads a call's whole output again, as an opened tool row does on iOS when its output was cut short (`readsOutput`, `outputTruncated`); the message's `tool` then carries it. |
 | `chat.choose` | `chat`, `ordinal` | `{}`. Picks an option of the open `blocked` dialog. |
 | `chat.dismiss` | `chat` | `{}`. Presses Esc on the open `blocked` dialog. |
 | `chat.close` | `chat` | `{}`. Stops following the conversation. |
@@ -352,10 +353,16 @@ used again).
   Claude Code integration reports when the session starts
   (`herdr integration install claude`); without it the phase stays
   `unavailable` ("Waiting for Conversation").
-- `messages`: the last 200 entries, oldest first. `role` is `user`,
+- `rows`: the timeline as iOS draws it (Timeline, below). Draw these;
+  `messages` holds what their message rows show.
+- `messages`: the entries the timeline shows, oldest first: the newest 200
+  at first, more after each `chat.loadOlder`. `role` is `user`,
   `assistant`, `reasoning`, `tool`, `plan`, `questions`, `notice` or `divider`.
   `text` is plain text. `blocks` (assistant and plan) is the Markdown as
   iOS's Chat draws it, one block at a time (Markdown, below).
+- `missingOutputText`: what an opened tool row says while its output was
+  never read ("Loading output…", or why it cannot be).
+- `hasOlder`: `rows` starts with an `older` row the user can tap.
 - `blocked`: the agent's open dialog, read from its screen, or null:
   `{"kind": "claudeBash", "title": "Bash command", "body": ["touch c1.txt"],
   "options": [{"ordinal": 0, "number": 1, "label": "Yes", "detail": null,
@@ -363,6 +370,69 @@ used again).
   `chat.choose` or `chat.dismiss`.
 - `sending`: messages sent from this device that the transcript has not shown
   yet, each `{"text", "state"}`.
+
+#### Timeline
+
+```json
+{"id": "turn:a:9", "kind": "turn", "spacing": "turn", "turn": {"state": "worked", "duration": 35, "steps": 4}}
+{"id": "group:t:7", "kind": "group", "spacing": "step", "parent": "turn:a:9",
+ "group": {"summary": "Ran 2 commands, Read 1 file", "kind": "command", "failed": 0, "running": false, "calls": 3}}
+{"id": "t:5", "kind": "message", "message": "t:5", "spacing": "step", "parent": "group:t:7", "nested": true}
+```
+
+The store's ChatTimelineModel builds the rows and ChatTimelineProjection
+folds them, as on iOS: a finished turn keeps its prompt, the rows it pins
+(plans, questions, calls waiting on the user, errors) and its final answer,
+and folds the rest behind a `turn` header ("Worked for 35s", or "Details"
+when the records give no duration); two or more calls in a row fold behind
+one `group` header that sums them up. Every header comes open: each row
+names in `parent` the header that hides it while closed, and the app opens
+and closes headers itself (a header's own `parent` folds it too). Opening a
+turn opens none of the groups inside it.
+
+- `kind`: `message` (the entry `message` names in `messages`), `pending` (a
+  message sent from this phone that the transcript does not show yet:
+  `pending.text`, `pending.state` one of `sending`, `sent`, `queued`,
+  `unconfirmed`, `outcomeUnknown`, `failed`, `notDelivered`, `discarded`,
+  `refused`, `misdirected`, and `pending.detail` with `failed` and `refused`),
+  `older` (Load Earlier Messages: `older.state` `available`, `loading`, or
+  `failed` with `older.message`), `turn` (`turn.state` `working` with `since`,
+  milliseconds since 1970, or `worked` with `duration` seconds; `steps`), or
+  `group` (`summary`, the first call's `kind`, `added` and `removed` lines,
+  `failed` calls, `running`, `calls`).
+- `spacing`: what iOS's ChatRowBuilder spaces by. Space a row from the row
+  shown above it: 8 for the first; `user` 24; `information` 4 after another
+  `information`, else 12; `step` 4 after a `step`, else 10; `turn` 10;
+  `divider` 20; `older` 0; `text` 12.
+- `nested`: inside an open group, drawn indented with the group's line.
+  `muted`: the model's text inside an open turn, drawn in the secondary
+  color as the process rather than the answer.
+
+A message's extra fields, by `role`:
+
+- `user`: `user.command` and `user.arguments` (a slash command),
+  `user.shellCommand` (a queued `!` command), `user.sender`,
+  `user.imageCount`, `user.attachments`, `user.queued`.
+- `reasoning`: `durationMs`, for "Thought for 5s".
+- `tool`: besides `name`, `kind`, `title`, `subtitle`, `status`, `exitCode`
+  and `output` (the start of the output, or all of it once read again):
+  `subtitleIsProse`, `note`, `diff` (`added`, `removed`), `cardAnswer`
+  (`allowed` or `stopped`, as answered on the Blocked card), `notUpdating`
+  (running when last seen), `expandable` (opening shows a detail), `ran`,
+  `outputTruncated`, `imageCount`, `outputRead` (`loading`, `read`, `failed`
+  or `unavailable`, with `outputReadMessage`), `readsOutput`, `questions`,
+  `imagePath`, `subagent` (`title`, `path`, `history`), `showsDiffAsOutput`,
+  `files` (each changed file's `path`, `label` such as "Updated", `added`,
+  `removed`, and the start of its diff as `lines` of `kind` `added`,
+  `removed`, `context` or `gap` with `count`, plus `hiddenLines`) and
+  `fileNotes`.
+- `plan`: `plan.status`, `plan.cardAnswer`, `plan.note`.
+- `questions` (and a tool's or notice's): each `header`, `text`, `answer`,
+  `queuedAnswer`, `skipped`.
+- `notice`: `notice.kind`, `title`, `detail`, `command` (a command the user
+  typed, shown as their message) and `questions`.
+- `divider`: `divider.kind` (`compaction` or `historyUnavailable`) and
+  `detail`.
 
 #### Markdown
 
