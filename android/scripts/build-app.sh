@@ -17,9 +17,17 @@ export JAVA_HOME="$JDK" GRADLE_USER_HOME="$WORK/gradle-home"
 printf 'sdk.dir=%s\n' "$WORK/android-sdk" >"$ANDROID_DIR/app/local.properties"
 # Google's build-tools zip unpacks as android-15; AGP looks for its version.
 [ -e "$WORK/android-sdk/build-tools/35.0.0" ] || ln -s android-15 "$WORK/android-sdk/build-tools/35.0.0"
-(cd "$ANDROID_DIR/app" && ./gradlew --no-daemon -q "$TASK") >"$WORK/logs/gradle-$TASK.log" 2>&1 || {
+[ -f "$WORK/jniLibs/arm64-v8a/libheelerandroid.so" ] ||
+  { echo "no $WORK/jniLibs/arm64-v8a/libheelerandroid.so; run build-jni.sh" >&2; exit 1; }
+(cd "$ANDROID_DIR/app" && ./gradlew --no-daemon -q "-PheelerJniLibs=$WORK/jniLibs" "$TASK") >"$WORK/logs/gradle-$TASK.log" 2>&1 || {
   grep -E '^e: |What went wrong|error:' -A3 "$WORK/logs/gradle-$TASK.log" | head -30
   echo "gradle $TASK failed; log: $WORK/logs/gradle-$TASK.log" >&2
   exit 1
 }
+# An APK without the Swift core installs fine and crashes on launch: refuse it.
+VARIANT_DIR=$(printf '%s' "${TASK#assemble}" | tr '[:upper:]' '[:lower:]')
+for apk in "$ANDROID_DIR"/app/app/build/outputs/apk/"$VARIANT_DIR"/*.apk; do
+  unzip -l "$apk" | grep -q 'lib/arm64-v8a/libheelerandroid.so' ||
+    { echo "$apk has no libheelerandroid.so" >&2; exit 1; }
+done
 ls -l "$ANDROID_DIR"/app/app/build/outputs/apk/*/*.apk

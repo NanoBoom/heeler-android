@@ -28,7 +28,10 @@ android {
     }
 
     // libheelerandroid.so and libc++_shared.so, from ../scripts/build-jni.sh.
-    sourceSets["main"].jniLibs.srcDir("../../.work/jniLibs")
+    // build-app.sh passes -PheelerJniLibs=$WORK/jniLibs, so a custom
+    // HEELER_ANDROID_WORK is followed; the default is the usual work dir.
+    sourceSets["main"].jniLibs.srcDir(
+        (project.findProperty("heelerJniLibs") as String?) ?: "../../.work/jniLibs")
 
     packaging {
         // The Swift runtime is linked statically into libheelerandroid.so;
