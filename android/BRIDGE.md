@@ -177,6 +177,7 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 | `onboarding.finish` | `servers` (optional array of `{"kind", "name"}`) | `{"hostId": "..."}`. Saves the Host with these servers on (default: the ones found running). |
 | `onboarding.cancel` | none | `{}`. Ends Add Host; a key trusted for a Host never saved is forgotten. |
 | `host.update` | `hostId`, and any of `name`, `address`, `port`, `username`, `auth`, `password` | `{}`. Applies to every record of the Host's machine. An empty or missing `password` keeps the stored one. |
+| `host.removal` | `hostId` | `{"confirmation": {"title", "message", "button"}}`: what to ask before `host.remove`, in iOS's words (the Hosts list's swipe and context menu). Removes nothing. |
 | `host.remove` | `hostId` | `{}`. Removes every record of the Host's machine, its password and its pinned key. |
 | `host.retry` | `hostId` | `{}`. Reconnects now. |
 | `host.sort` | `order` (one of `sort.orders`) | `{}`. Sort Hosts: the Hosts list's order, kept as iOS keeps it. |
@@ -191,6 +192,8 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 | `terminal.open` | `hostId`, `paneId`, `columns`, `rows` | `{"terminal": 3}`. Attaches to an agent's pane or a plain terminal listed in `console`. Output starts with a full repaint of the pane. |
 | `terminal.new` | `hostId`, `columns`, `rows`, `workspaceId` (optional, default the Host's first session), `cwd` (optional, default the directory of a pane in that session) | `{"terminal": 4, "paneId": "%7"}`. Opens a shell in a new tmux window, Herdr tab or Herdr Core terminal and attaches to it. |
 | `terminal.closePane` | `hostId`, `paneId` | `{}`. The shell screen's Close Terminal: closes the pane on the Host, ending what runs in it. `refused` where the Host cannot close terminals (a row's `closes` is false). |
+| `terminal.closeRow` | `hostId`, `paneId` | `{}`. The Terminals list's close, after the row's `close` confirmation: the tab, its workspace, or the pane, as `close.title` says. `failed` carries iOS's message. |
+| `terminal.renameTab` | `hostId`, `paneId`, `name` | `{}`. The row's Rename Tab, where the row has `renameTab`; `refused` with the reason for a name the Host rejects. |
 | `newTerminal.open` | `hostId`, `workspaceId` (both optional) | `{}`. Opens iOS's New Terminal form over HeelerKit's `NewTerminalStore`; its state comes as `newTerminal` snapshots. |
 | `newTerminal.set` | any of `host`, `server`, `workspaceId`, `newWorkspace` (true), `directory`, `workspaceLabel`, `tabLabel` | `{}`. Changes the form. |
 | `newTerminal.create` | none | `{"hostId", "paneId"}` of the new shell once it is listed (open it with `terminal.open`); the form closes. A `failed` error carries the form's message. |
@@ -418,7 +421,9 @@ The agent screen's status line and "…" menu, as iOS draws them:
   absent when not offered: Copy Pane ID (the ID to copy), Rename Tab, Rename
   Agent, Rename Workspace (each with the sheet's starting `value` and the
   `hint` under its field), New Agent, and Close Agent (`close`, the item's
-  title: "Close Agent", or "Remove Saved Chat").
+  title: "Close Agent", or "Remove Saved Chat"; `swipeClose`, the list row's
+  swipe button for it: "Close", or "Remove"). The Agents list's rows offer
+  the same items in their context menu and swipes, as iOS's do.
 
 Each entry of `hosts` also has `latency`, the status line's right end ("6 ms"),
 present while the Host is connected and measured.
@@ -505,7 +510,13 @@ The Terminals list as iOS draws it, in order:
   `readiness` (absent while connected), `collapsed`, and while folded
   `count` ("3 terminals") and `running`.
 - Each terminal row carries what its screen's menu offers: `copyPaneId`
-  and `closes` (Close Terminal).
+  and `closes` (Close Terminal). For the row's context menu and swipe, as
+  iOS's: `menuTitle` ("bash · main · Studio Mac"), `cwd` (the folder Copy
+  Path copies, present where a Terminal can start there) with `newHere` (New
+  Terminal Here: `terminal.new` with the row's workspace and `cwd`),
+  `renameTab` (`{"value"}`, `terminal.renameTab`), and `close`
+  (`{"title": "Close Tab", "question": "Close Tab?", "message"}`, then
+  `terminal.closeRow`).
 
 ### `newTerminal`
 

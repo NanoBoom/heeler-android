@@ -1,7 +1,6 @@
 package dev.heeler.android.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -156,11 +155,11 @@ internal fun Trailing(entries: List<CardTrailing>) {
 }
 
 @Composable
-internal fun AgentRow(agent: Agent, onClick: () -> Unit) {
+internal fun AgentRow(agent: Agent) {
     val ios = LocalIos.current
     val card = agent.card
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("agent-row")
+        Modifier.fillMaxWidth().testTag("agent-row")
             .padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

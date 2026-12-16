@@ -114,6 +114,51 @@ struct TerminalListItem: Encodable {
         let copyPaneId: String?
         /// The shell screen offers Close Terminal.
         let closes: Bool
+        /// The row's context menu (TerminalListView's `terminalRow`): its
+        /// section title, the folder New Terminal Here starts in and Copy
+        /// Path copies (where a Terminal can start there), Rename Tab's
+        /// starting name, and the list's close with its confirmation, whose
+        /// reach (workspace, tab or pane) names it.
+        let menuTitle: String
+        var cwd: String?
+        var newHere: Bool?
+        var renameTab: BridgeAgentMenu.Rename?
+        var close: Close?
+
+        struct Close: Encodable {
+            let title: String
+            let question: String
+            let message: String
+        }
+
+        @MainActor
+        init(_ terminal: ConsoleTerminal, showsTab: Bool, _ console: ConsoleStore) {
+            let capabilities = console.capabilities(for: terminal.hostID)
+            let row = TerminalRowPresentation(terminal: terminal, showsWorkspace: false, showsTab: showsTab)
+            paneId = terminal.paneID
+            title = row.title
+            subtitle = row.subtitle
+            command = terminal.runningCommand
+            copyPaneId = capabilities.copiesPaneID ? capabilities.copyablePaneID(terminal.paneID) : nil
+            closes = capabilities.closeTab
+            menuTitle = "\(terminal.displayTabTitle) · \(terminal.workspaceLabel ?? String(localized: "Workspace")) · \(terminal.hostName)"
+            if capabilities.startsIn(terminal.cwd) {
+                cwd = terminal.cwd
+                newHere = capabilities.startsTerminals ? true : nil
+            }
+            if capabilities.renamesExistingTabs { renameTab = BridgeAgentMenu.Rename(value: terminal.tabLabel ?? "") }
+            if capabilities.closeTab {
+                let scope = Self.closeScope(terminal, console)
+                close = Close(title: scope.actionTitle, question: scope.confirmationTitle, message: scope.message(for: terminal))
+            }
+        }
+
+        /// How far the list's close reaches (TerminalListView's `closeScope`).
+        @MainActor
+        static func closeScope(_ terminal: ConsoleTerminal, _ console: ConsoleStore) -> TerminalCloseScope {
+            if console.closesWorkspaceWithTab(of: terminal) { return .workspace }
+            return console.closesTab(of: terminal) ? .tab : .pane
+        }
     }
 
     let kind: String
@@ -149,13 +194,7 @@ struct TerminalListItem: Encodable {
         directory = workspace.directory
         let capabilities = console.capabilities(for: workspace.hostID)
         newTerminal = capabilities.startsTerminals
-        terminals = workspace.terminals.map { terminal in
-            let row = TerminalRowPresentation(terminal: terminal, showsWorkspace: false, showsTab: workspace.terminals.count > 1)
-            return Row(
-                paneId: terminal.paneID, title: row.title, subtitle: row.subtitle, command: terminal.runningCommand,
-                copyPaneId: capabilities.copiesPaneID ? capabilities.copyablePaneID(terminal.paneID) : nil,
-                closes: capabilities.closeTab)
-        }
+        terminals = workspace.terminals.map { Row($0, showsTab: workspace.terminals.count > 1, console) }
     }
 
     /// A By Host section's header (TerminalListView's Host header).

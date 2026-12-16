@@ -76,6 +76,35 @@ extension HeelerBridge {
             } catch {
                 throw BridgeError(code: "failed", message: AttachTerminalStore.message(for: error))
             }
+        case "terminal.closeRow":
+            // The Terminals list's close, after its confirmation: the tab, its
+            // workspace or the pane, as the row's `close` says.
+            let terminal = try consoleTerminal(try BridgeWire.decode(PaneReference.self, from: data), core)
+            guard core.console.capabilities(for: terminal.hostID).closeTab else {
+                throw BridgeError(code: "refused", message: "this Host cannot close terminals")
+            }
+            do {
+                try await core.console.closeTerminal(terminal)
+            } catch {
+                throw BridgeError(code: "failed", message: ConsoleStore.tabCloseFailureMessage(for: error))
+            }
+        case "terminal.renameTab":
+            let rename = try BridgeWire.decode(TabRename.self, from: data)
+            let terminal = try consoleTerminal(PaneReference(hostId: rename.hostId, paneId: rename.paneId), core)
+            let console = core.console, hostID = terminal.hostID
+            guard console.capabilities(for: hostID).renamesExistingTabs else {
+                throw BridgeError(code: "refused", message: "this Host cannot rename the tab")
+            }
+            let instance = console.hostCores[hostID]
+            let store = RenameStore(subject: .tab, currentValue: terminal.tabLabel ?? "") { label in
+                try await console.renameTab(terminal.tabID, label: label ?? "", on: hostID, keepingTo: instance)
+            }
+            store.input = rename.name
+            guard store.canSubmit else {
+                throw BridgeError(code: "refused", message: store.validationMessage ?? "Enter a name.")
+            }
+            await store.submit()
+            if case .failed(let message) = store.state { throw BridgeError(code: "failed", message: message) }
         case "terminal.retry":
             try terminal(try BridgeWire.decode(TerminalReference.self, from: data).terminal).store.retry()
         case "terminal.close":
@@ -154,6 +183,19 @@ extension HeelerBridge {
     private struct PaneReference: Decodable {
         let hostId: String
         let paneId: String
+    }
+
+    private struct TabRename: Decodable {
+        let hostId: String
+        let paneId: String
+        let name: String
+    }
+
+    private func consoleTerminal(_ reference: PaneReference, _ core: Core) throws -> ConsoleTerminal {
+        let host = try record(reference.hostId, core)
+        guard let terminal = core.console.terminals.first(where: { $0.hostID == host.id && $0.paneID == reference.paneId })
+        else { throw BridgeError.notFound("terminal \(reference.paneId) on host \(reference.hostId)") }
+        return terminal
     }
 
     private struct TerminalReference: Decodable {

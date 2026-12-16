@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import dev.heeler.android.core.AppState
+import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.HostGroup
 import dev.heeler.android.core.HostMetric
 import dev.heeler.android.core.Machine
@@ -141,10 +144,7 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
                     InsetCard(Modifier.padding(bottom = 8.dp)) {
                         rows.forEachIndexed { index, machine ->
                             if (index > 0) RowSeparator(start = 48.dp)
-                            HostRow(machine) {
-                                AppState.send("host.seen", JSONObject().put("hostId", machine.hostId))
-                                nav.navigate(Routes.host(machine.hostId))
-                            }
+                            HostListRow(machine, nav)
                         }
                     }
                 }
@@ -191,13 +191,68 @@ fun HostStatusGlyph(icon: String, tone: Tone, cutout: Color = LocalIos.current.c
     }
 }
 
+/** A Host's row with iOS's context menu (Edit, Remove Host) and its swipe to remove, which asks first. */
 @Composable
-private fun HostRow(machine: Machine, onClick: () -> Unit) {
+private fun HostListRow(machine: Machine, nav: NavHostController) {
+    val ios = LocalIos.current
+    val scope = rememberCoroutineScope()
+    var removal by remember { mutableStateOf<JSONObject?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    fun askToRemove() = scope.launch {
+        try {
+            removal = AppState.request("host.removal", JSONObject().put("hostId", machine.hostId)).optJSONObject("confirmation")
+        } catch (error: BridgeException) {
+            failure = error.message
+        }
+    }
+    ActionRow(
+        background = ios.card,
+        onClick = {
+            AppState.send("host.seen", JSONObject().put("hostId", machine.hostId))
+            nav.navigate(Routes.host(machine.hostId))
+        },
+        trailing = listOf(SwipeAction("Remove", Glyphs.Trash, ios.red) { askToRemove() }),
+        menu = listOf(
+            MenuSection(
+                listOf(
+                    MenuItem("Edit", Glyphs.Pencil) { nav.navigate(Routes.editHost(machine.hostId)) },
+                    MenuItem("Remove Host", Glyphs.Trash, destructive = true) { askToRemove() },
+                ),
+            ),
+        ),
+    ) { HostRow(machine) }
+    removal?.let { ask ->
+        IosConfirmation(
+            ask.optString("title"), ask.optString("message"), ask.optString("button"),
+            onConfirm = {
+                scope.launch {
+                    try {
+                        AppState.request("host.remove", JSONObject().put("hostId", machine.hostId))
+                    } catch (error: BridgeException) {
+                        failure = error.message
+                    }
+                }
+            },
+            onDismiss = { removal = null },
+        )
+    }
+    failure?.let {
+        AlertDialog(
+            onDismissRequest = { failure = null },
+            title = { Text("Could Not Remove Host") },
+            text = { Text(it) },
+            confirmButton = { TextButton(onClick = { failure = null }) { Text("OK") } },
+        )
+    }
+}
+
+@Composable
+private fun HostRow(machine: Machine) {
     val ios = LocalIos.current
     val scope = rememberCoroutineScope()
     val retry = machine.servers.filter { it.offersRetry }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HostGlyph(machine)

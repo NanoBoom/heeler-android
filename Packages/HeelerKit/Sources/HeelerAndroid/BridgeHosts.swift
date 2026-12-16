@@ -55,6 +55,17 @@ extension HeelerBridge {
         case "host.retry":
             let host = try record(try BridgeWire.decode(HostReference.self, from: data).hostId, core)
             await core.console.retryHost(host.id)
+        case "host.removal":
+            // The Hosts list's Remove asks first, in HostRemovalStore's words.
+            let host = try record(try BridgeWire.decode(HostReference.self, from: data).hostId, core)
+            let members = core.hostStore.machine(containing: host.id)?.members.map(\.id) ?? [host.id]
+            core.removals.requestRemoval(members, dependencies: core.removalDependencies)
+            guard let request = core.removals.pendingRequest else {
+                throw BridgeError(code: "refused", message: "the host is being removed already")
+            }
+            core.removals.cancelRemoval()
+            return BridgeWire.encode(RemovalPrompt(
+                confirmation: .init(title: request.title, message: request.message, button: request.actionTitle)))
         case "host.sort":
             let name = try BridgeWire.decode(SortChoice.self, from: data).order
             guard let order = HostSortOrder(rawValue: name) else { throw BridgeError.badArguments("no sort order \(name)") }
@@ -374,6 +385,16 @@ extension HeelerBridge {
 
     private struct SortChoice: Decodable {
         let order: String
+    }
+
+    private struct RemovalPrompt: Encodable {
+        struct Confirmation: Encodable {
+            let title: String
+            let message: String
+            let button: String
+        }
+
+        let confirmation: Confirmation
     }
 
     private struct HostUpdate: Decodable {

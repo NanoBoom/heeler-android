@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +59,10 @@ import dev.heeler.android.core.AgentStatus
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.ChangesPart
+import dev.heeler.android.core.RenameOffer
 import dev.heeler.android.core.SwitcherChip
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -264,28 +268,100 @@ class AgentMenuHost(
 )
 
 /**
- * The header's "…" button and its menu, with the rename sheets and the
- * close confirmation the items open.
+ * What the agent's menus do, with the rename sheets and the close
+ * confirmation their items open: the header's "…" menu and the list row's
+ * context menu and swipes share it. [onClosed] runs once the agent is closed.
  */
+@Stable
+class AgentActions(agent: Agent, private val scope: CoroutineScope, var onClosed: () -> Unit) {
+    var agent by mutableStateOf(agent)
+    var renaming by mutableStateOf<Triple<String, String, RenameOffer>?>(null)
+    var confirmation by mutableStateOf<JSONObject?>(null)
+    var failure by mutableStateOf<String?>(null)
+
+    private fun reference() = JSONObject().put("hostId", agent.hostId).put("paneId", agent.paneId)
+
+    fun rename(subject: String, title: String, offer: RenameOffer) {
+        renaming = Triple(subject, title, offer)
+    }
+
+    /** Pins or unpins; after a swipe, once the row has slid back, as iOS waits before it moves. */
+    fun togglePin(afterSwipe: Boolean = false) {
+        val reference = reference()
+        scope.launch {
+            if (afterSwipe) delay(1000)
+            AppState.send("agent.pin", reference)
+        }
+    }
+
+    fun close(confirmed: Boolean) {
+        val reference = reference().put("confirmed", confirmed)
+        scope.launch {
+            try {
+                val ask = AppState.request("agent.close", reference).optJSONObject("confirmation")
+                if (ask != null) confirmation = ask else onClosed()
+            } catch (error: BridgeException) {
+                failure = error.message
+            }
+        }
+    }
+
+    suspend fun saveRename(subject: String, name: String): String? = try {
+        AppState.request("agent.rename", reference().put("subject", subject).put("name", name))
+        null
+    } catch (error: BridgeException) {
+        error.message
+    }
+}
+
+@Composable
+fun rememberAgentActions(agent: Agent, onClosed: () -> Unit): AgentActions {
+    val scope = rememberCoroutineScope()
+    val actions = remember(agent.hostId, agent.paneId) { AgentActions(agent, scope, onClosed) }
+    actions.agent = agent
+    actions.onClosed = onClosed
+    return actions
+}
+
+/** The sheets an agent's menu items open: a rename, the close confirmation, a failure to close. */
+@Composable
+fun AgentActionSheets(actions: AgentActions) {
+    actions.renaming?.let { (subject, title, offer) ->
+        IosTextPrompt(
+            title = title, initial = offer.value,
+            placeholder = when (subject) {
+                "agent" -> "e.g. reviewer"
+                "workspace" -> "Workspace label"
+                else -> "Tab name"
+            },
+            hint = offer.hint, allowsEmpty = subject == "agent",
+            onSave = { name -> actions.saveRename(subject, name) },
+            onDismiss = { actions.renaming = null },
+        )
+    }
+    actions.confirmation?.let { ask ->
+        IosConfirmation(
+            ask.optString("title"), ask.optString("message"), ask.optString("button"),
+            onConfirm = { actions.close(confirmed = true) }, onDismiss = { actions.confirmation = null },
+        )
+    }
+    actions.failure?.let {
+        AlertDialog(
+            onDismissRequest = { actions.failure = null },
+            title = { Text("Couldn't Close Agent") },
+            text = { Text(it) },
+            confirmButton = { TextButton(onClick = { actions.failure = null }) { Text("OK") } },
+        )
+    }
+}
+
+/** The header's "…" button and its menu. */
 @Composable
 fun AgentMoreMenu(agent: Agent, host: AgentMenuHost, anchor: @Composable (open: () -> Unit) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<Triple<String, String, dev.heeler.android.core.RenameOffer>?>(null) }
-    var confirmation by remember { mutableStateOf<JSONObject?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    val actions = rememberAgentActions(agent, onClosed = host.onBack)
     val menu = agent.menu
-    val reference = { JSONObject().put("hostId", agent.hostId).put("paneId", agent.paneId) }
-    fun close(confirmed: Boolean) = scope.launch {
-        try {
-            val result = AppState.request("agent.close", reference().put("confirmed", confirmed))
-            val ask = result.optJSONObject("confirmation")
-            if (ask != null) confirmation = ask else host.onBack()
-        } catch (error: BridgeException) {
-            failure = error.message
-        }
-    }
 
     Box {
         anchor { expanded = true }
@@ -295,7 +371,7 @@ fun AgentMoreMenu(agent: Agent, host: AgentMenuHost, anchor: @Composable (open: 
                 MenuSection(listOf(MenuItem("Back to Console", Glyphs.ChevronLeft, onClick = host.onBack))),
                 MenuSection(
                     listOfNotNull(
-                        menu.renameTab?.let { MenuItem("Rename Tab", Glyphs.RectangleAndPencilAndEllipsis) { renaming = Triple("tab", "Rename Tab", it) } },
+                        menu.renameTab?.let { MenuItem("Rename Tab", Glyphs.RectangleAndPencilAndEllipsis) { actions.rename("tab", "Rename Tab", it) } },
                         menu.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Glyphs.Number, subtitle = id) { copyText(context, "Pane ID", id) } },
                         Submenu(
                             "Agent", Glyphs.EllipsisCircle,
@@ -303,9 +379,9 @@ fun AgentMoreMenu(agent: Agent, host: AgentMenuHost, anchor: @Composable (open: 
                                 MenuSection(listOfNotNull(host.onNewAgent?.takeIf { menu.newAgent }?.let { MenuItem("New Agent", Glyphs.Plus, onClick = it) })),
                                 MenuSection(
                                     listOfNotNull(
-                                        menu.renameAgent?.let { MenuItem("Rename Agent", Glyphs.Pencil) { renaming = Triple("agent", "Rename Agent", it) } },
-                                        menu.renameWorkspace?.let { MenuItem("Rename Workspace", Glyphs.PencilLine) { renaming = Triple("workspace", "Rename Workspace", it) } },
-                                        menu.close?.let { MenuItem(it, Glyphs.Trash, destructive = true) { close(confirmed = false) } },
+                                        menu.renameAgent?.let { MenuItem("Rename Agent", Glyphs.Pencil) { actions.rename("agent", "Rename Agent", it) } },
+                                        menu.renameWorkspace?.let { MenuItem("Rename Workspace", Glyphs.PencilLine) { actions.rename("workspace", "Rename Workspace", it) } },
+                                        menu.close?.let { MenuItem(it, Glyphs.Trash, destructive = true) { actions.close(confirmed = false) } },
                                     ),
                                 ),
                             ),
@@ -321,41 +397,46 @@ fun AgentMoreMenu(agent: Agent, host: AgentMenuHost, anchor: @Composable (open: 
             ),
         )
     }
+    AgentActionSheets(actions)
+}
 
-    renaming?.let { (subject, title, offer) ->
-        IosTextPrompt(
-            title = title, initial = offer.value,
-            placeholder = when (subject) {
-                "agent" -> "e.g. reviewer"
-                "workspace" -> "Workspace label"
-                else -> "Tab name"
+/**
+ * An agent's row on the Agents list with iOS's swipes (Pin on the leading
+ * edge, Close on the trailing) and context menu (Pin, Rename, New Agent,
+ * Rename Tab, Copy Pane ID, Close).
+ */
+@Composable
+fun AgentListRow(agent: Agent, background: Color, onOpen: () -> Unit, onNewAgent: () -> Unit, content: @Composable () -> Unit) {
+    val ios = LocalIos.current
+    val context = LocalContext.current
+    val switcher by AppState.switcher.collectAsState()
+    val pinned = switcher.any { it.hostId == agent.hostId && it.paneId == agent.paneId && it.pinned }
+    val actions = rememberAgentActions(agent, onClosed = {})
+    val menu = agent.menu
+    ActionRow(
+        background = background,
+        onClick = onOpen,
+        leading = listOf(
+            SwipeAction(if (pinned) "Unpin" else "Pin", if (pinned) Glyphs.PinSlashFill else Glyphs.PinFill, ios.orange) {
+                actions.togglePin(afterSwipe = true)
             },
-            hint = offer.hint, allowsEmpty = subject == "agent",
-            onSave = { name ->
-                try {
-                    AppState.request("agent.rename", reference().put("subject", subject).put("name", name))
-                    null
-                } catch (error: BridgeException) {
-                    error.message
-                }
-            },
-            onDismiss = { renaming = null },
-        )
-    }
-    confirmation?.let { ask ->
-        IosConfirmation(
-            ask.optString("title"), ask.optString("message"), ask.optString("button"),
-            onConfirm = { close(confirmed = true) }, onDismiss = { confirmation = null },
-        )
-    }
-    failure?.let {
-        AlertDialog(
-            onDismissRequest = { failure = null },
-            title = { Text("Couldn't Close Agent") },
-            text = { Text(it) },
-            confirmButton = { TextButton(onClick = { failure = null }) { Text("OK") } },
-        )
-    }
+        ),
+        trailing = listOfNotNull(menu.swipeClose?.let { SwipeAction(it, Glyphs.Trash, ios.red) { actions.close(confirmed = false) } }),
+        menu = listOf(
+            MenuSection(
+                listOfNotNull(
+                    MenuItem(if (pinned) "Unpin" else "Pin", if (pinned) Glyphs.PinSlash else Glyphs.Pin) { actions.togglePin() },
+                    menu.renameAgent?.let { MenuItem("Rename", Glyphs.Pencil) { actions.rename("agent", "Rename Agent", it) } },
+                    MenuItem("New Agent", Glyphs.Plus, onClick = onNewAgent).takeIf { menu.newAgent },
+                    menu.renameTab?.let { MenuItem("Rename Tab", Glyphs.RectangleAndPencilAndEllipsis) { actions.rename("tab", "Rename Tab", it) } },
+                    menu.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Glyphs.Number, subtitle = id) { copyText(context, "Pane ID", id) } },
+                ),
+            ),
+            MenuSection(listOfNotNull(menu.close?.let { MenuItem(it, Glyphs.Trash, destructive = true) { actions.close(confirmed = false) } })),
+        ),
+        content = content,
+    )
+    AgentActionSheets(actions)
 }
 
 /** The "…" glyph the header's menu button shows. */

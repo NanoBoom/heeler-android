@@ -154,6 +154,8 @@ data class AgentMenu(
     val renameWorkspace: RenameOffer?,
     val newAgent: Boolean,
     val close: String?,
+    /** The list row's swipe button for [close]: "Close", or "Remove". */
+    val swipeClose: String?,
 )
 
 /** The Agents list as the bridge lays it out (BRIDGE.md, `agentList`). */
@@ -218,7 +220,16 @@ data class TerminalList(
 data class ShellRow(
     val hostId: String, val paneId: String, val title: String, val subtitle: String, val command: String?,
     val copyPaneId: String?, val closes: Boolean,
+    /** The row's context menu: its title, Copy Path's folder, New Terminal Here, Rename Tab, and the list's close. */
+    val menuTitle: String = "",
+    val cwd: String? = null,
+    val newHere: Boolean = false,
+    val renameTab: RenameOffer? = null,
+    val close: CloseOffer? = null,
 )
+
+/** A close the list asks about first: the item's [title], then [question] and [message]. */
+data class CloseOffer(val title: String, val question: String, val message: String)
 
 /** A By Host header (`host`) or a workspace's header and card (`workspace`). */
 data class TerminalListItem(
@@ -598,6 +609,7 @@ object Parse {
         renameWorkspace = rename(o?.obj("renameWorkspace")),
         newAgent = o?.optBoolean("newAgent") == true,
         close = o?.str("close"),
+        swipeClose = o?.str("swipeClose"),
     )
 
     private fun statuses(a: JSONArray?) = a.strings().map { wireEnum(it, AgentStatus.UNKNOWN) }
@@ -696,6 +708,9 @@ object Parse {
                     ShellRow(
                         hostId, it.optString("paneId"), it.optString("title"), it.optString("subtitle"), it.str("command"),
                         it.str("copyPaneId"), it.optBoolean("closes"),
+                        menuTitle = it.optString("menuTitle"), cwd = it.str("cwd"), newHere = it.optBoolean("newHere"),
+                        renameTab = rename(it.obj("renameTab")),
+                        close = it.obj("close")?.let { c -> CloseOffer(c.optString("title"), c.optString("question"), c.optString("message")) },
                     )
                 },
             )

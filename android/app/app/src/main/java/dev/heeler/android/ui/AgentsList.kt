@@ -90,7 +90,14 @@ fun AgentsTab(nav: NavHostController, modifier: Modifier) {
                     "agent" -> {
                         val agent = agents.getValue(item.hostId to item.paneId!!)
                         val open = { nav.navigate(Routes.agent(agent.hostId, agent.paneId)) }
-                        if (item.card == null) AgentRow(agent, onClick = open) else CardSlice(item, index == 0) { WorkspaceAgentRow(agent, item, open) }
+                        val newAgent = { nav.navigate(Routes.newAgent(besideHost = agent.hostId, besidePane = agent.paneId)) }
+                        if (item.card == null) {
+                            AgentListRow(agent, LocalIos.current.background, open, newAgent) { AgentRow(agent) }
+                        } else {
+                            CardSlice(item, index == 0) {
+                                AgentListRow(agent, LocalIos.current.secondaryBackground, open, newAgent) { WorkspaceAgentRow(agent, item) }
+                            }
+                        }
                     }
                     else -> CardSlice(item, index == 0) { WorkspaceCardRow(item) }
                 }
@@ -368,12 +375,12 @@ private fun WorkspaceCardRow(item: ListItem) {
 
 /** An agent in a Workspace card: under its checkout's heading when it stands alone, its mark in the icon column. */
 @Composable
-private fun WorkspaceAgentRow(agent: Agent, item: ListItem, onClick: () -> Unit) {
+private fun WorkspaceAgentRow(agent: Agent, item: ListItem) {
     val ios = LocalIos.current
     val card = item.row ?: agent.card
     val heading = item.heading
     Column(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("agent-row").padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().testTag("agent-row").padding(vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (heading != null) {
