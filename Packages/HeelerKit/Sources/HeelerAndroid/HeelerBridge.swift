@@ -49,6 +49,12 @@ package final class HeelerBridge {
     private var settingsWarned = false
     /// The agents whose rows read their Checkout's changes.
     private var listedAgents: Set<ConsoleAgent.ID> = []
+    /// The Hosts list is on screen (`host.listVisible`), and the app is in
+    /// front (`app.foreground`, `app.background`).
+    var hostListVisible = false
+    var isForeground = true
+    /// The look for new Servers the Hosts list runs.
+    var serverLook: Task<Void, Never>?
 
     /// The stores, once the configuration was accepted.
     struct Core {
@@ -65,6 +71,8 @@ package final class HeelerBridge {
         let terminalList: TerminalListPresentationStore
         let queries: BridgeListQueries
         let overlays: TailscaleNetworks
+        /// Each connected Host's CPU, memory and disk, read while the Hosts list shows.
+        let metrics: HostSystemMetricsStore
     }
 
     package init(configurationJSON: String, emit: @escaping @MainActor (Output) -> Void) {
@@ -152,12 +160,16 @@ package final class HeelerBridge {
             core.console.prepareForForegroundActivation()
             core.activity.didBecomeActive()
             for terminal in terminals.values { terminal.store.didBecomeActive() }
+            isForeground = true
+            followHostList(core)
             return done()
         case "app.background":
             core.console.saveUnsentText()
             core.console.flushCoreHostMemory()
             core.console.cancelForegroundActivationPreparation()
             core.activity.didEnterBackground()
+            isForeground = false
+            followHostList(core)
             return done()
         case "network.path":
             try reportNetworkPath(try BridgeWire.decode(NetworkPath.self, from: data))
@@ -348,7 +360,7 @@ package final class HeelerBridge {
             devicePublicKey: devicePublicKey,
             agentList: ConsoleListPresentationStore(defaults: .standard),
             terminalList: TerminalListPresentationStore(defaults: .standard), queries: BridgeListQueries(),
-            overlays: overlays)
+            overlays: overlays, metrics: HostSystemMetricsStore(console: console))
     }
 
     /// What `HeelerAppModel.start()` does that applies here: hand the catalog
@@ -406,6 +418,16 @@ package final class HeelerBridge {
             for id in listedAgents.subtracting(listed) { console.rowChanges.rowDisappeared(id) }
             listedAgents = listed
         }
+        // The Hosts list reads the Hosts it reaches (HostListView's
+        // HostSystemMetricsSampling and lookForServers).
+        watch({ HostSystemMetricsStore.targets(in: hostStore.machines, statuses: console.hostStatuses) }) { targets in
+            core.metrics.setTargets(targets)
+        }
+        watch({
+            Set(hostStore.machines.filter { machine in
+                machine.servers.contains { console.hostStatuses[$0.id] == .connected }
+            }.map(\.id))
+        }) { [weak self] _ in self?.followHostList(core) }
         feed { [weak self] in self?.hostsSnapshot(core) ?? Data() }
         feed { [weak self] in self?.consoleSnapshot(core) ?? Data() }
         feed { [weak self] in self?.agentListSnapshot(core) ?? Data() }

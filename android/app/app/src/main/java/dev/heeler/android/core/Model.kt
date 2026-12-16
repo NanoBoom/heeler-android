@@ -46,6 +46,17 @@ enum class Tone { CONNECTED, PENDING, PAUSED, RECONNECTING, WARNING, UNAVAILABLE
 
 data class MachineServer(val hostId: String, val label: String, val tone: Tone, val offersRetry: Boolean, val isDialing: Boolean)
 
+/** Sort Hosts: the [order] in use and the [orders] to pick from, each with its title. */
+data class HostSort(val order: String, val orders: List<Pair<String, String>>)
+
+/** A Hosts list row's chip: a Server's state, a muted count (no [tone]), or a Server [found] and off. */
+data class ServerChip(val text: String, val tone: Tone?, val found: Boolean)
+
+/** One figure of a Host's CPU, memory and disk line; [symbol] is its SF Symbol. */
+data class HostMetric(val symbol: String, val text: String, val level: MetricLevel, val spoken: String)
+
+enum class MetricLevel { NORMAL, HIGH, CRITICAL }
+
 /**
  * One Host on the Hosts list: its records and the row the bridge computed
  * for it as iOS does (BRIDGE.md, `hosts`, `machines`).
@@ -60,6 +71,8 @@ data class Machine(
     val isProblem: Boolean,
     val trailing: String?,
     val servers: List<MachineServer>,
+    val chips: List<ServerChip>,
+    val metrics: List<HostMetric>,
 ) {
     val primary get() = records.first()
     val hostId get() = primary.hostId
@@ -500,6 +513,12 @@ object Parse {
                     it.optString("hostId"), it.optString("label"), wireEnum(it.str("tone"), Tone.PENDING),
                     it.optBoolean("offersRetry"), it.optBoolean("isDialing"),
                 )
+            },
+            chips = o.optJSONArray("chips").items {
+                ServerChip(it.optString("text"), it.str("tone")?.let { tone -> wireEnum(tone, Tone.PENDING) }, it.optBoolean("found"))
+            },
+            metrics = o.optJSONArray("metrics").items {
+                HostMetric(it.optString("symbol"), it.optString("text"), wireEnum(it.str("level"), MetricLevel.NORMAL), it.optString("spoken"))
             },
         )
     }

@@ -28,6 +28,7 @@ struct BridgeEndToEndTests {
 
         try await declinedKeySavesNothing(bridge, host)
         let hostID = try await addHost(bridge, host)
+        try await theHostsListReadsTheHostsLoad(bridge, hostID: hostID)
         try await aNewListenerGetsTheState(bridge, hostID: hostID)
         try await usageReadsTheHost(bridge, host, hostID: hostID)
         let agentPane = try await consoleListsTheAgent(bridge, host, hostID: hostID)
@@ -105,6 +106,22 @@ struct BridgeEndToEndTests {
         #expect(record["address"] as? String == host.address)
         #expect(record["port"] as? Int == host.port)
         return hostID
+    }
+
+    /// While the Hosts list shows, the row carries the Host's CPU, memory and
+    /// disk as iOS's does, under its chips.
+    private func theHostsListReadsTheHostsLoad(_ bridge: BridgeHarness, hostID: String) async throws {
+        func machine(_ snapshot: JSON) -> JSON? {
+            snapshot.objects("machines").first { ($0["hostIds"] as? [String])?.contains(hostID) == true }
+        }
+        try await bridge.call("host.listVisible", ["visible": true])
+        let hosts = try await bridge.latest("hosts", timeout: .seconds(60)) { machine($0)?.objects("metrics").count == 3 }
+        let row = try #require(machine(hosts))
+        #expect(row.objects("metrics").map { $0["symbol"] as? String } == ["cpu", "memorychip", "internaldrive"])
+        #expect(row.objects("metrics").allSatisfy { ($0["text"] as? String)?.hasSuffix("%") == true })
+        #expect(row.objects("metrics").first?["spoken"] as? String == "CPU \(row.objects("metrics").first?["text"] as? String ?? "")")
+        #expect(row.objects("chips").first?["tone"] as? String == "connected")
+        try await bridge.call("host.listVisible", ["visible": false])
     }
 
     /// The device key replaces the password: its line goes into

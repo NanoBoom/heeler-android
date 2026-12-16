@@ -21,18 +21,27 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -41,8 +50,10 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.HostGroup
+import dev.heeler.android.core.HostMetric
 import dev.heeler.android.core.Machine
-import dev.heeler.android.core.MachineServer
+import dev.heeler.android.core.MetricLevel
+import dev.heeler.android.core.ServerChip
 import dev.heeler.android.core.Tone
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -75,13 +86,38 @@ fun hostIcon(icon: String): ImageVector = when (icon) {
 fun HostsTab(nav: NavHostController, modifier: Modifier) {
     val machines by AppState.machines.collectAsState()
     var collapsed by rememberSaveable { mutableStateOf(setOf<String>()) }
+    // While the list shows, Swift reads each Host's load and looks for new servers.
+    DisposableEffect(Unit) {
+        AppState.send("host.listVisible", JSONObject().put("visible", true))
+        onDispose { AppState.send("host.listVisible", JSONObject().put("visible", false)) }
+    }
     Column(modifier) {
-        ToolbarRow {
+        // As iOS's: Sort Hosts leading, the Host actions in one capsule, Settings in a circle of its own.
+        val sort by AppState.hostSort.collectAsState()
+        var sorting by remember { mutableStateOf(false) }
+        ToolbarRow(leading = {
+            sort?.let { sort ->
+                Box {
+                    GlassCircle(Glyphs.ArrowUpArrowDown, "Sort Hosts") { sorting = true }
+                    IosMenu(
+                        sorting, { sorting = false },
+                        listOf(
+                            MenuSection(
+                                sort.orders.map { (order, title) ->
+                                    MenuItem(title, checked = order == sort.order) { AppState.send("host.sort", JSONObject().put("order", order)) }
+                                },
+                                title = "Sort By",
+                            ),
+                        ),
+                    )
+                }
+            }
+        }) {
             GlassCapsule {
-                GlassButton(Glyphs.Gearshape, "Settings") { nav.navigate(OverlayRoutes.SETTINGS) }
                 GlassButton(Glyphs.Key, "Device Key") { nav.navigate(Routes.DEVICE_KEY) }
                 GlassButton(Glyphs.Plus, "Add Host") { nav.navigate(Routes.ADD_HOST) }
             }
+            GlassCircle(Glyphs.Gearshape, "Settings") { nav.navigate(OverlayRoutes.SETTINGS) }
         }
         if (machines.isEmpty()) {
             LargeTitle("Hosts")
@@ -105,7 +141,10 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
                     InsetCard(Modifier.padding(bottom = 8.dp)) {
                         rows.forEachIndexed { index, machine ->
                             if (index > 0) RowSeparator(start = 48.dp)
-                            HostRow(machine) { nav.navigate(Routes.host(machine.hostId)) }
+                            HostRow(machine) {
+                                AppState.send("host.seen", JSONObject().put("hostId", machine.hostId))
+                                nav.navigate(Routes.host(machine.hostId))
+                            }
                         }
                     }
                 }
@@ -173,7 +212,8 @@ private fun HostRow(machine: Machine, onClick: () -> Unit) {
                     )
                 }
             }
-            ServerChips(machine.servers)
+            ServerChips(machine.chips)
+            if (machine.metrics.isNotEmpty()) MetricsLine(machine.metrics, Modifier.padding(top = 1.dp))
         }
         machine.trailing?.let {
             Spacer(Modifier.width(8.dp))
@@ -198,31 +238,88 @@ private fun HostRow(machine: Machine, onClick: () -> Unit) {
     }
 }
 
-/** Each server that is on, as a chip in its state's colors (HostServerChips). */
+/** The server chips (HostServerChips), as the bridge lays them out. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ServerChips(servers: List<MachineServer>) {
+private fun ServerChips(chips: List<ServerChip>) {
     val ios = LocalIos.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (servers.isEmpty()) Chip("No servers on", ios.tertiaryLabel, ios.quaternaryFill, attention = false)
-        servers.take(4).forEach { server ->
-            val (ink, fill) = when (server.tone) {
-                Tone.CONNECTED -> (if (ios.dark) ios.green.copy(alpha = 0.9f) else Color(0xFF178036)) to ios.green.copy(alpha = if (ios.dark) 0.14f else 0.12f)
-                Tone.WARNING, Tone.RECONNECTING -> (if (ios.dark) ios.orange.copy(alpha = 0.95f) else Color(0xFFC26100)) to ios.orange.copy(alpha = if (ios.dark) 0.16f else 0.13f)
-                Tone.UNAVAILABLE -> (if (ios.dark) ios.red.copy(alpha = 0.95f) else Color(0xFFD11F24)) to ios.red.copy(alpha = if (ios.dark) 0.16f else 0.11f)
-                Tone.PENDING -> ios.secondaryLabel to ios.tertiaryFill
-                Tone.PAUSED -> ios.tertiaryLabel to ios.quaternaryFill
+        chips.forEach { chip ->
+            if (chip.found) {
+                FoundChip(chip.text)
+                return@forEach
             }
-            Chip(server.label, ink, fill, attention = server.tone != Tone.CONNECTED && server.tone != Tone.PAUSED)
+            val (ink, fill) = when (chip.tone) {
+                Tone.CONNECTED -> (if (ios.dark) ios.green.copy(alpha = 0.9f) else Color(0xFF178036)) to ios.green.copy(alpha = if (ios.dark) 0.14f else 0.12f)
+                Tone.WARNING, Tone.RECONNECTING -> warningInk() to ios.orange.copy(alpha = if (ios.dark) 0.16f else 0.13f)
+                Tone.UNAVAILABLE -> unavailableInk() to ios.red.copy(alpha = if (ios.dark) 0.16f else 0.11f)
+                Tone.PENDING -> ios.secondaryLabel to ios.tertiaryFill
+                Tone.PAUSED, null -> ios.tertiaryLabel to ios.quaternaryFill
+            }
+            val attention = chip.tone == Tone.WARNING || chip.tone == Tone.RECONNECTING || chip.tone == Tone.UNAVAILABLE
+            Text(
+                chip.text, style = IosType.caption2, fontWeight = if (attention) FontWeight.SemiBold else FontWeight.Medium, color = ink, maxLines = 1,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(fill).padding(horizontal = 7.dp, vertical = 2.5.dp),
+            )
         }
-        if (servers.size > 4) Chip("+${servers.size - 4} more", ios.secondaryLabel, ios.tertiaryFill, attention = false)
     }
 }
 
+/** HostStatusInk: the warning and failure inks of chips and figures. */
 @Composable
-private fun Chip(text: String, ink: Color, fill: Color, attention: Boolean) {
-    Text(
-        text, style = IosType.caption2, fontWeight = if (attention) FontWeight.SemiBold else FontWeight.Medium, color = ink, maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(fill).padding(horizontal = 7.dp, vertical = 2.5.dp),
-    )
+private fun warningInk(): Color = LocalIos.current.let { if (it.dark) it.orange.copy(alpha = 0.95f) else Color(0xFFC26100) }
+
+@Composable
+private fun unavailableInk(): Color = LocalIos.current.let { if (it.dark) it.red.copy(alpha = 0.95f) else Color(0xFFD11F24) }
+
+/** A server found running and off (HostFoundServerChip): dashed, with a plus, in the tint. */
+@Composable
+private fun FoundChip(text: String) {
+    val ios = LocalIos.current
+    val rim = ios.accent.copy(alpha = 0.6f)
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(ios.accent.copy(alpha = 0.08f))
+            .drawBehind {
+                val stroke = 1.dp.toPx()
+                drawRoundRect(
+                    rim, topLeft = Offset(stroke / 2, stroke / 2), size = Size(size.width - stroke, size.height - stroke),
+                    cornerRadius = CornerRadius(size.height / 2),
+                    style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))),
+                )
+            }
+            .padding(horizontal = 7.dp, vertical = 2.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(Glyphs.Plus, null, Modifier.size(9.dp), tint = ios.accent)
+        Text(text, style = IosType.caption2, fontWeight = FontWeight.SemiBold, color = ios.accent, maxLines = 1)
+    }
+}
+
+/** The Host's CPU, memory and disk under its chips (HostSystemMetricsLine). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MetricsLine(metrics: List<HostMetric>, modifier: Modifier = Modifier) {
+    val ios = LocalIos.current
+    FlowRow(
+        modifier.clearAndSetSemantics { contentDescription = metrics.joinToString(", ") { it.spoken } },
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        metrics.forEach { metric ->
+            val ink = when (metric.level) {
+                MetricLevel.NORMAL -> ios.secondaryLabel
+                MetricLevel.HIGH -> warningInk()
+                MetricLevel.CRITICAL -> unavailableInk()
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                glyph(metric.symbol)?.let { Icon(it, null, Modifier.size(11.dp), tint = ink) }
+                Text(
+                    metric.text, style = IosType.caption2.copy(fontFeatureSettings = "tnum"), color = ink,
+                    fontWeight = if (metric.level == MetricLevel.NORMAL) FontWeight.Normal else FontWeight.SemiBold,
+                )
+            }
+        }
+    }
 }

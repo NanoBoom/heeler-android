@@ -28,6 +28,17 @@ struct BridgeHostRow: Equatable {
         let tone: HostConnectionTone
         let offersRetry: Bool
         let isDialing: Bool
+
+        /// Lower ranks stay visible first when a Host has more Servers than
+        /// the row shows.
+        fileprivate var attentionRank: Int {
+            switch tone {
+            case .unavailable: 0
+            case .warning, .reconnecting: 1
+            case .pending: 2
+            case .connected, .paused: 3
+            }
+        }
     }
 
     let name: String
@@ -36,6 +47,8 @@ struct BridgeHostRow: Equatable {
     let detail: String
     let isProblem: Bool
     let trailing: String?
+    /// The CPU, memory and disk a connected Server last read.
+    let systemMetrics: HostSystemMetrics?
     let servers: [Server]
 
     /// `detail`, omitted when it would only repeat an unnamed Host's `name`.
@@ -46,6 +59,7 @@ struct BridgeHostRow: Equatable {
         statuses: [Host.ID: EventsSessionStatus],
         standingFailures: [Host.ID: TransportError],
         latencies: [Host.ID: Duration],
+        systemMetrics: [Host.ID: HostSystemMetrics] = [:],
         syncIssues: [Host.ID: String]
     ) {
         name = machine.name
@@ -76,6 +90,7 @@ struct BridgeHostRow: Equatable {
             detail = machine.connectionSummary
             isProblem = false
             trailing = nil
+            self.systemMetrics = nil
             return
         }
         group = lead.group
@@ -85,10 +100,49 @@ struct BridgeHostRow: Equatable {
             detail = lead.tone == .connected ? machine.connectionSummary : lead.detail
             let measured = connectedRows.compactMap { latencies[$0.record.id] }
             trailing = measured.min().map(HostLatencyFormatting.formatted) ?? lead.trailing
+            self.systemMetrics = connectedRows.lazy.compactMap { systemMetrics[$0.record.id] }.first
         } else {
             detail = lead.detail
             trailing = nil
+            self.systemMetrics = nil
         }
+    }
+
+    /// The row's chips (iOS `HostServerChips`): a chip for each Server that
+    /// is on, the ones that most need the user first when there are more than
+    /// four, a muted one when none is on, and dashed ones for Servers found
+    /// running since the user last looked (`unseen`, their labels).
+    func chips(unseen: [String]) -> [Chip] {
+        let serverLimit = 4, unseenLimit = 2
+        var chips: [Chip] = []
+        if servers.isEmpty {
+            chips.append(Chip(text: String(localized: "No servers on"), tone: nil))
+        }
+        var visible = servers
+        if servers.count > serverLimit {
+            let indexed = Array(servers.enumerated())
+            let kept = Set(
+                indexed.sorted { ($0.element.attentionRank, $0.offset) < ($1.element.attentionRank, $1.offset) }
+                    .prefix(serverLimit).map(\.offset))
+            visible = indexed.filter { kept.contains($0.offset) }.map(\.element)
+        }
+        chips += visible.map { Chip(text: $0.label, tone: $0.tone) }
+        if servers.count > serverLimit {
+            chips.append(Chip(text: String(localized: "+\(servers.count - serverLimit) more"), tone: nil))
+        }
+        chips += unseen.prefix(unseenLimit).map { Chip(text: $0, tone: nil, isFound: true) }
+        if unseen.count > unseenLimit {
+            chips.append(Chip(text: String(localized: "\(unseen.count - unseenLimit) more"), tone: nil, isFound: true))
+        }
+        return chips
+    }
+
+    struct Chip: Equatable {
+        let text: String
+        /// Nil for a muted chip.
+        let tone: HostConnectionTone?
+        /// A Server found and off: dashed, with a plus.
+        var isFound = false
     }
 
     /// How one Server that is on reads (iOS `HostRowPresentation`).
@@ -169,5 +223,30 @@ extension HostConnectionTone {
         case .warning: "warning"
         case .unavailable: "unavailable"
         }
+    }
+}
+
+/// One figure of a Host's CPU, memory and disk line (iOS
+/// `HostSystemMetricsLine`): the SF Symbol, the percentage, how loud it reads
+/// (`high` from 80 %, `critical` from 90 %) and its spoken form.
+struct BridgeMetricFigure: Equatable {
+    let symbol: String
+    let text: String
+    let level: String
+    let spoken: String
+
+    static func line(_ metrics: HostSystemMetrics) -> [BridgeMetricFigure] {
+        [
+            metrics.cpu.map { figure("cpu", $0) { String(localized: "CPU \($0)") } },
+            metrics.memory.map { figure("memorychip", $0) { String(localized: "Memory \($0)") } },
+            metrics.disk.map { figure("internaldrive", $0) { String(localized: "Disk \($0)") } },
+        ].compactMap(\.self)
+    }
+
+    private static func figure(_ symbol: String, _ usage: Double, phrase: (String) -> String) -> BridgeMetricFigure {
+        let fraction = (min(max(usage, 0), 1) * 100).rounded() / 100
+        let percent = fraction.formatted(.percent.precision(.fractionLength(0)))
+        let level = fraction >= 0.9 ? "critical" : fraction >= 0.8 ? "high" : "normal"
+        return BridgeMetricFigure(symbol: symbol, text: percent, level: level, spoken: phrase(percent))
     }
 }

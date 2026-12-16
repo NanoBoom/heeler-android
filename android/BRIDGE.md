@@ -179,6 +179,9 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 | `host.update` | `hostId`, and any of `name`, `address`, `port`, `username`, `auth`, `password` | `{}`. Applies to every record of the Host's machine. An empty or missing `password` keeps the stored one. |
 | `host.remove` | `hostId` | `{}`. Removes every record of the Host's machine, its password and its pinned key. |
 | `host.retry` | `hostId` | `{}`. Reconnects now. |
+| `host.sort` | `order` (one of `sort.orders`) | `{}`. Sort Hosts: the Hosts list's order, kept as iOS keeps it. |
+| `host.listVisible` | `visible` (bool) | `{}`. Send `true` when the Hosts list shows and `false` when it leaves. While it shows and the app is in front, Swift reads each connected Host's CPU, memory and disk every 10 s (`metrics` in `hosts`) and looks once at each Host it reaches for Servers found since the last look, at most once an hour (`chips` with `found`), as iOS's list does. |
+| `host.seen` | `hostId` | `{}`. The user opened the Host: its found Servers stop showing as found, as iOS's Host detail marks them seen. |
 | `host.trustNewKey` | `hostId` | `{}`. When the Host's status has a `hostKey` issue, pins the presented key for every record of the machine and reconnects. Show the fingerprints and ask the user first. |
 
 ### Terminals
@@ -281,7 +284,11 @@ The Usage tab's view state, as iOS keeps it beside its page (`usage`, below).
   "hostIds": ["..."], "name": "heeler@10.0.2.2", "icon": "server",
   "group": "connected", "tone": "connected", "subtitle": "heeler@10.0.2.2:2222", "isProblem": false,
   "trailing": "4 ms",
-  "servers": [{"hostId": "...", "label": "Tmux", "tone": "connected", "offersRetry": false, "isDialing": false}]
+  "servers": [{"hostId": "...", "label": "Tmux", "tone": "connected", "offersRetry": false, "isDialing": false}],
+  "chips": [{"text": "Tmux", "tone": "connected"}, {"text": "Herdr TUI", "found": true}],
+  "metrics": [{"symbol": "cpu", "text": "34%", "level": "normal", "spoken": "CPU 34%"},
+              {"symbol": "memorychip", "text": "60%", "level": "normal", "spoken": "Memory 60%"},
+              {"symbol": "internaldrive", "text": "91%", "level": "critical", "spoken": "Disk 91%"}]
 }]}
 ```
 
@@ -299,6 +306,19 @@ The Usage tab's view state, as iOS keeps it beside its page (`usage`, below).
   the address while all is well, else the state; `isProblem` shows it in red.
   `trailing` is the best latency. A server with `offersRetry` has stopped;
   `host.retry` its `hostId`. `icon` is the Host's `HostIcon`.
+- `chips` are the row's server chips as iOS draws them (`HostServerChips`):
+  one per Server that is on, in `tone`'s colors (the four that most need the
+  user when there are more), then a muted chip (no `tone`) for "+2 more" or
+  "No servers on". `found` chips are dashed with a plus: Servers found running
+  and off since the user last opened the Host (`host.seen`), at most two and
+  then "3 more".
+- `metrics` is the CPU, memory and disk line under the chips, present while
+  a connected Server has read them (`host.listVisible`). `symbol` is the SF
+  Symbol, `level` `normal`, `high` (80 % and over, orange) or `critical`
+  (90 % and over, red), `spoken` the figure for a screen reader.
+- `sort`, beside `machines`, is Sort Hosts while there is more than one
+  Host: the `order` in use and the `orders` to pick from (`{"order":
+  "nameAscending", "title": "Name (A–Z)"}`). iOS's Reorder Hosts is not offered.
 - `kind`: `tmux`, `herdrTUI`, `herdrCore`, `rex`, or `unconfirmed` (saved with
   no server on; the console does not connect to it).
 - `status.state`: `connecting`, `connected`, `reconnecting` (with `attempt`),
