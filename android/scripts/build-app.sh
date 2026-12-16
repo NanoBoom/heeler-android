@@ -27,7 +27,8 @@ printf 'sdk.dir=%s\n' "$WORK/android-sdk" >"$ANDROID_DIR/app/local.properties"
 # An APK without the Swift core installs fine and crashes on launch: refuse it.
 VARIANT_DIR=$(printf '%s' "${TASK#assemble}" | tr '[:upper:]' '[:lower:]')
 for apk in "$ANDROID_DIR"/app/app/build/outputs/apk/"$VARIANT_DIR"/*.apk; do
-  unzip -l "$apk" | grep -q 'lib/arm64-v8a/libheelerandroid.so' ||
+  # unzip lists the one entry or fails; a pipe into grep -q would break under pipefail.
+  unzip -Z1 "$apk" lib/arm64-v8a/libheelerandroid.so >/dev/null 2>&1 ||
     { echo "$apk has no libheelerandroid.so" >&2; exit 1; }
 done
 ls -l "$ANDROID_DIR"/app/app/build/outputs/apk/*/*.apk
