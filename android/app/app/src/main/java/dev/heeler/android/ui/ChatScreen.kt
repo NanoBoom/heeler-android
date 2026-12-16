@@ -277,57 +277,8 @@ private fun PendingBubble(sending: Sending) {
 @Composable
 private fun Blocks(blocks: List<Block>, fallback: String) {
     val ios = LocalIos.current
-    if (blocks.isEmpty()) {
-        SelectionContainer { Text(fallback, style = IosType.body, color = ios.label) }
-        return
-    }
     SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            blocks.forEach { block ->
-                val quote = block.quoteDepth ?: 0
-                Row(Modifier.height(IntrinsicSize.Min)) {
-                    repeat(quote) {
-                        Box(Modifier.width(3.dp).fillMaxHeight().background(ios.separator))
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    BlockView(block)
-                }
-            }
-        }
-    }
-}
-
-/** One Markdown block in iOS's Chat type (ChatMarkdownView). */
-@Composable
-private fun BlockView(block: Block) {
-    val ios = LocalIos.current
-    when (block.kind) {
-        "heading" -> Text(
-            block.text, color = ios.label,
-            style = when (block.level ?: 1) {
-                1 -> IosType.title2
-                2 -> IosType.title3.copy(fontWeight = FontWeight.Bold)
-                else -> IosType.body.copy(fontWeight = FontWeight.Bold)
-            },
-        )
-        "listItem" -> Row(Modifier.padding(start = (16 * ((block.depth ?: 1) - 1)).dp)) {
-            Text(if ((block.depth ?: 1) > 1) "◦  " else "•  ", style = IosType.body, color = ios.secondaryLabel)
-            Text(block.text, style = IosType.body, color = ios.label)
-        }
-        "code", "table" -> Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ios.raised).padding(10.dp)
-        ) {
-            block.language?.takeIf { it.isNotEmpty() }?.let {
-                Text(it, style = IosType.caption2, fontWeight = FontWeight.Medium, color = ios.secondaryLabel)
-                Spacer(Modifier.height(4.dp))
-            }
-            Text(
-                block.text, fontFamily = FontFamily.Monospace, style = IosType.footnote, color = ios.label,
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-            )
-        }
-        "thematicBreak" -> Box(Modifier.fillMaxWidth().height(0.5.dp).background(ios.separator))
-        else -> Text(block.text, style = IosType.body, color = ios.label)
+        if (blocks.isEmpty()) Text(fallback, style = IosType.body, color = ios.label) else MarkdownView(blocks)
     }
 }
 

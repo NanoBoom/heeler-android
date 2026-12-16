@@ -354,10 +354,8 @@ used again).
   `unavailable` ("Waiting for Conversation").
 - `messages`: the last 200 entries, oldest first. `role` is `user`,
   `assistant`, `reasoning`, `tool`, `plan`, `questions`, `notice` or `divider`.
-  `text` is plain text. `blocks` (assistant and plan) splits Markdown into
-  blocks of `kind` `paragraph`, `heading` (with `level`), `listItem` (with
-  `depth`), `code` (with `language`), `table`, `thematicBreak` or `html`, each
-  with plain `text`, and `quoteDepth` inside a block quote.
+  `text` is plain text. `blocks` (assistant and plan) is the Markdown as
+  iOS's Chat draws it, one block at a time (Markdown, below).
 - `blocked`: the agent's open dialog, read from its screen, or null:
   `{"kind": "claudeBash", "title": "Bash command", "body": ["touch c1.txt"],
   "options": [{"ordinal": 0, "number": 1, "label": "Yes", "detail": null,
@@ -365,6 +363,35 @@ used again).
   `chat.choose` or `chat.dismiss`.
 - `sending`: messages sent from this device that the transcript has not shown
   yet, each `{"text", "state"}`.
+
+#### Markdown
+
+```json
+{"kind": "listItem", "text": "• Run **all** tests", "marker": "•", "depth": 1, "blankLineBefore": true,
+ "runs": [{"text": "Run "}, {"text": "all", "styles": ["strong"]}, {"text": " tests"}]}
+```
+
+Each block is what `ChatMarkdown.blocks` gives iOS's `ChatMarkdownView`:
+
+- `kind`: `paragraph`, `heading` (with `level`, 1 to 6), `listItem` (with
+  `marker`: a bullet that changes with depth, `•` `◦` `▪`, the item's number,
+  or a task's box `☐` or `☑`), `code` (with `language`, the fence's first
+  word), `table` (with `table`), `thematicBreak` or `html` (shown as written).
+- `text`: the block as plain text, for copying. A list item's starts with its
+  marker and a space.
+- `runs` (paragraphs, headings and list items): the text to draw, in pieces
+  with one set of inline styles each. `styles` holds any of `strong`,
+  `emphasis`, `code` and `strikethrough`. `link` is a web link that passed
+  iOS's link policy (http or https with a host); the parser keeps the text of
+  every other link and drops its destination. `image` marks a path to an image
+  or video on the Host, `file` a path to another file there.
+- `depth`: how many list items contain the block. A list item's marker sits
+  `depth - 1` indents in, a block continuing an item `depth` indents.
+- `quoteDepth`: how many block quotes contain the block.
+- `blankLineBefore`: a blank line comes before the block, as Claude Code's
+  terminal shows it; without it the block starts on the next line.
+- `table`: `columns`, each column's alignment (`left`, `center`, `right`),
+  and `rows`, the header row first, each cell as `runs`.
 
 ## Terminal bytes
 
@@ -423,6 +450,10 @@ a `claude` agent, and the shell pane a plain bash.
   sent to it gets an echo reply. A message that starts with `run ` (for
   example `run touch x`) blocks on a Bash permission dialog. Option 1 runs
   the command, and option 4 or Esc declines it.
+- For Chat's checks, `markdown` gets a reply that uses every Markdown feature
+  Chat draws, `tools` a turn of reasoning and five tool calls before its
+  answer, and `long N` N more turns with long replies (a few hundred push the
+  transcript past the 1 MB Chat reads first).
 - Its status reaches Heeler as Claude Code's does on each server: on tmux
   it sets `@heeler-status` as Heeler's hook does; on Herdr TUI it reports its
   session as herdr's Claude Code integration does, and herdr reads the status

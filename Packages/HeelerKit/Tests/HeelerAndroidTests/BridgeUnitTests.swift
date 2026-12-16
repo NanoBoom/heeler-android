@@ -1,4 +1,5 @@
 import Foundation
+import HeelerChatCore
 import HeelerCore
 import HeelerCoreTestSupport
 import HeelerDomain
@@ -174,5 +175,68 @@ struct BridgeAgentCardTests {
         let droid = BridgeAgentMark(kind: "droid")
         #expect(droid.asset == nil)
         #expect(droid.monogram == "D")
+    }
+}
+
+/// Chat's Markdown reaches the app as iOS's renderer reads it: blocks with
+/// their placement, and runs with their inline styles.
+struct BridgeMarkdownTests {
+    private func blocks(_ source: String) throws -> [[String: Any]] {
+        let data = BridgeWire.encode(ChatMarkdown.blocks(from: source).map(BridgeBlock.init))
+        return try #require(try JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+    }
+
+    private func runs(_ block: [String: Any]) -> [(String, [String], String?)] {
+        block.objects("runs").map { run in
+            (run["text"] as? String ?? "", run["styles"] as? [String] ?? [], run["link"] as? String)
+        }
+    }
+
+    @Test func inlineStylesAndLinksArriveAsRuns() throws {
+        let paragraph = try #require(try blocks(
+            "Plain **bold** *italic* ~~gone~~ `code` [site](https://example.com) [local](heeler://x)").first)
+        let runs = runs(paragraph)
+        #expect(runs.map(\.0).joined() == "Plain bold italic gone code site local")
+        #expect(runs.first { $0.0 == "bold" }?.1 == ["strong"])
+        #expect(runs.first { $0.0 == "italic" }?.1 == ["emphasis"])
+        #expect(runs.first { $0.0 == "gone" }?.1 == ["strikethrough"])
+        #expect(runs.first { $0.0 == "code" }?.1 == ["code"])
+        #expect(runs.first { $0.0 == "site" }?.2 == "https://example.com")
+        // A link Chat's policy refuses keeps its text and loses its link.
+        #expect(runs.contains { $0.0.contains("local") && $0.2 == nil })
+    }
+
+    @Test func blocksKeepTheirKindsMarkersAndPlacement() throws {
+        let source = """
+            # Title
+
+            - one
+              - nested
+
+            > quoted
+
+            ```swift
+            let x = 1
+            ```
+
+            | Name | Size |
+            | :--- | ---: |
+            | a | **1** |
+            """
+        let blocks = try blocks(source)
+        #expect(blocks.map { $0["kind"] as? String } == ["heading", "listItem", "listItem", "paragraph", "code", "table"])
+        #expect(blocks[0]["level"] as? Int == 1)
+        #expect(blocks[1]["marker"] as? String == "•")
+        #expect(blocks[2]["marker"] as? String == "◦")
+        #expect(blocks[2]["depth"] as? Int == 2)
+        #expect(blocks[1]["blankLineBefore"] as? Bool == true)
+        #expect(blocks[3]["quoteDepth"] as? Int == 1)
+        #expect(blocks[4]["language"] as? String == "swift")
+        #expect(blocks[4]["text"] as? String == "let x = 1")
+        let table = try #require(blocks[5]["table"] as? [String: Any])
+        #expect(table["columns"] as? [String] == ["left", "right"])
+        let rows = try #require(table["rows"] as? [[[[String: Any]]]])
+        #expect(rows.count == 2)
+        #expect(rows[1][1].first?["styles"] as? [String] == ["strong"])
     }
 }

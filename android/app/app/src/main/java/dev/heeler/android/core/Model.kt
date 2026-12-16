@@ -145,7 +145,24 @@ enum class ChatPhase { LOCATING, FOLLOWING, UNAVAILABLE }
 
 enum class Role { USER, ASSISTANT, REASONING, TOOL, PLAN, QUESTIONS, NOTICE, DIVIDER }
 
-data class Block(val kind: String, val text: String, val level: Int?, val language: String?, val depth: Int?, val quoteDepth: Int?)
+/** One Markdown block as iOS's ChatMarkdownView draws it (BRIDGE.md, "Markdown"). */
+data class Block(
+    val kind: String, val text: String, val level: Int?, val language: String?,
+    /** How many list items contain the block. */
+    val depth: Int?, val quoteDepth: Int?,
+    /** A list item's bullet, number or task box. */
+    val marker: String?,
+    val blankLineBefore: Boolean,
+    /** Paragraphs, headings and list items, with their inline styles. */
+    val runs: List<Run>?,
+    val table: MarkdownTable?,
+)
+
+/** Text with one set of inline styles: `strong`, `emphasis`, `code`, `strikethrough`. */
+data class Run(val text: String, val styles: Set<String>, val link: String?, val image: String?, val file: String?)
+
+/** A GFM table: each column's alignment (`left`, `center`, `right`), then the header row and the body rows. */
+data class MarkdownTable(val columns: List<String>, val rows: List<List<List<Run>>>)
 
 data class Tool(
     val name: String, val kind: String, val title: String, val subtitle: String?,
@@ -333,6 +350,27 @@ object Parse {
         message = o.str("message"),
     )
 
+    private fun runs(a: JSONArray?) = a.items {
+        Run(it.optString("text"), it.optJSONArray("styles").strings().toSet(), it.str("link"), it.str("image"), it.str("file"))
+    }
+
+    fun block(o: JSONObject) = Block(
+        kind = o.optString("kind"), text = o.optString("text"), level = o.int("level"), language = o.str("language"),
+        depth = o.int("depth"), quoteDepth = o.int("quoteDepth"), marker = o.str("marker"),
+        blankLineBefore = o.optBoolean("blankLineBefore"),
+        runs = o.optJSONArray("runs")?.let(::runs),
+        table = o.obj("table")?.let { t ->
+            val rows = t.optJSONArray("rows")
+            MarkdownTable(
+                columns = t.optJSONArray("columns").strings(),
+                rows = if (rows == null) emptyList() else (0 until rows.length()).map { r ->
+                    val cells = rows.optJSONArray(r)
+                    if (cells == null) emptyList() else (0 until cells.length()).map { c -> runs(cells.optJSONArray(c)) }
+                },
+            )
+        },
+    )
+
     fun chat(o: JSONObject) = ChatState(
         chat = o.getInt("chat"),
         hostId = o.optString("hostId"),
@@ -347,9 +385,7 @@ object Parse {
                 id = m.optString("id"),
                 role = wireEnum(m.str("role"), Role.NOTICE),
                 text = m.optString("text"),
-                blocks = m.optJSONArray("blocks").items {
-                    Block(it.optString("kind"), it.optString("text"), it.int("level"), it.str("language"), it.int("depth"), it.int("quoteDepth"))
-                },
+                blocks = m.optJSONArray("blocks").items(::block),
                 tool = m.obj("tool")?.let {
                     Tool(
                         it.optString("name"), it.optString("kind"), it.optString("title"), it.str("subtitle"),

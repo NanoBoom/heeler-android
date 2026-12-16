@@ -15,7 +15,7 @@ final class BridgeChat {
     let viewer = UUID()
     var watches: [any Resendable] = []
     /// Markdown blocks by source text; a snapshot rebuild parses only what is new.
-    var blocks: [String: [HeelerBridge.BlockSnapshot]] = [:]
+    var blocks: [String: [BridgeBlock]] = [:]
 
     init(number: Int, agentID: ConsoleAgent.ID, program: ChatProgram, store: AgentChatStore, composer: AgentComposerStore) {
         self.number = number
@@ -238,28 +238,9 @@ extension HeelerBridge {
         }
     }
 
-    private func blocks(_ source: String, _ chat: BridgeChat) -> [BlockSnapshot] {
+    private func blocks(_ source: String, _ chat: BridgeChat) -> [BridgeBlock] {
         if let cached = chat.blocks[source] { return cached }
-        let parsed = ChatMarkdown.blocks(from: source).map { block in
-            var snapshot = BlockSnapshot(kind: "paragraph", text: block.text)
-            switch block.kind {
-            case .paragraph: break
-            case .heading(let level):
-                snapshot.kind = "heading"
-                snapshot.level = level
-            case .listItem:
-                snapshot.kind = "listItem"
-                snapshot.depth = block.listDepth
-            case .code(let language):
-                snapshot.kind = "code"
-                snapshot.language = language
-            case .table: snapshot.kind = "table"
-            case .thematicBreak: snapshot.kind = "thematicBreak"
-            case .html: snapshot.kind = "html"
-            }
-            if block.quoteDepth > 0 { snapshot.quoteDepth = block.quoteDepth }
-            return snapshot
-        }
+        let parsed = ChatMarkdown.blocks(from: source).map(BridgeBlock.init)
         chat.blocks[source] = parsed
         return parsed
     }
@@ -368,17 +349,8 @@ extension HeelerBridge {
         let id: String
         let role: String
         let text: String
-        var blocks: [BlockSnapshot]?
+        var blocks: [BridgeBlock]?
         var tool: ToolSnapshot?
-    }
-
-    struct BlockSnapshot: Encodable {
-        var kind: String
-        let text: String
-        var level: Int?
-        var language: String?
-        var depth: Int?
-        var quoteDepth: Int?
     }
 
     private struct ToolSnapshot: Encodable {

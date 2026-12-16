@@ -188,6 +188,14 @@ fill composer "hello from android"
 tap "Send"
 wait_for "~Echo from the test host: hello from android" 40 || fail "no reply to the message in chat"
 shot 08-chat-sent
+
+log "read Markdown as iOS draws it"
+fill composer "markdown"
+tap "Send"
+# Styled runs, not Markdown source: no asterisks or backticks, and a table.
+wait_for "~The bold claim, an aside, a retracted line and inline_code() sit" 40 || fail "the Markdown reply is not drawn from its runs"
+wait_for markdown-table 10 || fail "no Markdown table"
+shot 08a-chat-markdown
 tap "Show Agent Terminal"
 tap "Back"
 
