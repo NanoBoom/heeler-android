@@ -82,6 +82,18 @@ type_text() {
   adb shell "input text '$text'"
 }
 
+# check_all: ticks every check box on screen that is not ticked yet.
+check_all() {
+  dump
+  /usr/bin/python3 -I - "$UI/last.xml" <<'PY' | while read -r x y; do adb shell input tap "$x" "$y"; sleep 0.5; done
+import re, sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).getroot().iter("node"):
+    if node.get("checkable") == "true" and node.get("checked") == "false":
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+PY
+}
+
 # fill TAG TEXT: focuses the field tagged TAG and types TEXT into it.
 fill() {
   tap "$1"
@@ -113,12 +125,19 @@ add_host() {
   shot 02-trust
   tap "Trust and Continue"
 
-  log "turn on its servers and save"
+  # Every server found, running or not: on the Herdr TUI and Herdr Core
+  # hosts tmux is installed but not running, so the Host has a server that
+  # stays down beside the one that connects, as on a Mac with Herdr and tmux.
+  log "turn on every server found and save"
   wait_for "~Add Host with" 40 || fail "no servers step"
+  check_all
   shot 03-servers
   tap "~Add Host with"
   wait_for "~heeler@" 30 || fail "the host is not listed"
-  wait_for "~Connected" 30 || fail "the host did not connect"
+  # One connected server makes the Host connected, as on iOS (ADR 0058).
+  wait_for "~Connected" 30 || fail "the host is not under Connected"
+  dump
+  find_node "~Trying" >/dev/null && fail "the host is under Trying while a server of it is connected"
   shot 04-hosts
 }
 
