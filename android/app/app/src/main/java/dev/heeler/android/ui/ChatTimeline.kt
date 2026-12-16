@@ -3,6 +3,7 @@ package dev.heeler.android.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,10 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -34,11 +31,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.heeler.android.core.AppState
@@ -74,6 +76,7 @@ import dev.heeler.android.core.Tool
 import dev.heeler.android.core.ToolGroup
 import dev.heeler.android.core.TurnHeader
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 // Chat's timeline as iOS's ChatTimelineView and ChatRowView draw it: the
@@ -89,6 +92,9 @@ private val detailIndent = iconColumn + iconSpacing
 private class Openings(val ids: Set<String>, val toggle: (String) -> Unit) {
     operator fun contains(id: String) = id in ids
 }
+
+/** Chat's text, as iOS's "Small" Dynamic Type size sets it: body 15 sp for the system's 17. */
+private const val CHAT_TEXT_SCALE = 15f / 17f
 
 @Composable
 fun Timeline(chat: ChatState) {
@@ -132,15 +138,21 @@ fun Timeline(chat: ChatState) {
     val canGoEarlier by remember { derivedStateOf { listState.canScrollForward } }
     val turnOpen = openIds.any { id -> byId[id]?.kind == "turn" }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            Modifier.fillMaxSize().testTag("chat-timeline"),
-            state = listState,
-            reverseLayout = true,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
-        ) {
-            items(reversed, key = { it.first.id }) { (row, gap) ->
-                RowFrame(row, gap) {
-                    RowTextMenus(row.copyText, row.selectsInPlace) { TimelineRowView(chat, row, row.message?.let(messages::get), openings) }
+        // iOS sets the conversation two Dynamic Type steps below the system
+        // (ChatTextSettings.defaultSizeOffset): body 15 pt at the default
+        // size. Each text style shrinks by the same share here.
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * CHAT_TEXT_SCALE)) {
+            LazyColumn(
+                Modifier.fillMaxSize().testTag("chat-timeline"),
+                state = listState,
+                reverseLayout = true,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+            ) {
+                items(reversed, key = { it.first.id }) { (row, gap) ->
+                    RowFrame(row, gap) {
+                        RowTextMenus(row.copyText, row.selectsInPlace) { TimelineRowView(chat, row, row.message?.let(messages::get), openings) }
+                    }
                 }
             }
         }
