@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -143,7 +144,10 @@ fun UsageTab(nav: NavHostController, modifier: Modifier) {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState(), enabled = held == null)
                             .padding(bottom = TabBarClearance + 24.dp).testTag("usage.page"),
                     ) {
-                        Dashboard(state, held, onHold = { held = it }, onSheet = { sheet = it })
+                        // Usage's rows that wait on a Host Helper lead to that Host's sheet.
+                        CompositionLocalProvider(LocalOpenHostHelper provides { nav.navigate(Routes.host(it, helper = true)) }) {
+                            Dashboard(state, held, onHold = { held = it }, onSheet = { sheet = it })
+                        }
                     }
                 }
             }
@@ -476,6 +480,7 @@ private fun ChipPlaceholder() {
 @Composable
 private fun HostsSection(hosts: UsageHosts) {
     val ios = LocalIos.current
+    val openHostHelper = LocalOpenHostHelper.current
     Column(Modifier.padding(top = 26.dp)) {
         UsageSectionHeader("Hosts", hosts.detail)
         UsageCard {
@@ -483,7 +488,10 @@ private fun HostsSection(hosts: UsageHosts) {
                 if (index > 0) RowSeparator(start = 58.dp)
                 Row(
                     Modifier.fillMaxWidth()
-                        .clickable(enabled = !row.excluded) { AppState.send("usage.scope", JSONObject().put("hostId", row.hostId)) }
+                        .clickable(enabled = !row.excluded || row.hostHelper != null) {
+                            if (row.excluded) row.hostHelper?.let(openHostHelper)
+                            else AppState.send("usage.scope", JSONObject().put("hostId", row.hostId))
+                        }
                         .heightIn(min = 62.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -503,6 +511,7 @@ private fun HostsSection(hosts: UsageHosts) {
                         Text(it, style = IosType.body.merge(Figures), fontWeight = FontWeight.SemiBold, color = ios.label, maxLines = 1)
                         Chevron()
                     }
+                    if (row.excluded && row.hostHelper != null) Chevron()
                 }
             }
         }
@@ -569,15 +578,21 @@ private fun FailureBanner(message: String, note: String) {
 private fun MessageCard(state: UsageState, onSheet: (UsageSheet) -> Unit) {
     val ios = LocalIos.current
     val message = state.message ?: return
+    val openHostHelper = LocalOpenHostHelper.current
     UsageCard(Modifier.padding(top = 18.dp)) {
-        Column(Modifier.padding(16.dp).testTag("usage.message"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            message.lines.forEach { Text(it, style = IosType.subheadline, color = ios.secondaryLabel) }
-            if (message.kind == "usageOff") {
-                Text(
-                    "Usage Settings", style = IosType.subheadline, color = ios.accent,
-                    modifier = Modifier.clickable { onSheet(UsageSheet.Settings(null)) },
-                )
+        // A Host that waits on its Host Helper leads to that Host's Helper sheet.
+        val leads = message.hostHelper?.let { id -> Modifier.clickable { openHostHelper(id) } } ?: Modifier
+        Row(leads.padding(16.dp).testTag("usage.message"), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                message.lines.forEach { Text(it, style = IosType.subheadline, color = ios.secondaryLabel) }
+                if (message.kind == "usageOff") {
+                    Text(
+                        "Usage Settings", style = IosType.subheadline, color = ios.accent,
+                        modifier = Modifier.clickable { onSheet(UsageSheet.Settings(null)) },
+                    )
+                }
             }
+            if (message.hostHelper != null) Chevron()
         }
     }
 }

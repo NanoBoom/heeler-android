@@ -106,6 +106,9 @@ object AppState : HeelerListener {
                 .put("filesDir", context.filesDir.absolutePath)
                 .put("cacheDir", context.cacheDir.absolutePath)
                 .put("secretKey", SecretKeyFile.load(context.filesDir))
+                // The Host Helper's files (BRIDGE.md, "Host Helper"); without them it cannot install.
+                .put("resourcesDir", runCatching { HostHelpers.extractResources(context) }
+                    .onFailure { Log.e(TAG, "helper.zlib", it) }.getOrNull() ?: JSONObject.NULL)
         } catch (error: Exception) {
             Log.e(TAG, "secret key", error)
             _core.value = CoreState.Fatal("Heeler could not read its secret key: ${error.message}")
@@ -191,6 +194,7 @@ object AppState : HeelerListener {
             }
             "chat" -> Parse.chat(event).let { state -> _chats.update { it + (state.chat to state) } }
             "overlays" -> Overlays.onSnapshot(event)
+            "hostHelper" -> HostHelpers.onSnapshot(event)
             "usage" -> _usage.value = ParseUsage.state(event)
             "warning" -> {
                 val code = event.optString("code")

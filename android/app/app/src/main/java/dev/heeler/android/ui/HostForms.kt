@@ -407,7 +407,7 @@ private fun ServersStep(onboarding: Onboarding, onFinish: (JSONArray, String) ->
 // Host detail (HostMachineDetailView): status, the key prompt, retry, remove.
 
 @Composable
-fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit) {
+fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit, opensHelper: Boolean = false) {
     val machines by AppState.machines.collectAsState()
     val machine = machines.firstOrNull { m -> m.records.any { it.hostId == hostId } }
     val snackbar = remember { SnackbarHostState() }
@@ -433,6 +433,7 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit)
             val record = machine.records.firstOrNull { it.hostId == server.hostId }
             Text("• " + server.label + (record?.status?.message?.let { " · $it" } ?: ""))
         }
+        HostHelperSection(hostId, opensHelper)
         machine.keyIssue?.let { issue ->
             val command = "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
             val (copied, copy) = rememberCopyAction(command)
