@@ -84,6 +84,9 @@ On Android the system VPN apps of all four work today, so the first release
 needs none embedded. Embedding later means building heeler-overlay-natives for
 android-arm64 (Go, C++ and Rust all target it) and feeding `SSHExternalStream`
 as on iOS.
+Done for Tailscale (2026-12-16): libtailscale is built for android-arm64 and
+the app embeds it (BRIDGE.md, "Overlay networks"); ZeroTier, EasyTier and
+tailcat are not.
 
 **7. Build.** Gradle and the Android Gradle Plugin for the app. A Gradle task
 runs what `scripts/build-apk.sh` does for the Swift half and puts

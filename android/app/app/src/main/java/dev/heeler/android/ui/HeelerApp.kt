@@ -91,6 +91,7 @@ private fun Navigation(nav: NavHostController) {
         composable(Routes.HOME) { Home(nav) }
         composable(Routes.ADD_HOST) { entry -> AddHostScreen(onClose = { nav.leave(entry) }) }
         composable(Routes.DEVICE_KEY) { entry -> DeviceKeyScreen(onBack = { nav.leave(entry) }) }
+        overlayScreens(nav) { entry -> nav.leave(entry) }
         composable("host/{hostId}") { entry ->
             HostDetailScreen(entry.arguments?.getString("hostId").orEmpty(), nav, onBack = { nav.leave(entry) })
         }

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LaptopMac
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -89,6 +90,7 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
     Column(modifier) {
         ToolbarRow {
             GlassCapsule {
+                GlassButton(Icons.Default.Settings, "Settings") { nav.navigate(OverlayRoutes.SETTINGS) }
                 GlassButton(Icons.Default.Key, "Device Key") { nav.navigate(Routes.DEVICE_KEY) }
                 GlassButton(Icons.Default.Add, "Add Host") { nav.navigate(Routes.ADD_HOST) }
             }
