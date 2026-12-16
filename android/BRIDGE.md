@@ -593,7 +593,7 @@ binary is the official one, checked against the SHA-256 its release lists.
 
 | | |
 | --- | --- |
-| From the Mac | `ssh heeler@localhost -p PORT`. The port listens on 127.0.0.1 only; `HEELER_TEST_HOST_PORT` changes the one being started. |
+| From the Mac | `ssh heeler@localhost -p PORT`. The port listens on 127.0.0.1 only; `HEELER_TEST_HOST_PORT` changes the one being started. `HEELER_TEST_HOST_SUFFIX` (appended to the container names) and `HEELER_TEST_HOST_PORT_OFFSET` (added to the ports) run a second set beside the first, for example `-usage` and 100. |
 | From an emulator | `10.0.2.2` (the Mac's localhost) and the port, or `adb reverse tcp:PORT tcp:PORT` and `localhost` |
 | From a phone over USB | `adb reverse tcp:PORT tcp:PORT`, then `localhost` and the port |
 | From other containers | the container's name, port 22, on the docker network `heeler-android` |

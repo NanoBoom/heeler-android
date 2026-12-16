@@ -5,6 +5,7 @@
 # $WORK/jniLibs/arm64-v8a, where the Gradle app picks them up.
 # usage: build-jni.sh            release build
 #        CONFIG=debug build-jni.sh
+#        JOBS=3 build-jni.sh     at most 3 compile jobs (default: one per CPU)
 # Log: $WORK/logs/build-jni.log
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
@@ -23,7 +24,7 @@ if ! "$TC/swift" build --build-system native --package-path "$WORK/pkgs-android/
   --swift-sdk "$ANDROID_SDK_NAME" --triple "$ANDROID_TRIPLE" --static-swift-stdlib \
   -Xswiftc -static-stdlib -Xswiftc -resource-dir -Xswiftc "$ANDROID_RESOURCES/swift_static-aarch64" \
   -Xlinker -lssl -Xlinker -z -Xlinker defs \
-  --product heelerandroid -c "$CONFIG" >"$LOG" 2>&1; then
+  --product heelerandroid -c "$CONFIG" ${JOBS:+-j "$JOBS"} >"$LOG" 2>&1; then
   grep -E 'error:' "$LOG" | sort -u | head -20
   echo "build failed, log $LOG" >&2
   exit 1
