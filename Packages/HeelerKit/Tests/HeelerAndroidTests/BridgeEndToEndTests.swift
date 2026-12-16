@@ -203,6 +203,18 @@ struct BridgeEndToEndTests {
         #expect(agent["chat"] as? Bool == true)
         #expect(agent["cwd"] as? String == "/private/tmp/heeler-tmp-chat/probe-claude")
         #expect(agent["workspace"] as? String == host.backend.workspace(startedIn: "/private/tmp/heeler-tmp-chat/probe-claude"))
+        // Named as the iOS Agents list names it: no sidebar plugin on the test
+        // hosts, so Row 1 is the terminal title with the Host on the right,
+        // Row 2 the workspace.
+        let hostName = "\(host.username)@\(host.address)"
+        #expect(agent["hostName"] as? String == hostName)
+        #expect((agent[path: "card", "title"] as? String)?.isEmpty == false)
+        #expect((agent[path: "card", "trailing"] as? [JSON])?.first?["text"] as? String == hostName)
+        #expect((agent["detailTitle"] as? String)?.isEmpty == false)
+        let line = (agent[path: "card", "lines"] as? [JSON])?.first
+        #expect(line?["text"] as? String == agent["workspace"] as? String)
+        #expect(agent["folder"] as? String == "probe-claude")
+        #expect(agent[path: "mark", "asset"] as? String == "claude")
         return try #require(agent["paneId"] as? String)
     }
 
@@ -215,6 +227,15 @@ struct BridgeEndToEndTests {
         }
         let shell = try #require(terminals(console, hostID).first { $0["cwd"] as? String == "/home/heeler" })
         #expect(shell["workspace"] as? String == host.backend.workspace(startedIn: "/home/heeler"))
+        // The Terminals list's card for its workspace, titled and with the
+        // Host beside it as on iOS; the row's path is shortened to ~.
+        let card = try #require(console.objects("terminalWorkspaces").first { group in
+            group["hostId"] as? String == hostID && group.objects("terminals").contains { $0["paneId"] as? String == shell["paneId"] as? String }
+        })
+        #expect(card["hostName"] as? String == "\(host.username)@\(host.address)")
+        #expect((card["title"] as? String)?.isEmpty == false)
+        let row = try #require(card.objects("terminals").first { $0["paneId"] as? String == shell["paneId"] as? String })
+        #expect((row["subtitle"] as? String)?.hasSuffix("~") == true)
         return try #require(shell["paneId"] as? String)
     }
 

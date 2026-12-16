@@ -183,7 +183,11 @@ extension HeelerBridge {
         let conversation = chat.store.conversation
         var snapshot = ChatSnapshot(
             chat: chat.number, hostId: chat.agentID.hostID.uuidString, paneId: chat.agentID.paneID,
-            phase: "locating", title: conversation.transcript.title, hasOlder: chat.store.canLoadOlder)
+            phase: "locating", title: conversation.transcript.title,
+            modelLine: AgentSessionSettings(
+                model: conversation.transcript.model, effort: conversation.transcript.effort
+            ).modelLine,
+            hasOlder: chat.store.canLoadOlder)
         switch conversation.phase {
         case .locating: snapshot.phase = "locating"
         case .following: snapshot.phase = "following"
@@ -333,6 +337,8 @@ extension HeelerBridge {
         var phase: String
         var reason: String?
         let title: String?
+        /// The model and effort of the newest reply, as iOS's header writes them.
+        let modelLine: String?
         let hasOlder: Bool
         var messages: [MessageSnapshot] = []
         var blocked: BlockedSnapshot?
@@ -346,6 +352,7 @@ extension HeelerBridge {
             try container.encode(phase, forKey: .phase)
             try container.encodeIfPresent(reason, forKey: .reason)
             try container.encode(title, forKey: .title)
+            try container.encodeIfPresent(modelLine, forKey: .modelLine)
             try container.encode(hasOlder, forKey: .hasOlder)
             try container.encode(messages, forKey: .messages)
             try container.encode(blocked, forKey: .blocked)
@@ -353,7 +360,7 @@ extension HeelerBridge {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case chat, hostId, paneId, phase, reason, title, hasOlder, messages, blocked, sending
+            case chat, hostId, paneId, phase, reason, title, modelLine, hasOlder, messages, blocked, sending
         }
     }
 

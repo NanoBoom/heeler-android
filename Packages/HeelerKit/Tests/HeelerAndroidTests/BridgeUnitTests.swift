@@ -138,3 +138,41 @@ struct BridgeHostRowTests {
         #expect(try row([herdr.id: .suspended], [herdr]).group == .notConnected)
     }
 }
+
+/// Agent rows read as the iOS Agents list's: Row 1's text with the Host on
+/// the right, then Row 2 with the Checkout's totals on the right.
+struct BridgeAgentCardTests {
+    private func agent(title: String = "Storefront", kind: String = "claude") -> ConsoleAgent {
+        ConsoleAgent(
+            hostID: UUID(), hostName: "Studio Mac",
+            agent: Agent(.fixture(paneID: "%1", kind: kind, title: title)),
+            workspaceLabel: "checkout-retry", repositoryCheckout: nil)
+    }
+
+    private func card(_ agent: ConsoleAgent, changes: [BridgeChangesBadge.Part]? = nil) -> BridgeAgentCard {
+        BridgeAgentCard(
+            presentation: AgentCardPresentation(agent: agent, layout: .hostWithoutPluginDefault, leadsWithMark: true),
+            qualifier: nil, hostName: agent.hostName, status: agent.agent.status, changes: changes)
+    }
+
+    @Test func theTitleAndWorkspaceRowsCarryTheHostAndTheTotals() {
+        let totals = [BridgeChangesBadge.Part(text: "+82", tone: "added"), .init(text: "\u{2212}2", tone: "removed")]
+        let card = card(agent(), changes: totals)
+        #expect(card.title == "Storefront")
+        #expect(card.trailing == [.init(kind: "host", text: "Studio Mac")])
+        #expect(card.lines == [.init(text: "checkout-retry", trailing: [.init(kind: "changes", parts: totals)])])
+    }
+
+    @Test func withoutTotalsTheWorkspaceLineEndsBare() {
+        #expect(card(agent()).lines == [.init(text: "checkout-retry", trailing: [])])
+    }
+
+    @Test func theMarkNamesTheTintedTemplateOrAMonogram() {
+        let claude = BridgeAgentMark(kind: "claude")
+        #expect(claude.asset == "claude")
+        #expect(claude.tint == "#D97757")
+        let droid = BridgeAgentMark(kind: "droid")
+        #expect(droid.asset == nil)
+        #expect(droid.monogram == "D")
+    }
+}

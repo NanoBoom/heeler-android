@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -39,6 +40,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,7 +53,8 @@ import dev.heeler.android.core.AppState
 import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.HostState
 import dev.heeler.android.core.Machine
-import dev.heeler.android.core.Pane
+import dev.heeler.android.core.CardTrailing
+import dev.heeler.android.core.TerminalRow
 import dev.heeler.android.core.Tone
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -184,19 +188,51 @@ fun AgentsTab(nav: NavHostController, modifier: Modifier) {
     }
 }
 
+/** The text of a row's right side: text entries joined by " · ", then the totals. */
+@Composable
+private fun TrailingText(entries: List<CardTrailing>) {
+    val text = entries.filter { it.kind != "changes" && it.text != null }.joinToString(" · ") { it.text.orEmpty() }
+    val parts = entries.filter { it.kind == "changes" }.flatMap { it.parts }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        parts.forEach { part ->
+            Text(
+                part.text, style = MaterialTheme.typography.bodySmall,
+                color = when (part.tone) {
+                    "added" -> Color(0xFF56D364)
+                    "removed" -> Color(0xFFFFA198)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+    }
+}
+
 @Composable
 private fun AgentRow(agent: Agent, onClick: () -> Unit) {
+    val card = agent.card
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.clickable(onClick = onClick).testTag("agent-row"),
         leadingContent = { StatusRing(agent.status, size = 18.dp) },
-        headlineContent = { Text(agent.displayTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
-        supportingContent = {
-            Text(
-                listOfNotNull(programName(agent.kind), agent.workspace, agent.tab).joinToString(" · "),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+        headlineContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    listOfNotNull(card.title, card.qualifier).joinToString(" · "),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                )
+                TrailingText(card.trailing)
+            }
         },
-        trailingContent = { StatusBadge(agent.status) },
+        supportingContent = {
+            Column {
+                card.lines.forEach { line ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(line.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        TrailingText(line.trailing)
+                    }
+                }
+            }
+        },
     )
     HorizontalDivider(Modifier.padding(start = 56.dp))
 }
@@ -204,23 +240,30 @@ private fun AgentRow(agent: Agent, onClick: () -> Unit) {
 @Composable
 fun TerminalsTab(nav: NavHostController, modifier: Modifier) {
     val console by AppState.console.collectAsState()
+    val workspaces by AppState.terminalWorkspaces.collectAsState()
     val machines by AppState.machines.collectAsState()
-    val byHost = console.associateBy { it.hostId }
-    val groups = machines.map { machine ->
-        machine to machine.records.flatMap { byHost[it.hostId]?.terminals.orEmpty() }
-    }
+    val connected = console.map { it.hostId }.toSet()
     ConsoleTab(
         "Terminals", nav, modifier, "No Terminals", "Shell panes on your Hosts appear here.",
-        listed = groups.isNotEmpty(),
+        listed = workspaces.isNotEmpty(),
     ) {
-        for ((machine, panes) in groups) {
-            item(key = "h:" + machine.hostId) {
-                HostHeader(machine, if (panes.isEmpty()) machine.readiness("No Terminals") else null)
+        for (workspace in workspaces) {
+            item(key = "w:${workspace.hostId}:${workspace.workspaceId}") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(workspace.title, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.width(6.dp))
+                    Text(workspace.hostName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            items(panes, key = { "t:${it.hostId}:${it.paneId}" }) { pane ->
-                PaneRow(pane) { nav.navigate(Routes.shell(pane.hostId, pane.paneId)) }
+            items(workspace.terminals, key = { "t:${it.hostId}:${it.paneId}" }) { row ->
+                PaneRow(row) { nav.navigate(Routes.shell(row.hostId, row.paneId)) }
             }
-            machine.records.firstOrNull { it.kind in NEW_TERMINAL_KINDS && byHost.containsKey(it.hostId) }?.let { record ->
+        }
+        for (machine in machines) {
+            machine.records.firstOrNull { it.kind in NEW_TERMINAL_KINDS && it.hostId in connected }?.let { record ->
                 item(key = "n:" + record.hostId) {
                     TextButton(
                         onClick = { nav.navigate(Routes.shell(record.hostId, NEW_TERMINAL)) },
@@ -228,7 +271,7 @@ fun TerminalsTab(nav: NavHostController, modifier: Modifier) {
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("New Terminal")
+                        Text(if (machines.size > 1) "New Terminal on ${machine.name}" else "New Terminal")
                     }
                 }
             }
@@ -243,16 +286,16 @@ const val NEW_TERMINAL = "new"
 private val NEW_TERMINAL_KINDS = setOf("tmux", "herdrTUI", "herdrCore")
 
 @Composable
-private fun PaneRow(pane: Pane, onClick: () -> Unit) {
+private fun PaneRow(row: TerminalRow, onClick: () -> Unit) {
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.clickable(onClick = onClick).testTag("terminal-row"),
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    pane.tab ?: pane.title, fontFamily = FontFamily.Monospace, maxLines = 1,
+                    row.title, fontFamily = FontFamily.Monospace, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
-                pane.command?.let {
+                row.command?.let {
                     Box(
                         Modifier
                             .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(50))
@@ -261,9 +304,7 @@ private fun PaneRow(pane: Pane, onClick: () -> Unit) {
                 }
             }
         },
-        supportingContent = {
-            Text(pane.cwd.ifEmpty { "Path unavailable" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
+        supportingContent = { Text(row.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     )
     HorizontalDivider(Modifier.padding(start = 16.dp))
 }

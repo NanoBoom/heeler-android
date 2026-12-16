@@ -48,6 +48,8 @@ fun AgentScreen(hostId: String, paneId: String, onBack: () -> Unit) {
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     var chat by remember { mutableStateOf(prefs.getString(SURFACE, "terminal") == "chat") }
     val showChat = chat && agent?.chat == true
+    val chats by AppState.chats.collectAsState()
+    val modelLine = chats.values.firstOrNull { it.hostId == hostId && it.paneId == paneId }?.modelLine
     fun choose(toChat: Boolean) {
         chat = toChat
         prefs.edit().putString(SURFACE, if (toChat) "chat" else "terminal").apply()
@@ -58,10 +60,11 @@ fun AgentScreen(hostId: String, paneId: String, onBack: () -> Unit) {
             TopAppBar(
                 title = {
                     Column {
-                        Text(agent?.displayTitle ?: "Agent", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(agent?.detailTitle ?: "Agent", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         agent?.let {
+                            // iOS's header: the program, the folder, and in Chat the model and effort.
                             Text(
-                                listOfNotNull(programName(it.kind), it.status.label(), it.cwd.ifEmpty { null }).joinToString(" · "),
+                                listOfNotNull(it.mark.label, it.folder, if (showChat) modelLine else null).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -94,14 +97,16 @@ fun AgentScreen(hostId: String, paneId: String, onBack: () -> Unit) {
 @Composable
 fun ShellScreen(hostId: String, paneId: String, onBack: () -> Unit) {
     val console by AppState.console.collectAsState()
+    val workspaces by AppState.terminalWorkspaces.collectAsState()
     val pane = console.firstOrNull { it.hostId == hostId }?.terminals?.firstOrNull { it.paneId == paneId }
+    val row = workspaces.firstNotNullOfOrNull { w -> w.terminals.firstOrNull { it.hostId == hostId && it.paneId == paneId } }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text(pane?.let { it.tab ?: it.title } ?: "Terminal", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        pane?.cwd?.takeIf { it.isNotEmpty() }?.let {
+                        Text(row?.title ?: pane?.title ?: "Terminal", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        row?.subtitle?.takeIf { it.isNotEmpty() }?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }

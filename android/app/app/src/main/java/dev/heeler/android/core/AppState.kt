@@ -42,6 +42,9 @@ object AppState : HeelerListener {
     val onboarding: StateFlow<Onboarding?> = _onboarding.asStateFlow()
     private val _console = MutableStateFlow<List<ConsoleHost>>(emptyList())
     val console: StateFlow<List<ConsoleHost>> = _console.asStateFlow()
+    private val _terminalWorkspaces = MutableStateFlow<List<TerminalWorkspace>>(emptyList())
+    /** The Terminals list's workspace cards, named as on iOS. */
+    val terminalWorkspaces: StateFlow<List<TerminalWorkspace>> = _terminalWorkspaces.asStateFlow()
     private val _terminals = MutableStateFlow<Map<Int, TerminalState>>(emptyMap())
     val terminals: StateFlow<Map<Int, TerminalState>> = _terminals.asStateFlow()
     private val _chats = MutableStateFlow<Map<Int, ChatState>>(emptyMap())
@@ -152,7 +155,10 @@ object AppState : HeelerListener {
                 _machines.value = event.optJSONArray("machines").items { Parse.machine(it, byId) }.filterNotNull()
             }
             "onboarding" -> _onboarding.value = Parse.onboarding(event)
-            "console" -> _console.value = event.optJSONArray("hosts").items(Parse::consoleHost)
+            "console" -> {
+                _console.value = event.optJSONArray("hosts").items(Parse::consoleHost)
+                _terminalWorkspaces.value = event.optJSONArray("terminalWorkspaces").items(Parse::terminalWorkspace)
+            }
             "terminal" -> Parse.terminal(event).let { state ->
                 _terminals.update { if (state.status == TerminalStatus.CLOSED) it - state.terminal else it + (state.terminal to state) }
             }

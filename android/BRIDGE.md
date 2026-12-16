@@ -275,6 +275,48 @@ by its key skips `trust`.
   the desktop app, the pane's launch folder.
 - `chat` tells whether `chat.open` works for the agent.
 
+Names, as the iOS app (and so Herdr's own sidebar) shows them. Show these
+strings as they are rather than building names from the fields above:
+
+```json
+{"order": 0, "hostName": "Studio Mac",
+ "card": {"title": "Storefront", "qualifier": null,
+          "trailing": [{"kind": "host", "text": "Studio Mac"}],
+          "lines": [{"text": "checkout-retry",
+                     "trailing": [{"kind": "changes", "parts": [{"text": "+82", "tone": "added"},
+                                                                 {"text": "−2", "tone": "removed"}]}]}]},
+ "detailTitle": "Fix the flaky test", "folder": "storefront",
+ "mark": {"label": "Claude Code", "monogram": "C", "asset": "claude", "tint": "#D97757", "tintDark": "#D97757"}}
+```
+
+- `card` is the agent's row on the iOS Agents list: the Host's row layout
+  (Herdr's sidebar fields where the Host follows its sidebar plugin, else
+  the terminal title over the workspace) with the Host and the Checkout's
+  changes on the right. `title` starts the first line, followed by
+  `" · " + qualifier` when set (the program, when two rows share a title).
+  Each of `lines` is a line under it. A `trailing` entry is `text` or `host`
+  (consecutive ones read joined by `" · "`), `changes` (`parts` in order,
+  `tone` `added`, `removed` or `files`) or `status` (the status capsule).
+  Changes appear once the bridge has read the agent's Checkout with git.
+- `order` is the agent's place in the iOS flat list across every Host.
+- `hostName` is the Host's name as rows show it.
+- `detailTitle` titles the agent's screen, terminal and chat alike; `folder`
+  (the last component of `cwd`, or null) follows the program's name under it.
+- `mark` is the program's mark in the status ring: the template asset
+  `asset` tinted `tint` (`tintDark` in dark mode, label color when null), or
+  `monogram` when `asset` is null.
+
+`terminalWorkspaces`, beside `hosts`, is the iOS Terminals list (By Workspace):
+one card per workspace with plain terminals, titled `title` with `hostName`
+beside it; each terminal row has `paneId`, `title`, `subtitle` (the tab when
+the workspace has several, and the folder shortened to `~`) and the running
+`command` or null.
+
+```json
+"terminalWorkspaces": [{"hostId": "...", "workspaceId": "$0", "title": "main", "hostName": "Studio Mac",
+  "terminals": [{"paneId": "%1", "title": "bash", "subtitle": "~", "command": null}]}]
+```
+
 ### `terminal`
 
 ```json
@@ -302,6 +344,9 @@ used again).
  "blocked": null, "sending": []}
 ```
 
+- `modelLine`: the model and effort of the newest reply as iOS's header
+  writes them ("Opus 5.5 · xhigh"), absent when the transcript names none.
+  The header's title is the agent's `detailTitle` from `console`, not `title`.
 - `phase`: `locating`, `following`, or `unavailable` (with `reason`). On
   Herdr TUI, Chat finds a Claude Code conversation by the session herdr's
   Claude Code integration reports when the session starts

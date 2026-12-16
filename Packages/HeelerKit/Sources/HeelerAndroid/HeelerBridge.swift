@@ -41,6 +41,8 @@ package final class HeelerBridge {
     private var settings: SettingsFile?
     /// A `settingsNotPersisted` warning went out and no save has worked since.
     private var settingsWarned = false
+    /// The agents whose rows read their Checkout's changes.
+    private var listedAgents: Set<ConsoleAgent.ID> = []
 
     /// The stores, once the configuration was accepted.
     struct Core {
@@ -338,6 +340,17 @@ package final class HeelerBridge {
         let prompts = KeyboardInteractivePrompts.shared
         watch({ prompts.requests.map(\.id) }) { ids in
             for id in ids { prompts.answer(id, with: nil) }
+        }
+        // A listed agent's row reads its Checkout's changes, as an iOS row
+        // does while it is on screen; the console snapshot shows the totals.
+        watch({ console.agents.map(\.id) }) { [weak self] ids in
+            guard let self else { return }
+            let listed = Set(ids)
+            for agent in console.agents where !listedAgents.contains(agent.id) {
+                console.rowChanges.rowAppeared(agent)
+            }
+            for id in listedAgents.subtracting(listed) { console.rowChanges.rowDisappeared(id) }
+            listedAgents = listed
         }
         feed { [weak self] in self?.hostsSnapshot(core) ?? Data() }
         feed { [weak self] in self?.consoleSnapshot(core) ?? Data() }

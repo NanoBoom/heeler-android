@@ -86,6 +86,17 @@ data class Onboarding(
 
 enum class AgentStatus { IDLE, WORKING, BLOCKED, DONE, ERROR, UNKNOWN }
 
+/** A right-side entry of an agent's row (BRIDGE.md, `console`, `card`). */
+data class CardTrailing(val kind: String, val text: String?, val parts: List<ChangesPart>)
+data class ChangesPart(val text: String, val tone: String)
+data class CardLine(val text: String, val trailing: List<CardTrailing>)
+
+/** An agent's row as the iOS Agents list lays it out, computed by the bridge. */
+data class AgentCard(val title: String, val qualifier: String?, val trailing: List<CardTrailing>, val lines: List<CardLine>)
+
+/** The program's mark: a tinted template asset, or the monogram. */
+data class AgentMark(val label: String, val monogram: String, val asset: String?, val tint: String?, val tintDark: String?)
+
 data class Agent(
     val hostId: String,
     val paneId: String,
@@ -98,6 +109,14 @@ data class Agent(
     val tab: String?,
     val cwd: String,
     val chat: Boolean,
+    /** The iOS flat list's position across every Host. */
+    val order: Int,
+    val hostName: String,
+    val card: AgentCard,
+    /** The agent detail header's title, terminal and chat alike. */
+    val detailTitle: String,
+    val folder: String?,
+    val mark: AgentMark,
 )
 
 data class Pane(
@@ -112,6 +131,11 @@ data class Pane(
 )
 
 data class ConsoleHost(val hostId: String, val agents: List<Agent>, val terminals: List<Pane>)
+
+data class TerminalRow(val hostId: String, val paneId: String, val title: String, val subtitle: String, val command: String?)
+
+/** A workspace's card on the Terminals list (iOS By Workspace). */
+data class TerminalWorkspace(val hostId: String, val workspaceId: String, val title: String, val hostName: String, val terminals: List<TerminalRow>)
 
 enum class TerminalStatus { WAITING_FOR_SIZE, CONNECTING, LIVE, RECONNECTING, RESTARTING, ENDED, FINISHED, STOPPED, CLOSED }
 
@@ -146,6 +170,8 @@ data class ChatState(
     val phase: ChatPhase,
     val reason: String?,
     val title: String?,
+    /** The model and effort of the newest reply, as "Opus 5.5 · xhigh". */
+    val modelLine: String?,
     val hasOlder: Boolean,
     val messages: List<Message>,
     val blocked: Blocked?,
@@ -246,6 +272,17 @@ object Parse {
                     tab = it.str("tab"),
                     cwd = it.optString("cwd"),
                     chat = it.optBoolean("chat"),
+                    order = it.optInt("order"),
+                    hostName = it.optString("hostName"),
+                    card = card(it.obj("card")),
+                    detailTitle = it.str("detailTitle") ?: it.optString("title"),
+                    folder = it.str("folder"),
+                    mark = it.obj("mark").let { m ->
+                        AgentMark(
+                            m?.optString("label") ?: it.optString("kind"), m?.optString("monogram") ?: "?",
+                            m?.str("asset"), m?.str("tint"), m?.str("tintDark"),
+                        )
+                    },
                 )
             },
             terminals = o.optJSONArray("terminals").items {
@@ -263,6 +300,33 @@ object Parse {
         )
     }
 
+    private fun trailing(a: org.json.JSONArray?) = a.items {
+        CardTrailing(
+            it.optString("kind"), it.str("text"),
+            it.optJSONArray("parts").items { p -> ChangesPart(p.optString("text"), p.optString("tone")) },
+        )
+    }
+
+    private fun card(o: JSONObject?) = AgentCard(
+        title = o?.optString("title").orEmpty(),
+        qualifier = o?.str("qualifier"),
+        trailing = trailing(o?.optJSONArray("trailing")),
+        lines = o?.optJSONArray("lines").items { CardLine(it.optString("text"), trailing(it.optJSONArray("trailing"))) },
+    )
+
+    fun terminalWorkspace(o: JSONObject): TerminalWorkspace {
+        val hostId = o.optString("hostId")
+        return TerminalWorkspace(
+            hostId = hostId,
+            workspaceId = o.optString("workspaceId"),
+            title = o.optString("title"),
+            hostName = o.optString("hostName"),
+            terminals = o.optJSONArray("terminals").items {
+                TerminalRow(hostId, it.optString("paneId"), it.optString("title"), it.optString("subtitle"), it.str("command"))
+            },
+        )
+    }
+
     fun terminal(o: JSONObject) = TerminalState(
         terminal = o.getInt("terminal"),
         status = wireEnum(o.str("status"), TerminalStatus.CONNECTING),
@@ -276,6 +340,7 @@ object Parse {
         phase = wireEnum(o.str("phase"), ChatPhase.LOCATING),
         reason = o.str("reason"),
         title = o.str("title"),
+        modelLine = o.str("modelLine"),
         hasOlder = o.optBoolean("hasOlder"),
         messages = o.optJSONArray("messages").items { m ->
             Message(

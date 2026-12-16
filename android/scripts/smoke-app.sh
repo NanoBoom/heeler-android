@@ -162,9 +162,9 @@ add_host
 
 log "see the agent"
 tap "Agents"
-wait_for "~Claude Code ·" 40 || fail "no agent listed"
+wait_for agent-row 40 || fail "no agent listed"
 shot 05-agents
-tap "~Claude Code ·"
+tap agent-row
 
 log "type into its terminal"
 wait_for "~Claude Code v" 30 || fail "the agent's terminal shows nothing"
@@ -193,8 +193,8 @@ tap "Back"
 
 log "type into the shell"
 tap "Terminals"
-# tmux titles the shell "bash"; Herdr TUI and Herdr Core title it by its folder.
-if wait_for "~bash" 15; then tap "~bash"; else tap "/home/heeler" 15; fi
+# The test hosts list one plain shell, the agent's pane being an agent.
+tap terminal-row 15
 wait_for "$TERMINAL" 20 || fail "no shell terminal"
 sleep 2
 tap "$TERMINAL"
