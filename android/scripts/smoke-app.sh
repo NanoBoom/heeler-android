@@ -6,6 +6,9 @@
 # usage: smoke-app.sh [APK]          default: the debug APK from build-app.sh
 #        source it with SMOKE_LIB=1 to get the helpers only
 # Needs: emulator.sh start, test-host.sh start (port 2222 on the Mac).
+# Use a fresh test host each run (test-host.sh stop, then start): a run leaves
+# the agent New Agent started behind, and the next run's agent switcher then
+# opens that one instead of the fixture's second agent.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 export ANDROID_SERIAL="${ANDROID_SERIAL:-emulator-5554}"
