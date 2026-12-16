@@ -277,3 +277,24 @@ struct BridgeTimelineTests {
     }
 }
 
+/// The header's model line reads as iOS's: each program's model by its
+/// catalog title, and an effort only where that program offers it.
+@MainActor
+struct BridgeHeaderTests {
+    private func line(_ program: ChatProgram, _ model: String?, _ effort: String?) -> String? {
+        var transcript = ChatTranscript()
+        transcript.model = model
+        transcript.effort = effort
+        return HeelerBridge.headerSettings(program: program, transcript: transcript, codex: .fallback).modelLine
+    }
+
+    @Test func eachProgramNamesItsModelAndKeepsOnlyEffortsItOffers() {
+        #expect(line(.claude, "claude-opus-5-5", "xhigh") == "Opus 5.5 · xhigh")
+        #expect(line(.codex, "gpt-6-luna", "high") == "GPT-6-Luna · high")
+        #expect(line(.codex, "gpt-6-luna", "ultra") == "GPT-6-Luna")
+        #expect(line(.agy, "gemini-4-hydrogen", "xhigh") == "Gemini 4 Hydrogen · xhigh")
+        #expect(line(.agy, "gemini-pro-orchestrator", nil) == "Orchestrator (Carbon)")
+        #expect(line(.pi, "some-model", "high") == "some-model")
+        #expect(line(.claude, nil, "high") == nil)
+    }
+}

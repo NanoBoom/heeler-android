@@ -207,8 +207,8 @@ extension HeelerBridge {
         var snapshot = ChatSnapshot(
             chat: chat.number, hostId: chat.agentID.hostID.uuidString, paneId: chat.agentID.paneID,
             phase: "locating", title: conversation.transcript.title,
-            modelLine: AgentSessionSettings(
-                model: conversation.transcript.model, effort: conversation.transcript.effort
+            modelLine: Self.headerSettings(
+                program: chat.program, transcript: conversation.transcript, codex: chat.store.codexModelCatalog
             ).modelLine,
             hasOlder: false)
         switch conversation.phase {
@@ -227,6 +227,34 @@ extension HeelerBridge {
             return SendingSnapshot(text: message.text, state: Self.deliveryState(message.state))
         }
         return BridgeWire.encode(Event(type: "chat", body: snapshot))
+    }
+
+    /// The model and effort the iOS header shows (`sessionSettings`): the
+    /// newest reply's model by its title in the program's catalog, and its
+    /// effort only where the program offers that effort for that model.
+    static func headerSettings(
+        program: ChatProgram, transcript: ChatTranscript, codex: CodexModelCatalog
+    ) -> AgentSessionSettings {
+        var model = transcript.model
+        let agy = AgyModelCatalog.defaultChoices
+        if program == .agy, let raw = model, let choice = agy.first(where: { $0.id.caseInsensitiveCompare(raw) == .orderedSame }) {
+            model = choice.title
+        } else if program == .codex, let raw = model {
+            model = codex.displayTitle(for: raw)
+        }
+        let recorded = transcript.effort.flatMap { $0.isEmpty ? nil : $0 }
+        let allowed: [String] =
+            switch program {
+            case .claude: AgentSessionSettings.effortChoices
+            case .agy:
+                agy.first(where: { $0.matches(model: model) })?.efforts
+                    ?? (recorded == nil ? [] : AgyModelCatalog.effortOrder)
+            case .codex: codex.effortChoices(for: model)
+            default: []
+            }
+        return AgentSessionSettings(
+            model: model, permissionMode: transcript.permissionMode,
+            effort: recorded.flatMap { allowed.contains($0) ? $0 : nil })
     }
 
     /// What an open tool row says while its output was never read (iOS's

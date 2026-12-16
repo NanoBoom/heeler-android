@@ -348,7 +348,10 @@ used again).
 ```
 
 - `modelLine`: the model and effort of the newest reply as iOS's header
-  writes them ("Opus 5.5 · xhigh"), absent when the transcript names none.
+  writes them ("Opus 5.5 · xhigh"), absent when the transcript names none:
+  Claude's model by its title, Codex's and Antigravity CLI's by their
+  catalogs' titles, any other program's as recorded; the effort only where
+  the program offers it for that model (none for programs without efforts).
   The header's title is the agent's `detailTitle` from `console`, not `title`.
 - `phase`: `locating`, `following`, or `unavailable` (with `reason`). On
   Herdr TUI, Chat finds a Claude Code conversation by the session herdr's
