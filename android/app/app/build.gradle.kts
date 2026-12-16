@@ -32,6 +32,10 @@ android {
     // HEELER_ANDROID_WORK is followed; the default is the usual work dir.
     sourceSets["main"].jniLibs.srcDir(
         (project.findProperty("heelerJniLibs") as String?) ?: "../../.work/jniLibs")
+    // helper.zlib, the Host Helper's files (../scripts/pack-helper.py), which
+    // the app copies out for the core at start; build-app.sh passes -PheelerAssets.
+    sourceSets["main"].assets.srcDir(
+        (project.findProperty("heelerAssets") as String?) ?: "../../.work/assets")
 
     packaging {
         // The Swift runtime is linked statically into libheelerandroid.so;

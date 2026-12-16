@@ -7,6 +7,8 @@
 #   herdr  Herdr TUI 0.9.5, headless, with Node.js and the repository's
 #          Heeler plugin: container heeler-android-herdr, port 2224
 #   core   Herdr Core 0.1.23: container heeler-android-core, port 2225
+#   systemd  tmux on a host whose PID 1 is systemd, with Node.js, where the
+#          Host Helper installs: container heeler-android-systemd, port 2226
 # The host keys are made once, in each image, so a fingerprint stays the same
 # across restarts. Port 22 is on the docker network heeler-android and on
 # 127.0.0.1:$HEELER_TEST_HOST_PORT (default above) of the Mac, never on the
@@ -15,7 +17,7 @@
 # HEELER_TEST_HOST_SUFFIX (container names, common.sh) and
 # HEELER_TEST_HOST_PORT_OFFSET (added to the default ports), for example
 # -usage and 100 for ports 2322, 2324 and 2325.
-# usage: test-host.sh start | stop | status [tmux | herdr | core]
+# usage: test-host.sh start | stop | status [tmux | herdr | core | systemd]
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 NETWORK=heeler-android
@@ -33,7 +35,8 @@ case "$BACKEND" in
   tmux) IMAGE=$TMUX_IMAGE DEFAULT_PORT=2222 ;;
   herdr) IMAGE=heeler-android-herdr:2 DEFAULT_PORT=2224 ;;
   core) IMAGE=heeler-android-core:1 DEFAULT_PORT=2225 ;;
-  *) echo "usage: $0 start|stop|status [tmux|herdr|core]" >&2; exit 2 ;;
+  systemd) IMAGE=heeler-android-systemd:1 DEFAULT_PORT=2226 ;;
+  *) echo "usage: $0 start|stop|status [tmux|herdr|core|systemd]" >&2; exit 2 ;;
 esac
 NAME="$(test_host_container "$BACKEND")"
 PORT="${HEELER_TEST_HOST_PORT:-$((DEFAULT_PORT + ${HEELER_TEST_HOST_PORT_OFFSET:-0}))}"
@@ -45,7 +48,7 @@ case "${1:-start}" in
     docker ps --filter "name=^$NAME\$" --format '{{.Names}} {{.Status}} {{.Ports}}'
     exit 0 ;;
   start) ;;
-  *) echo "usage: $0 start|stop|status [tmux|herdr|core]" >&2; exit 2 ;;
+  *) echo "usage: $0 start|stop|status [tmux|herdr|core|systemd]" >&2; exit 2 ;;
 esac
 
 # heeler-linux-base:1 (Debian 13, OpenSSH, python3) with tmux and user heeler.
@@ -127,11 +130,44 @@ build_core_image() {
   docker rm heeler-android-core-setup >/dev/null
 }
 
+# The tmux image with systemd as PID 1 (the Host Helper is a systemd user
+# service), Node.js for the Helper (Debian 13's 20.19; it needs 20 or newer),
+# a polkit rule that lets heeler turn linger on for itself (the Helper sheet's
+# Turn On Linger, `loginctl --no-ask-password enable-linger`), sshd as
+# ssh.service, and a host key of its own. systemd-start.sh sets the fixture up.
+build_systemd_image() {
+  docker image inspect "$TMUX_IMAGE" >/dev/null 2>&1 || build_tmux_image
+  docker rm -f "$NAME-setup" >/dev/null 2>&1 || true
+  docker run --name "$NAME-setup" --memory 768m "$TMUX_IMAGE" bash -c '
+    set -e
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends systemd systemd-sysv dbus dbus-user-session \
+      libpam-systemd polkitd nodejs >/dev/null
+    apt-get clean
+    printf "%s\n" "[Unit]" "Description=Heeler test host fixture" "After=systemd-logind.service" \
+      "[Service]" "Type=oneshot" "RemainAfterExit=yes" "ExecStart=/opt/testhost/systemd-start.sh" \
+      "[Install]" "WantedBy=multi-user.target" >/etc/systemd/system/heeler-testhost.service
+    printf "%s\n" "polkit.addRule(function (action, subject) {" \
+      "  if (action.id == \"org.freedesktop.login1.set-self-linger\" && subject.user == \"heeler\") return polkit.Result.YES;" \
+      "});" >/etc/polkit-1/rules.d/50-heeler-linger.rules
+    systemctl enable ssh.service heeler-testhost.service >/dev/null 2>&1
+    systemctl mask getty.target console-getty.service systemd-udevd.service systemd-udev-trigger.service \
+      systemd-firstboot.service systemd-modules-load.service >/dev/null 2>&1
+    rm -f /etc/ssh/ssh_host_* && ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key'
+  docker commit --change 'CMD ["/sbin/init"]' --change 'STOPSIGNAL SIGRTMIN+3' "$NAME-setup" "$IMAGE" >/dev/null
+  docker rm "$NAME-setup" >/dev/null
+}
+
 docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NETWORK" >/dev/null
 # The first run builds the image; later runs start offline.
 docker image inspect "$IMAGE" >/dev/null 2>&1 || "build_${BACKEND}_image"
 docker rm -f "$NAME" >/dev/null 2>&1 || true
-docker run -d --name "$NAME" --network "$NETWORK" --memory 512m -p "127.0.0.1:$PORT:22" \
+# systemd as PID 1 wants /run on tmpfs and a cgroup tree of its own to write.
+RUN_ARGS=(--memory 512m)
+[ "$BACKEND" != systemd ] ||
+  RUN_ARGS=(--memory 768m --cgroupns private --privileged --tmpfs /run --tmpfs /run/lock)
+docker run -d --name "$NAME" --network "$NETWORK" "${RUN_ARGS[@]}" -p "127.0.0.1:$PORT:22" \
   -v "$ANDROID_DIR/testhost:/opt/testhost:ro" -v "$REPO/plugin:/opt/heeler-plugin:ro" \
   -v "$REPO/Tests/HeelerTests/ChatFixtures/claude:/opt/chatfixtures:ro" "$IMAGE" >/dev/null
 for _ in $(seq 1 30); do

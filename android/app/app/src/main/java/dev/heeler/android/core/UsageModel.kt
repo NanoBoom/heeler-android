@@ -20,7 +20,8 @@ data class UsageMenuItem(
     val icon: String,
 )
 
-data class UsageMessage(val kind: String, val lines: List<String>)
+/** [hostHelper]: the Host whose Host Helper sheet the message leads to. */
+data class UsageMessage(val kind: String, val lines: List<String>, val hostHelper: String? = null)
 
 data class UsageFailure(val message: String, val note: String)
 
@@ -128,6 +129,8 @@ data class UsageHostRow(
     val value: String?,
     val excluded: Boolean,
     val offline: Boolean,
+    /** The Host whose Host Helper sheet the row leads to. */
+    val hostHelper: String? = null,
 )
 
 data class UsageHosts(val detail: String, val rows: List<UsageHostRow>)
@@ -243,7 +246,7 @@ object ParseUsage {
                 it.optBoolean("chosen"), it.optString("icon"))
         },
         content = o.optString("content"),
-        message = o.obj("message")?.let { UsageMessage(it.optString("kind"), it.optJSONArray("lines").strings()) },
+        message = o.obj("message")?.let { UsageMessage(it.optString("kind"), it.optJSONArray("lines").strings(), it.str("hostHelper")) },
         failures = o.optJSONArray("failures").items { UsageFailure(it.optString("message"), it.optString("note")) },
         hero = o.obj("hero")?.let {
             UsageHero(it.optString("label"), it.optString("dayLabel"), it.optString("value"), it.str("unit"),
@@ -274,7 +277,7 @@ object ParseUsage {
         hosts = o.obj("hosts")?.let { h ->
             UsageHosts(h.optString("detail"), h.optJSONArray("rows").items {
                 UsageHostRow(it.optString("hostId"), it.optString("name"), it.optString("subtitle"), it.str("value"),
-                    it.optBoolean("excluded"), it.optBoolean("offline"))
+                    it.optBoolean("excluded"), it.optBoolean("offline"), it.str("hostHelper"))
             })
         },
         loadingHosts = o.optJSONArray("loadingHosts")?.strings(),

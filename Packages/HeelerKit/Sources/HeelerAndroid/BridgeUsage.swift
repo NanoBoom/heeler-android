@@ -356,6 +356,8 @@ struct UsageMessage: Encodable {
     /// `noHosts`, `usageOff` (offer Usage Settings), or `note`.
     let kind: String
     let lines: [String]
+    /// The Host whose detail's Host Helper sheet the message leads to.
+    var hostHelper: String? = nil
 }
 
 struct UsageFailure: Encodable {
@@ -511,6 +513,8 @@ struct UsageHostsSection: Encodable {
         let value: String?
         let excluded: Bool
         let offline: Bool
+        /// The Host whose detail's Host Helper sheet the row leads to.
+        var hostHelper: String? = nil
     }
 
     let detail: String
@@ -673,7 +677,9 @@ struct UsagePage {
             return UsageMessage(kind: "usageOff", lines: [String(localized: "Usage is off for every Host.")])
         }
         if let entry = scopedEntries.first, scopedEntries.count == 1, entry.isConnected {
-            return UsageMessage(kind: "note", lines: Self.stateLines(entry.store.state))
+            return UsageMessage(
+                kind: "note", lines: Self.stateLines(entry.store.state),
+                hostHelper: entry.store.state.leadsToHostHelper ? entry.recordID.uuidString : nil)
         }
         return UsageMessage(
             kind: "note",
@@ -997,7 +1003,8 @@ struct UsagePage {
             } + scope.excluded.map { host in
                 .init(
                     hostId: host.id.uuidString, name: host.name, subtitle: host.reason, value: nil, excluded: true,
-                    offline: host.exclusion == .notConnected)
+                    offline: host.exclusion == .notConnected,
+                    hostHelper: host.exclusion.leadsToHostHelper ? host.id.uuidString : nil)
             })
     }
 
