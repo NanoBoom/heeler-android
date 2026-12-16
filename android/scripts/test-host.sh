@@ -10,6 +10,9 @@
 # across restarts. Port 22 is on the docker network heeler-android and on
 # 127.0.0.1:$HEELER_TEST_HOST_PORT (default above) of the Mac, never on the
 # LAN: the password login is public.
+# HEELER_TEST_HOST_SUFFIX names a second container of the same backend
+# (heeler-android-host-ts for "-ts"), for a track that must not touch the
+# first; give it its own HEELER_TEST_HOST_PORT too.
 # usage: test-host.sh start | stop | status [tmux | herdr | core]
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
@@ -29,7 +32,7 @@ case "$BACKEND" in
   core) IMAGE=heeler-android-core:1 DEFAULT_PORT=2225 ;;
   *) echo "usage: $0 start|stop|status [tmux|herdr|core]" >&2; exit 2 ;;
 esac
-NAME="$(test_host_container "$BACKEND")"
+NAME="$(test_host_container "$BACKEND")${HEELER_TEST_HOST_SUFFIX:-}"
 PORT="${HEELER_TEST_HOST_PORT:-$DEFAULT_PORT}"
 case "${1:-start}" in
   stop)
