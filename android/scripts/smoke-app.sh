@@ -225,6 +225,19 @@ hide_keyboard
 tap turn-header 20
 wait_for "~Ran 2 commands, Edited 1 file" 10 || fail "no tool group in the opened turn"
 shot 08b-chat-tools
+
+log "answer a question form on its card, a multi-select question first"
+fill composer "askform"
+tap "Send"
+wait_for blocked-card 40 || fail "no question card"
+hide_keyboard
+tap "Red"
+tap "Blue"
+shot 08c-chat-question
+tap blocked-submit
+tap "Small"
+tap blocked-submit
+wait_for "~Colors: Red, Blue; Size: Small" 60 || fail "the form's answers did not reach the agent"
 tap "Show Agent Terminal"
 tap "Back"
 
@@ -232,7 +245,7 @@ log "type into the shell"
 tap "Terminals"
 # The test hosts list one plain shell, the agent's pane being an agent.
 wait_for terminal-row 15 || fail "no shell listed"
-shot 08c-terminals
+shot 08d-terminals
 tap terminal-row
 wait_for "$TERMINAL" 20 || fail "no shell terminal"
 sleep 2

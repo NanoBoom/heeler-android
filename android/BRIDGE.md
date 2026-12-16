@@ -192,6 +192,8 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 | `chat.loadOlder` | `chat` | `{}`. Shows 200 more of the entries already read, or reads further back once all of them show; the `chat` snapshot grows. |
 | `chat.loadOutput` | `chat`, `id` (a tool message's `id`) | `{}`. Reads a call's whole output again, as an opened tool row does on iOS when its output was cut short (`readsOutput`, `outputTruncated`); the message's `tool` then carries it. |
 | `chat.choose` | `chat`, `ordinal` | `{}`. Picks an option of the open `blocked` dialog. |
+| `chat.act` | `chat`, `action`, and as the action needs `ordinal`, `text`, `ordinals` | `{}`. Answers the open `blocked` card as iOS's card does: `choose` (`ordinal`), `amend` (`ordinal` with the note `text`: Allow or Decline with Note), `respond` (`ordinal`'s field with `text`: a question's own answer, the plan's Send Back), `approvePlan` (`text`, Approve with Note), `submitSelection` (the checked `ordinals`, and `text` where the program takes it), `focus` (`ordinal`, beside previews) or `dismiss`. |
+| `chat.submitForm` | `chat`, `answers` | `{}`. Answers every question of a `blocked.form` at once, in order, each `{"option": i}`, `{"options": [i, j], "text": "…"}`, `{"text": "…"}` or `{"skipped": true}` (indices into the question's `options`). |
 | `chat.dismiss` | `chat` | `{}`. Presses Esc on the open `blocked` dialog. |
 | `chat.close` | `chat` | `{}`. Stops following the conversation. |
 
@@ -366,10 +368,47 @@ used again).
 - `blocked`: the agent's open dialog, read from its screen, or null:
   `{"kind": "claudeBash", "title": "Bash command", "body": ["touch c1.txt"],
   "options": [{"ordinal": 0, "number": 1, "label": "Yes", "detail": null,
-  "role": "approve", "focused": true}], "multiSelect": false}`. Answer with
-  `chat.choose` or `chat.dismiss`.
+  "role": "approve", "focused": true}], "multiSelect": false}`, with the
+  card's layout beside it (Blocked card, below). Answer with `chat.act`,
+  `chat.submitForm`, `chat.choose` or `chat.dismiss`.
 - `sending`: messages sent from this device that the transcript has not shown
   yet, each `{"text", "state"}`.
+
+#### Blocked card
+
+The dialog as iOS's BlockedCardView lays it out:
+
+- `cardTitle` ("Bash command", "Question", "Review your answers"), `symbol`
+  (an SF Symbol name: `terminal`, `pencil`, `doc.text`, `globe`,
+  `list.bullet`, `questionmark.circle`, `folder`, `hand.raised`), `detail`
+  ("2 of 3") and `source` (the subagent that asked).
+- `content`: what the card shows above its answers, in order: `text`,
+  `code` (`command` for a shell command), `changes` (`lines`, `marks` to tint
+  `+` and `-` lines), `plan` (`text` and its Markdown `blocks`), `question`
+  (`text`, `progress`), `review` (each `question` and its `answer`) and
+  `preview` (the focused answer's preview, with `previews`).
+- `choices`: `decision` (the option `lead` filled beside `decline`, the
+  `rest` folded under More Options), `list` (`rest` as rows), `check` (`rest`
+  with check boxes, `checked` at first, sent with `selectionTitle` as
+  `submitSelection`) or `previews` (`rest` marked by `focused`: a tap
+  sends `focus`, and `selectionTitle` answers the focused one with
+  `choose`). Each option may carry `emphasis`
+  (`destructive`, or `caution` with `caution`, the line saying what else it
+  does: saves a rule, switches the permission mode).
+- `entry`: the field the card offers: `note` (Add a Note, then Allow with
+  Note `allow` or Decline with Note `decline`, each `amend`), `planFeedback`
+  (Send Back as `respond` to `ordinal`; Approve with Note when
+  `approvalLabel` names what it picks), `answer` (`respond` to `ordinal`) or
+  `codexOther`.
+- `form`: a question form (Claude Code's AskUserQuestion with several
+  questions): each question's `header`, `text`, `multiSelect`, `options`
+  (`label`, `detail`, `preview`) and `hasPreviews`, plus `checked` and
+  `typed` at first. Answer it page by page on the card, then send every
+  answer with `chat.submitForm`.
+- `state` (`ready`, `acting`, `unconfirmed`), `ready` (answers can go now),
+  `canStop`, `stopTitle` (set when the card offers Esc itself, named for
+  what it does), `aside` (Claude's `Chat about this`), `notice`, `note` and
+  `answersHeld`.
 
 #### Timeline
 
@@ -524,6 +563,15 @@ a `claude` agent, and the shell pane a plain bash.
   Chat draws, `tools` a turn of reasoning and five tool calls before its
   answer, and `long N` N more turns with long replies (a few hundred push the
   transcript past the 1 MB Chat reads first).
+- For the question and plan cards, `ask` (one single-select question),
+  `askmulti` (one multi-select question) and `askform` (a multi-select and a
+  single-select question, with tabs and the review page) block on Claude
+  Code's AskUserQuestion dialog, and `plan` on its ExitPlanMode dialog, drawn
+  as the captures in `Tests/HeelerTests/ChatFixtures/screens/claude` show
+  them. They take Claude Code's keys (digits, arrows, Enter, pasted text, Tab
+  and left/right between pages, shift+tab to approve a plan with the note
+  typed, Esc to decline and end the turn), and each answer writes the
+  `tool_result` and `toolUseResult` Claude Code writes.
 - Its status reaches Heeler as Claude Code's does on each server: on tmux
   it sets `@heeler-status` as Heeler's hook does; on Herdr TUI it reports its
   session as herdr's Claude Code integration does, and herdr reads the status

@@ -20,6 +20,21 @@ declines. A few messages make richer transcripts for Chat's checks:
 `markdown` a reply using every Markdown feature Chat draws, `tools` a turn of
 reasoning and several tool calls before its answer, `long N` N more turns of
 long replies (enough of them push the transcript past Chat's first read).
+
+Four messages block on Claude Code's question and plan dialogs, drawn as the
+captures in Tests/HeelerTests/ChatFixtures/screens/claude show them and
+answered with the keys Claude Code takes:
+`ask` one single-select question (AskUserQuestion), `askmulti` one
+multi-select question, `askform` a multi-select and a single-select question
+with their tabs and the review page, and `plan` a plan to approve
+(ExitPlanMode). A digit picks an option (on a multi-select page it toggles
+one), arrow keys move the focus one row, Enter presses the focused row, text
+pasted or typed goes into `Type something` or the plan's feedback row, Tab and
+the arrows left and right turn a form's pages, Esc declines and ends the
+turn. In the plan dialog, Enter in the feedback row sends the plan back with
+the note, and shift+tab approves with it. Each answer is written as Claude
+Code writes it: the `tool_result` with its `toolUseResult`, then a short
+reply.
 """
 import datetime
 import json
@@ -33,6 +48,7 @@ import sys
 import termios
 import time
 import tty
+import unicodedata
 import uuid
 
 SESSION = os.environ.get("FAKE_CLAUDE_SESSION", "faf3ddf8-b1aa-44b1-8285-b062ad473e0d")
@@ -46,6 +62,23 @@ RULE = "\x1b[38;2;136;136;136m"
 LILAC = "\x1b[38;2;177;185;249m"
 DASH = "\x1b[38;2;80;80;80m"
 RESET = "\x1b[0m"
+
+# The question and plan dialogs are drawn as rows of runs, (style, text), a
+# style being the SGR parameters of Claude Code's colors and attributes.
+PLAIN = ()
+INACTIVE = ("38;2;153;153;153",)
+ACCENT = ("38;2;177;185;249",)
+SUCCESS = ("38;2;78;186;101",)
+WARNING = ("38;2;255;193;7",)
+PLAN_MODE = ("38;2;72;150;140",)
+DASHED = ("38;2;80;80;80",)
+TAB = ("38;2;0;0;0", "48;2;177;185;249")
+TITLE = ("1", "38;2;255;255;255")
+BOLD = ("1",)
+BOLD_ACCENT = ("1", "38;2;177;185;249")
+HEADING = ("1", "3", "4")
+CURSOR = ("7",)
+PLACEHOLDER = ("2",)
 
 # parent: the uuid of the transcript's newest entry, which the next one names
 # as its parentUuid.
@@ -126,13 +159,299 @@ def assistant(content, stop):
         "usage": {"input_tokens": 1, "output_tokens": 1}}})
 
 
-def tool_result(tool_id, text, error=False, result=None):
-    """`result` is the record's toolUseResult, as Claude Code writes it beside the content."""
+def tool_result(tool_id, text, error=False, result=None, extra=None, blocks=()):
+    """`result` is the record's toolUseResult, as Claude Code writes it beside
+    the content; `extra` adds fields such as a denial's, `blocks` content
+    after the result, such as the note sent with an approved plan."""
     record = {"type": "user", "message": {"role": "user", "content": [
-        {"tool_use_id": tool_id, "type": "tool_result", "content": text, "is_error": error}]}}
+        {"tool_use_id": tool_id, "type": "tool_result", "content": text, "is_error": error}, *blocks]}}
     if result is not None:
         record["toolUseResult"] = result
+    record.update(extra or {})
     append(record)
+
+
+DECLINED = ("The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file "
+            "edit, the new_string was NOT written to the file).")
+
+
+def deny(tool_id, feedback=None):
+    """Claude Code's record of a refused call. With feedback the model reads it
+    and goes on; without, as after Esc, the turn stops there."""
+    if feedback is None:
+        text = DECLINED + " STOP what you are doing and wait for the user to tell you how to proceed."
+        tool_result(tool_id, text, True, "User rejected tool use", {"toolDenialKind": "user-rejected"})
+        append({"type": "user", "message": {"role": "user", "content": [
+            {"type": "text", "text": "[Request interrupted by user for tool use]"}]}})
+    else:
+        text = DECLINED + " To tell you how to proceed, the user said:\n" + feedback
+        tool_result(tool_id, text, True, "Error: " + text,
+                    {"toolDenialKind": "user-rejected", "userFeedback": feedback})
+
+
+def width(text):
+    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
+def encode(runs, columns):
+    """A row of runs, cut at the screen's edge, in the SGR spelling herdr reads
+    a screen back with: each styled run starts from a reset."""
+    merged = []
+    for style, text in runs:
+        if not text:
+            continue
+        if merged and merged[-1][0] == style:
+            merged[-1] = (style, merged[-1][1] + text)
+        else:
+            merged.append((style, text))
+    out, used, styled = "", 0, False
+    for style, text in merged:
+        piece = ""
+        for c in text:
+            if used + width(c) > columns:
+                break
+            piece += c
+            used += width(c)
+        if not piece:
+            break
+        if style:
+            out += RESET + "".join(f"\x1b[{p}m" for p in style) + piece
+        else:
+            out += (RESET if styled else "") + piece
+        styled = bool(style)
+        if len(piece) < len(text):
+            break
+    return out + (RESET if styled else "")
+
+
+def wrap(runs, room):
+    """Runs wrapped as Ink wraps text (wrap-ansi, hard, untrimmed): a word that
+    does not fit moves to the next row whole, the space before it stays at the
+    end of its row, and a word wider than the box is cut."""
+    room = max(1, room)
+    words, spaces = [[]], [None]
+    for style, text in runs:
+        for c in text:
+            if c == " ":
+                words.append([])
+                spaces.append((c, style))
+            else:
+                words[-1].append((c, style))
+    rows = [[]]
+
+    def used():
+        return sum(width(c) for c, _ in rows[-1])
+
+    for index, word in enumerate(words):
+        size = sum(width(c) for c, _ in word)
+        if index:
+            if used() >= room:
+                rows.append([])
+            rows[-1].append(spaces[index])
+        if size > room:
+            left = room - used()
+            if (size - 1) // room < 1 + (size - left - 1) // room:
+                rows.append([])
+            for cell in word:
+                if used() + width(cell[0]) > room:
+                    rows.append([])
+                rows[-1].append(cell)
+            continue
+        if used() + size > room and used() > 0 and size > 0:
+            rows.append([])
+        rows[-1].extend(word)
+    return [[(style, c) for c, style in row] for row in rows]
+
+
+def hang(prefix, runs, room):
+    """`runs` wrapped into `room` cells after a first-row prefix, later rows
+    indented as far as the prefix reaches."""
+    indent = width("".join(text for _, text in prefix))
+    rows = wrap(runs, room - indent)
+    return [(prefix if i == 0 else [(PLAIN, " " * indent)]) + row for i, row in enumerate(rows)]
+
+
+# The asks, as the second probe's AskUserQuestion calls put them.
+def question(header, text, options, multi=False):
+    return {"header": header, "question": text, "multiSelect": multi,
+            "options": [{"label": label, "description": description} for label, description in options]}
+
+
+COLORS = question("Colors", "Which colors?", [("Red", "Red"), ("Green", "Green"), ("Blue", "Blue")], multi=True)
+QUESTIONS = {
+    "ask": [question("Size", "Which size?", [("Small", "Choose the small size"), ("Large", "Choose the large size")])],
+    "askmulti": [COLORS],
+    "askform": [COLORS, question("Size", "Which size?", [("Small", "Small"), ("Large", "Large")])],
+}
+
+PLAN = "# Plan\n\n1. Create `plan.txt` in the project containing the word `probe`.\n2. Verify by reading `plan.txt` back.\n"
+PLAN_FILE = os.path.join(CONFIG, "plans", "spicy-dazzling-crescent.md")
+EDITOR_HINT = "ctrl+g to edit in VS Code"
+
+
+def listed(label):
+    """A label in a multi-select answer, quoted where it holds a comma or a quote."""
+    if "," not in label and '"' not in label:
+        return label
+    return '"' + label.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def answer_of(dialog, index):
+    """Question `index`'s answer as Claude Code records it, None while it has none."""
+    asked = dialog["questions"][index]
+    if not asked["multiSelect"]:
+        return dialog["chosen"][index]
+    labels = [asked["options"][value - 1]["label"] for value in dialog["checked"][index] if value != "other"]
+    typed = dialog["typed"][index].strip()
+    if "other" in dialog["checked"][index] and typed:
+        labels.append(typed)
+    return ", ".join(listed(label) for label in labels) or None
+
+
+def page_rows(dialog, columns):
+    """A question's page or the review page: the tabs between rules, the
+    question, its options, `Chat about this` and the key hints."""
+    asked_all = dialog["questions"]
+    page = dialog["page"]
+    alone = len(asked_all) == 1 and not asked_all[0]["multiSelect"]
+    tabs = []
+    if not alone:
+        tabs.append((INACTIVE if page == 0 else PLAIN, "← "))
+    for index, asked in enumerate(asked_all):
+        mark = "☒" if answer_of(dialog, index) else "☐"
+        tabs.append((TAB if index == page else PLAIN, f" {mark} {asked['header']} "))
+    if not alone:
+        tabs.append((TAB if page == len(asked_all) else PLAIN, " ✔ Submit "))
+        tabs.append((INACTIVE if page == len(asked_all) else PLAIN, " →"))
+    rule = [(INACTIVE, "─" * columns)]
+    rows = [rule, tabs, []]
+    if page == len(asked_all):
+        return rows + review_rows(dialog, columns)
+    asked = asked_all[page]
+    count = len(asked["options"])
+    multi = asked["multiSelect"]
+    other, button = count + 1, count + 2 if multi else None
+    chat = count + 3 if multi else count + 2
+    focus = dialog["focus"]
+    typed = dialog["typed"][page]
+    rows += wrap([(TITLE, asked["question"])], columns) + [[]]
+    label_column = 9 if multi else 5
+    for number, option in enumerate(asked["options"], 1):
+        pointed = focus == number
+        prefix = [(ACCENT, "❯ ") if pointed else (PLAIN, "  "), (INACTIVE, f"{number}. ")]
+        label = [(ACCENT if pointed else PLAIN, option["label"])]
+        if multi:
+            prefix.append((SUCCESS, "[✔] ") if number in dialog["checked"][page] else (PLAIN, "[ ] "))
+        elif dialog["chosen"][page] == option["label"]:
+            label.append((SUCCESS, " ✔"))
+        rows += hang(prefix, label, columns)
+        if option.get("description"):
+            rows += hang([(PLAIN, " " * label_column)], [(INACTIVE, option["description"])], columns)
+    placeholder = "Type something" if multi else "Type something."
+    prefix = [(ACCENT, "❯ ") if focus == other else (PLAIN, "  "), (INACTIVE, f"{other}. ")]
+    if multi:
+        prefix.append((SUCCESS, "[✔] ") if "other" in dialog["checked"][page] else (PLAIN, "[ ] "))
+    if focus == other:
+        field = [(PLAIN, typed), (CURSOR, " ")] if typed else [(CURSOR, placeholder[0]), (PLACEHOLDER, placeholder[1:])]
+        rows += hang(prefix, field, columns)
+    elif typed:
+        rows += hang(prefix, [(PLAIN, typed)], columns)
+    elif multi:
+        rows.append(prefix + [(INACTIVE, placeholder)])
+    else:
+        rows.append([(PLAIN, "  "), (INACTIVE, f"{other}. {placeholder}")])
+    if multi:
+        label = "Submit" if page == len(asked_all) - 1 else "Next"
+        rows.append([(ACCENT, "❯"), (PLAIN, "    "), (BOLD_ACCENT, label)] if focus == button
+                    else [(PLAIN, "     "), (BOLD, label)])
+    rows.append(rule)
+    rows.append([(ACCENT, "❯"), (PLAIN, " "), (ACCENT, f"{count + 2}. Chat about this")] if focus == chat
+                else [(PLAIN, f"  {count + 2}. Chat about this")])
+    rows.append([])
+    hints = ["Enter to select", "↑/↓ to navigate" if len(asked_all) == 1 else "Tab/Arrow keys to navigate"]
+    if dialog["in_input"]:
+        hints.append(EDITOR_HINT)
+    hints.append("Esc to cancel")
+    return rows + wrap([(INACTIVE, " · ".join(hints))], columns)
+
+
+def review_rows(dialog, columns):
+    asked_all = dialog["questions"]
+    rows = [[(TITLE, "Review your answers")], []]
+    answers = [(asked, answer_of(dialog, index)) for index, asked in enumerate(asked_all)]
+    if not all(answer for _, answer in answers):
+        rows += [[(WARNING, "⚠ Some questions are unanswered")], []]
+    for asked, answer in answers:
+        if answer:
+            rows += hang([(PLAIN, " ● ")], [(PLAIN, asked["question"])], columns)
+            rows += hang([(PLAIN, "   ")], [(SUCCESS, "→ " + answer)], columns)
+    rows += [[], [(INACTIVE, "Ready to submit your answers?")], []]
+    for number, label in enumerate(["Submit answers", "Cancel"], 1):
+        pointed = dialog["review"] == number
+        rows.append([(ACCENT, "❯"), (PLAIN, " ")] + [(INACTIVE, f"{number}. "), (ACCENT, label)] if pointed
+                    else [(PLAIN, "  "), (INACTIVE, f"{number}. "), (PLAIN, label)])
+    return rows
+
+
+def inline(text):
+    """Inline Markdown as Claude Code draws it: code in the accent color, bold."""
+    runs = []
+    for part in re.split(r"(`[^`]+`|\*\*[^*]+\*\*)", text):
+        if len(part) > 1 and part[0] == part[-1] == "`":
+            runs.append((ACCENT, part[1:-1]))
+        elif len(part) > 4 and part.startswith("**") and part.endswith("**"):
+            runs.append((BOLD, part[2:-2]))
+        elif part:
+            runs.append((PLAIN, part))
+    return runs
+
+
+def plan_rows(dialog, columns, height):
+    """The plan dialog, which fills the screen but for its top two rows: the
+    plan between dashed rules, blank rows to the lower rule, the question,
+    the options with the feedback row last, and the plan file's path."""
+    room = columns - 6
+    lower = [(PLAN_MODE, "─" * (columns - 4))]
+    dashed = [(PLAIN, "  "), (DASHED, "╌" * (columns - 4))]
+    top = [[(ACCENT, "▔" * columns)], [], [(PLAIN, "  ")] + lower,
+           [(PLAIN, "   "), (BOLD_ACCENT, "Ready to code?")], [], [(PLAIN, "   Here is Claude's plan:")], dashed]
+    for line in dialog["plan"].rstrip("\n").split("\n"):
+        heading = re.match(r"(#{1,6}) +(.*)", line)
+        item = re.match(r"(\d+\. |[-*] )(.*)", line)
+        if not line.strip():
+            top.append([])
+        elif heading:
+            top += hang([(PLAIN, "   ")], [(HEADING if len(heading.group(1)) == 1 else BOLD, heading.group(2))],
+                        room + 3)
+        elif item:
+            top += hang([(PLAIN, "   " + item.group(1))], inline(item.group(2)), room + 3)
+        else:
+            top += hang([(PLAIN, "   ")], inline(line), room + 3)
+    top.append(dashed)
+    bottom = [[(PLAIN, "  ")] + lower]
+    bottom += hang([(PLAIN, "   ")], [(INACTIVE, "Claude has written up a plan and is ready to execute. "
+                                                 "Would you like to proceed?")], room + 3)
+    bottom.append([])
+    focus, note = dialog["focus"], dialog["note"]
+    for number, label in enumerate(["Yes, and use auto mode", "Yes, manually approve edits"], 1):
+        bottom.append([(PLAIN, "   "), (ACCENT, "❯ "), (INACTIVE, f"{number}. "), (ACCENT, label)] if focus == number
+                      else [(PLAIN, "     "), (INACTIVE, f"{number}. "), (PLAIN, label)])
+    pointer = [(PLAIN, "   "), (ACCENT, "❯"), (PLAIN, " "), (INACTIVE, "3. ")] if focus == 3 \
+        else [(PLAIN, "     "), (INACTIVE, "3. ")]
+    if focus == 3:
+        field = [(PLAIN, note), (CURSOR, " ")] if note else [(CURSOR, "T"), (PLACEHOLDER, "ell Claude what to change")]
+    else:
+        field = [(PLAIN, note)] if note else [(INACTIVE, "Tell Claude what to change")]
+    bottom += hang(pointer, field, room + 3)
+    bottom += hang([(PLAIN, " " * 8)], [(INACTIVE, "shift+tab to approve with this feedback")], room + 3) + [[]]
+    home = os.environ["HOME"]
+    shown = "~" + PLAN_FILE[len(home):] if PLAN_FILE.startswith(home + "/") else PLAN_FILE
+    bottom += hang([(PLAIN, "   ")], [(INACTIVE, f"{EDITOR_HINT} · {shown}")], room + 3)
+    return top + [[]] * max(1, height - 2 - len(top) - len(bottom)) + bottom
+
+
+def fit(line, columns):
+    return encode(line, columns) if isinstance(line, list) else line[:columns]
 
 
 def draw():
@@ -145,7 +464,11 @@ def draw():
         "",
     ]
     dialog = state["dialog"]
-    if dialog:
+    if dialog and dialog["kind"] == "question":
+        tail = [encode(row, columns) for row in page_rows(dialog, columns)]
+    elif dialog and dialog["kind"] == "plan":
+        tail = [encode(row, columns) for row in plan_rows(dialog, columns, rows)]
+    elif dialog:
         tail = [
             f"{LILAC}{'─' * columns}{RESET}",
             f" \x1b[1m{LILAC}Bash command{RESET}",
@@ -169,10 +492,13 @@ def draw():
             f"  \x1b[38;5;6m[Sonnet 5.5 medium]{RESET}{GREY} │ {RESET}\x1b[38;5;3m{os.path.basename(CWD)}{RESET}",
             f"  {GREY}⏸ manual mode on{RESET}",
         ]
-    room = max(0, rows - len(head) - len(tail))
-    body = [line[:columns] for line in state["lines"][-room:]]
-    body += [""] * (room - len(body))
-    screen = head + body + tail
+    room = rows - len(head) - len(tail)
+    if room >= 0:
+        body = [fit(line, columns) for line in state["lines"][-room:]] if room else []
+        screen = head + body + [""] * (room - len(body)) + tail
+    else:
+        # A dialog taller than the room under the banner scrolls it away.
+        screen = (head + [fit(line, columns) for line in state["lines"][-rows:]] + tail)[-rows:]
     sys.stdout.write("\x1b[H\x1b[2J" + "\r\n".join(screen[:rows]))
     sys.stdout.flush()
 
@@ -278,12 +604,31 @@ def submit(text):
         report("done")
         draw()
         return
-    if text.startswith("run "):
+    if text in QUESTIONS:
+        asked = QUESTIONS[text]
+        tool_id = "toolu_" + uuid.uuid4().hex[:24]
+        assistant([{"type": "tool_use", "id": tool_id, "name": "AskUserQuestion",
+                    "input": {"questions": asked}}], "tool_use")
+        state["dialog"] = {"kind": "question", "tool": tool_id, "questions": asked, "page": 0, "focus": 1,
+                           "in_input": False, "chosen": [None] * len(asked), "checked": [[] for _ in asked],
+                           "typed": [""] * len(asked), "review": 1}
+        report("blocked")
+    elif text == "plan":
+        os.makedirs(os.path.dirname(PLAN_FILE), exist_ok=True)
+        with open(PLAN_FILE, "w") as f:
+            f.write(PLAN)
+        tool_id = "toolu_" + uuid.uuid4().hex[:24]
+        assistant([{"type": "tool_use", "id": tool_id, "name": "ExitPlanMode",
+                    "input": {"plan": PLAN, "planFilePath": PLAN_FILE}}], "tool_use")
+        state["lines"] += ["", [(SUCCESS, "⏺ "), (BOLD, "Updated plan")], [(INACTIVE, "  ⎿ \xa0/plan to preview")]]
+        state["dialog"] = {"kind": "plan", "tool": tool_id, "plan": PLAN, "focus": 1, "note": ""}
+        report("blocked")
+    elif text.startswith("run "):
         command = text[4:]
         tool_id = "toolu_" + uuid.uuid4().hex[:24]
         assistant([{"type": "tool_use", "id": tool_id, "name": "Bash",
                     "input": {"command": command, "description": "Run " + command}}], "tool_use")
-        state["dialog"] = {"command": command, "tool": tool_id}
+        state["dialog"] = {"kind": "bash", "command": command, "tool": tool_id}
         report("blocked")
     else:
         reply = f"Echo from the test host: {text}"
@@ -310,38 +655,318 @@ def answer(approved):
     draw()
 
 
+def interrupted(dialog):
+    """Esc, or Cancel on the review page: the call is refused and the turn ends."""
+    state["dialog"] = None
+    report("working")
+    deny(dialog["tool"])
+    state["lines"] += ["", "  ⎿  Interrupted · What should Claude do instead?"]
+    report("done")
+    draw()
+
+
+def finish(lines, reply):
+    state["lines"] += lines
+    assistant([{"type": "text", "text": reply}], "end_turn")
+    say(reply)
+    report("done")
+    draw()
+
+
+def submit_answers(dialog):
+    """The answers go back as AskUserQuestion's result: plain when each is one
+    of the options, with a caution when one was typed."""
+    state["dialog"] = None
+    report("working")
+    asked_all = dialog["questions"]
+    answers = [(asked, answer_of(dialog, index)) for index, asked in enumerate(asked_all)]
+    answers = [(asked, answer) for asked, answer in answers if answer]
+    pairs = ", ".join(f'"{asked["question"]}"="{answer}"' for asked, answer in answers)
+
+    def offered(asked, answer):
+        labels = [option["label"] for option in asked["options"]]
+        if not asked["multiSelect"]:
+            return answer in labels
+        return all(item.strip().strip('"') in labels for item in answer.split(", "))
+
+    if not answers:
+        text = "The user did not answer the questions."
+    elif all(offered(asked, answer) for asked, answer in answers):
+        text = f"Your questions have been answered: {pairs}. You can now continue with these answers in mind."
+    else:
+        text = (f"The user answered: {pairs}. Read the answers carefully — they may request clarification, "
+                "changes, or that you not proceed — and follow what they actually say.")
+    tool_result(dialog["tool"], text, result={
+        "questions": [{"question": asked["question"], "header": asked["header"], "options": asked["options"],
+                       "multiSelect": asked["multiSelect"]} for asked in asked_all],
+        "answers": {asked["question"]: answer for asked, answer in answers}, "annotations": {}})
+    shown = [("  ⎿  " if index == 0 else "     ") + f"· {asked['question']} → {answer}"
+             for index, (asked, answer) in enumerate(answers)]
+    finish(["", "⏺ User answered Claude's questions:", *shown],
+           "; ".join(f"{asked['header']}: {answer}" for asked, answer in answers) or "No answers.")
+
+
+def chat_about_it(dialog):
+    """`Chat about this`: the call is refused with a request to talk first."""
+    state["dialog"] = None
+    report("working")
+    deny(dialog["tool"], "The user wants to clarify these questions.\n"
+                         "    Start by asking them what they would like to clarify.")
+    asked = dialog["questions"]
+    shown = [("  ⎿  " if index == 0 else "     ")
+             + f"· {q['question']} ({' / '.join(option['label'] for option in q['options'])})"
+             for index, q in enumerate(asked)]
+    finish(["", "⏺ User declined to answer questions", *shown], "What would you like to clarify?")
+
+
+def turn_page(dialog, page):
+    """Shows question `page` (the review page after the last), its chosen
+    option focused, as Claude Code draws a page anew."""
+    dialog["page"] = page
+    dialog["in_input"] = False
+    dialog["review"] = 1
+    if page < len(dialog["questions"]):
+        labels = [option["label"] for option in dialog["questions"][page]["options"]]
+        chosen = dialog["chosen"][page]
+        dialog["focus"] = labels.index(chosen) + 1 if chosen in labels else 1
+
+
+def question_key(dialog, kind, value):
+    asked_all = dialog["questions"]
+    page = dialog["page"]
+    last = len(asked_all) - 1 if len(asked_all) == 1 and not asked_all[0]["multiSelect"] else len(asked_all)
+    turns = not dialog["in_input"] or page == len(asked_all)
+    if kind in ("tab", "right") and turns:
+        if page < last:
+            turn_page(dialog, page + 1)
+        return
+    if kind in ("btab", "left") and turns:
+        if page > 0:
+            turn_page(dialog, page - 1)
+        return
+    if kind == "esc":
+        interrupted(dialog)
+        return
+    if page == len(asked_all):
+        # The review page: 1 submits, 2 cancels.
+        if kind == "up":
+            dialog["review"] = 1
+        elif kind == "down":
+            dialog["review"] = 2
+        elif kind == "enter" or kind == "char" and value in "12":
+            if (int(value) if kind == "char" else dialog["review"]) == 1:
+                submit_answers(dialog)
+            else:
+                interrupted(dialog)
+        return
+    asked = asked_all[page]
+    count = len(asked["options"])
+    multi = asked["multiSelect"]
+    other, button = count + 1, count + 2 if multi else None
+    chat = count + 3 if multi else count + 2
+    focus = dialog["focus"]
+
+    def move(target):
+        dialog["focus"] = target
+        if target <= count:
+            dialog["in_input"] = False
+        elif target == other:
+            dialog["in_input"] = True
+
+    def toggle(item):
+        checked = dialog["checked"][page]
+        checked.remove(item) if item in checked else checked.append(item)
+
+    def type_in(text):
+        dialog["typed"][page] = text
+        if multi:
+            checked = dialog["checked"][page]
+            if text and "other" not in checked:
+                checked.append("other")
+            elif not text and "other" in checked:
+                checked.remove("other")
+
+    def choose(text):
+        dialog["chosen"][page] = text
+        if len(asked_all) == 1:
+            submit_answers(dialog)
+        else:
+            turn_page(dialog, page + 1)
+
+    if focus == chat:
+        # The options stop taking keys while `Chat about this` has the focus.
+        if kind == "up":
+            move(focus - 1)
+        elif kind == "enter" or kind == "char" and value == str(count + 2):
+            chat_about_it(dialog)
+    elif kind == "paste":
+        # Text pasted on another row goes to `Type something`.
+        move(other)
+        type_in(dialog["typed"][page] + " ".join(value.splitlines()))
+    elif focus == other and kind == "char":
+        type_in(dialog["typed"][page] + value)
+    elif focus == other and kind == "backspace":
+        type_in(dialog["typed"][page][:-1])
+    elif kind == "up":
+        move(max(1, focus - 1))
+    elif kind == "down":
+        move(min(chat, focus + 1))
+    elif kind == "char" and value == " " and multi and focus <= count:
+        toggle(focus)
+    elif kind == "char" and value.isdigit() and value != "0":
+        number = int(value)
+        if number == count + 2 and not dialog["in_input"]:
+            chat_about_it(dialog)
+        elif focus == button:
+            # Past `Type something` the focus stays on its row inside, which
+            # takes no digits.
+            pass
+        elif number <= count:
+            if multi:
+                toggle(number)
+            else:
+                move(number)
+                choose(asked["options"][number - 1]["label"])
+        elif number == other:
+            if multi:
+                toggle("other")
+            elif dialog["typed"][page].strip():
+                choose(dialog["typed"][page].strip())
+            else:
+                move(other)
+    elif kind == "enter":
+        if focus <= count:
+            toggle(focus) if multi else choose(asked["options"][focus - 1]["label"])
+        elif focus == other:
+            if multi:
+                toggle("other")
+            elif dialog["typed"][page].strip():
+                choose(dialog["typed"][page].strip())
+        elif focus == button:
+            turn_page(dialog, page + 1)
+
+
+def plan_key(dialog, kind, value):
+    focus, note = dialog["focus"], dialog["note"]
+    if kind == "paste":
+        if focus == 3:
+            dialog["note"] = note + " ".join(value.splitlines())
+    elif focus == 3 and kind == "char":
+        dialog["note"] = note + value
+    elif focus == 3 and kind == "backspace":
+        dialog["note"] = note[:-1]
+    elif kind == "up":
+        dialog["focus"] = max(1, focus - 1)
+    elif kind == "down":
+        dialog["focus"] = min(3, focus + 1)
+    elif kind == "char" and value in "12" or kind == "enter" and focus < 3:
+        approve_plan(dialog, None)
+    elif kind == "char" and value == "3" or kind == "enter":
+        if note.strip():
+            send_plan_back(dialog)
+        else:
+            dialog["focus"] = 3
+    elif kind == "btab" and note.strip():
+        approve_plan(dialog, note.strip())
+    elif kind == "esc":
+        interrupted(dialog)
+
+
+def approve_plan(dialog, note):
+    """Approval, with shift+tab's note sent after the result."""
+    state["dialog"] = None
+    report("working")
+    plan = dialog["plan"]
+    text = ("User has approved your plan. You can now start coding. Start with updating your todo list if applicable"
+            f"\n\nYour plan has been saved to: {PLAN_FILE}\nYou can refer back to it if needed during implementation."
+            "\n\nIf this plan can be broken down into multiple independent tasks, consider spawning named teammates "
+            "with the Agent tool (pass a `name`) to parallelize the work.\n\n## Approved Plan:\n" + plan)
+    tool_result(dialog["tool"], text, result={"plan": plan, "isAgent": False, "filePath": PLAN_FILE,
+                                              "hasTaskTool": True},
+                blocks=[{"type": "text", "text": note}] if note else ())
+    lines = ["", "⏺ User approved Claude's plan", "  ⎿  Plan saved to: " + PLAN_FILE + " · /plan to edit"]
+    lines += ["     " + line for line in plan.rstrip("\n").split("\n")]
+    if note:
+        lines += ["", "❯ " + note]
+    finish(lines, "Plan approved; starting with step 1." + (f" Noted: {note}" if note else ""))
+
+
+def send_plan_back(dialog):
+    """Enter in the feedback row: the plan is refused with the note, and
+    Claude goes on planning."""
+    state["dialog"] = None
+    report("working")
+    note = dialog["note"].strip()
+    deny(dialog["tool"], note)
+    finish(["", "⏺ User rejected Claude's plan", "  ⎿  " + note], f"I will change the plan: {note}")
+
+
+CSI_KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "Z": "btab"}
+
+
+def next_key(data):
+    """The first key in `data`: (kind, value, rest), or None while a paste or
+    a key sequence is still arriving."""
+    if data.startswith(b"\x1b[200~"):
+        end = data.find(b"\x1b[201~")
+        if end < 0:
+            return None
+        return "paste", data[6:end].decode(errors="replace").replace("\r", "\n"), data[end + 6:]
+    if data.startswith(b"\x1b[") or data.startswith(b"\x1bO"):
+        match = re.match(rb"\x1b\[[0-9;?]*[\x40-\x7e]|\x1bO[\x40-\x7e]", data)
+        if not match:
+            return None if len(data) < 16 else ("ignored", "", data[2:])
+        sequence = match.group().decode()
+        return "csi", CSI_KEYS.get(sequence[-1], ""), data[match.end():]
+    byte = data[:1]
+    if byte == b"\x1b":
+        return "esc", "", data[1:]
+    if byte == b"\r":
+        return "enter", "", data[1:]
+    if byte == b"\t":
+        return "tab", "", data[1:]
+    if byte in (b"\x7f", b"\x08"):
+        return "backspace", "", data[1:]
+    if byte == b"\x03":
+        return "ctrl-c", "", data[1:]
+    if byte < b" ":
+        return "ignored", "", data[1:]
+    size = 1 if byte < b"\xc0" else 2 if byte < b"\xe0" else 3 if byte < b"\xf0" else 4
+    if len(data) < size:
+        return None
+    return "char", data[:size].decode(errors="replace"), data[size:]
+
+
 def handle(data):
     while data:
-        if data.startswith(b"\x1b[200~"):
-            end = data.find(b"\x1b[201~")
-            if end < 0:
-                return data
-            state["input"] += data[6:end].decode(errors="replace").replace("\r", "\n")
-            data = data[end + 6:]
-            draw()
-            continue
-        byte, data = data[:1], data[1:]
-        if state["dialog"]:
-            if byte in (b"1", b"2", b"3", b"\r"):
+        key = next_key(data)
+        if key is None:
+            return data
+        kind, value, data = key
+        if kind == "csi":
+            kind = value or "ignored"
+        dialog = state["dialog"]
+        if dialog and dialog["kind"] == "question":
+            question_key(dialog, kind, value)
+        elif dialog and dialog["kind"] == "plan":
+            plan_key(dialog, kind, value)
+        elif kind == "paste":
+            state["input"] += value
+        elif dialog:
+            if kind == "enter" or kind == "char" and value in "123":
                 answer(True)
-            elif byte in (b"4", b"\x1b"):
-                if byte == b"\x1b" and data.startswith(b"["):
-                    data = data[2:]
-                    continue
+            elif kind == "esc" or kind == "char" and value == "4":
                 answer(False)
             continue
-        if byte == b"\r":
+        elif kind == "enter":
             text, state["input"] = state["input"], ""
             submit(text)
-        elif byte in (b"\x7f", b"\x08"):
+        elif kind == "backspace":
             state["input"] = state["input"][:-1]
-        elif byte == b"\x03":
+        elif kind == "ctrl-c":
             state["input"] = ""
-        elif byte == b"\x1b":
-            if data.startswith(b"["):
-                data = data[2:]
-        elif byte >= b" ":
-            state["input"] += byte.decode(errors="replace")
+        elif kind == "char":
+            state["input"] += value
         draw()
     return b""
 

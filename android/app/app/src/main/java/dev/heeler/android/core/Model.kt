@@ -218,9 +218,41 @@ data class ToolGroup(
 data class BlockedOption(
     val ordinal: Int, val number: Int?, val label: String, val detail: String?,
     val role: String, val focused: Boolean,
+    /** `destructive`, or `caution` with [caution] saying what else choosing it does. */
+    val emphasis: String? = null, val caution: String? = null,
 )
 
-data class Blocked(val kind: String, val title: String, val body: List<String>, val options: List<BlockedOption>, val multiSelect: Boolean)
+/** The agent's open dialog as iOS's BlockedCardView lays it out (BRIDGE.md, "Blocked card"). */
+data class Blocked(
+    val kind: String, val title: String, val body: List<String>, val options: List<BlockedOption>, val multiSelect: Boolean,
+    val cardTitle: String = title, val symbol: String = "", val detail: String? = null, val source: String? = null,
+    val content: List<CardPiece> = emptyList(), val choices: Choices? = null, val selectionTitle: String? = null,
+    val entry: CardEntry? = null, val note: String? = null, val state: String = "ready", val ready: Boolean = true,
+    val canStop: Boolean = true, val stopTitle: String? = null, val aside: BlockedOption? = null,
+    val notice: String? = null, val answersHeld: Boolean = false, val form: QuestionFormSpec? = null,
+)
+
+data class CardPiece(
+    val kind: String, val text: String?, val command: Boolean, val lines: List<String>, val marks: Boolean,
+    val blocks: List<Block>, val progress: String?, val review: List<Pair<String, String>>,
+)
+
+/** `decision`, `list`, `check` or `previews` (BRIDGE.md). */
+data class Choices(val style: String, val lead: Int?, val decline: Int?, val rest: List<Int>, val checked: List<Int>)
+
+/** `note`, `planFeedback`, `answer` or `codexOther`. */
+data class CardEntry(
+    val kind: String, val placeholder: String, val ordinal: Int?, val allow: Int?, val decline: Int?, val approvalLabel: String?,
+)
+
+data class QuestionFormSpec(
+    val questions: List<FormQuestion>, val checked: List<Int>, val typed: List<String>,
+    val skipsPageByPage: Boolean, val writesInWithSelection: Boolean,
+)
+
+data class FormQuestion(val header: String?, val text: String, val multiSelect: Boolean, val options: List<FormOption>, val hasPreviews: Boolean)
+
+data class FormOption(val label: String, val detail: String?, val preview: String?)
 
 data class Sending(val text: String, val state: String)
 
@@ -445,6 +477,50 @@ object Parse {
         fileNotes = o.optJSONArray("fileNotes").strings(),
     )
 
+    private fun option(o: JSONObject) = BlockedOption(
+        o.optInt("ordinal"), o.int("number"), o.optString("label"), o.str("detail"),
+        o.optString("role"), o.optBoolean("focused"), o.str("emphasis"), o.str("caution"),
+    )
+
+    private fun ints(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.optInt(it) }
+
+    fun blocked(b: JSONObject) = Blocked(
+        kind = b.optString("kind"), title = b.optString("title"), body = b.optJSONArray("body").strings(),
+        options = b.optJSONArray("options").items(::option), multiSelect = b.optBoolean("multiSelect"),
+        cardTitle = b.str("cardTitle") ?: b.optString("title"), symbol = b.optString("symbol"),
+        detail = b.str("detail"), source = b.str("source"),
+        content = b.optJSONArray("content").items { p ->
+            CardPiece(
+                p.optString("kind"), p.str("text"), p.optBoolean("command"), p.optJSONArray("lines").strings(),
+                p.optBoolean("marks"), p.optJSONArray("blocks").items(::block), p.str("progress"),
+                p.optJSONArray("review").items { it.optString("question") to it.optString("answer") },
+            )
+        },
+        choices = b.obj("choices")?.let {
+            Choices(it.optString("style"), it.int("lead"), it.int("decline"), ints(it.optJSONArray("rest")), ints(it.optJSONArray("checked")))
+        },
+        selectionTitle = b.str("selectionTitle"),
+        entry = b.obj("entry")?.let {
+            CardEntry(it.optString("kind"), it.optString("placeholder"), it.int("ordinal"), it.int("allow"), it.int("decline"), it.str("approvalLabel"))
+        },
+        note = b.str("note"), state = b.optString("state", "ready"), ready = b.optBoolean("ready", true),
+        canStop = b.optBoolean("canStop", true), stopTitle = b.str("stopTitle"), aside = b.obj("aside")?.let(::option),
+        notice = b.str("notice"), answersHeld = b.optBoolean("answersHeld"),
+        form = b.obj("form")?.let { f ->
+            QuestionFormSpec(
+                questions = f.optJSONArray("questions").items { q ->
+                    FormQuestion(
+                        q.str("header"), q.optString("text"), q.optBoolean("multiSelect"),
+                        q.optJSONArray("options").items { FormOption(it.optString("label"), it.str("detail"), it.str("preview")) },
+                        q.optBoolean("hasPreviews"),
+                    )
+                },
+                checked = ints(f.optJSONArray("checked")), typed = f.optJSONArray("typed").strings(),
+                skipsPageByPage = f.optBoolean("skipsPageByPage"), writesInWithSelection = f.optBoolean("writesInWithSelection"),
+            )
+        },
+    )
+
     fun chat(o: JSONObject) = ChatState(
         chat = o.getInt("chat"),
         hostId = o.optString("hostId"),
@@ -501,20 +577,7 @@ object Parse {
             )
         },
         missingOutputText = o.optString("missingOutputText"),
-        blocked = o.obj("blocked")?.let { b ->
-            Blocked(
-                kind = b.optString("kind"),
-                title = b.optString("title"),
-                body = b.optJSONArray("body").strings(),
-                options = b.optJSONArray("options").items {
-                    BlockedOption(
-                        it.optInt("ordinal"), it.int("number"), it.optString("label"), it.str("detail"),
-                        it.optString("role"), it.optBoolean("focused"),
-                    )
-                },
-                multiSelect = b.optBoolean("multiSelect"),
-            )
-        },
+        blocked = o.obj("blocked")?.let(::blocked),
         sending = o.optJSONArray("sending").items { Sending(it.optString("text"), it.optString("state")) },
     )
 }

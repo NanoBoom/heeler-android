@@ -276,3 +276,4 @@ struct BridgeTimelineTests {
         #expect(group.summary == "Ran 2 commands, Read 1 file")
     }
 }
+

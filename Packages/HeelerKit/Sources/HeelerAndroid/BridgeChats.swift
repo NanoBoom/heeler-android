@@ -70,6 +70,8 @@ extension HeelerBridge {
             } else {
                 await chat.store.blocked.sendKeys(["Escape"])
             }
+        case "chat.act", "chat.submitForm":
+            try await performBlockedCommand(command, data, try chat(try BridgeWire.decode(ChatReference.self, from: data).chat))
         case "chat.close":
             let chat = try chat(try BridgeWire.decode(ChatReference.self, from: data).chat)
             chats[chat.number] = nil
@@ -219,7 +221,7 @@ extension HeelerBridge {
         (snapshot.rows, snapshot.messages) = timelineRows(chat)
         snapshot.hasOlder = snapshot.rows.contains { $0.older != nil && $0.older?.state != "loading" }
         snapshot.missingOutputText = missingOutputText(chat, core)
-        snapshot.blocked = blockedSnapshot(chat.store.blocked.content)
+        snapshot.blocked = blockedSnapshot(chat.store.blocked)
         snapshot.sending = chat.composer.messages.compactMap { message in
             guard chat.store.sendStatuses[message.id] != .recorded else { return nil }
             return SendingSnapshot(text: message.text, state: Self.deliveryState(message.state))
@@ -235,33 +237,6 @@ extension HeelerBridge {
         }
         if case .unavailable = chat.store.conversation.phase { return ChatToolOutputFailure.gone.message }
         return String(localized: "Loading output…")
-    }
-
-    private func blockedSnapshot(_ content: BlockedCardStore.Content) -> BlockedSnapshot? {
-        switch content {
-        case .none, .unreadable:
-            return nil
-        case .card(let card):
-            let dialog = card.dialog
-            return BlockedSnapshot(
-                kind: dialog.kind.rawValue, title: dialog.title, body: dialog.body,
-                options: dialog.options.map { option in
-                    OptionSnapshot(
-                        ordinal: option.ordinal, number: option.number, label: option.label, detail: option.detail,
-                        role: option.role.rawValue, focused: option.isFocused)
-                },
-                multiSelect: dialog.isMultiSelect)
-        case .generic(let excerpt):
-            return BlockedSnapshot(
-                kind: "generic", title: excerpt.reason, body: excerpt.displayLines ?? [],
-                options: excerpt.numbered.keys.sorted().compactMap { number in
-                    excerpt.numbered[number].map {
-                        OptionSnapshot(
-                            ordinal: number, number: number, label: $0, detail: nil, role: "answer", focused: false)
-                    }
-                },
-                multiSelect: false)
-        }
     }
 
     private static func deliveryState(_ state: AgentComposerStore.DeliveryState) -> String {
@@ -345,23 +320,6 @@ extension HeelerBridge {
             case chat, hostId, paneId, phase, reason, title, modelLine, hasOlder, rows, messages, missingOutputText
             case blocked, sending
         }
-    }
-
-    private struct BlockedSnapshot: Encodable {
-        let kind: String
-        let title: String
-        let body: [String]
-        let options: [OptionSnapshot]
-        let multiSelect: Bool
-    }
-
-    private struct OptionSnapshot: Encodable {
-        let ordinal: Int
-        let number: Int?
-        let label: String
-        let detail: String?
-        let role: String
-        let focused: Bool
     }
 
     private struct SendingSnapshot: Encodable {

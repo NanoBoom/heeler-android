@@ -374,7 +374,63 @@ struct BridgeEndToEndTests {
             ["done", "idle"].contains(agents(snapshot, hostID).first { $0["paneId"] as? String == paneID }?["status"] as? String)
         }
         try await chatShowsMarkdownToolsAndEarlierMessages(bridge, chat: chat)
+        try await chatAnswersQuestionsAndPlans(bridge, chat: chat)
         try await bridge.call("chat.close", ["chat": chat])
+    }
+
+    /// Claude Code's AskUserQuestion and plan dialogs (the stand-in's `ask`,
+    /// `askmulti`, `askform` and `plan`), laid out and answered as iOS's
+    /// Blocked card does.
+    private func chatAnswersQuestionsAndPlans(_ bridge: BridgeHarness, chat: Int) async throws {
+        func card(after text: String, _ matches: @escaping (JSON) -> Bool) async throws -> JSON {
+            try await bridge.call("chat.send", ["chat": chat, "text": text])
+            let snapshot = try await bridge.latest("chat") { ($0["blocked"] as? JSON).map(matches) == true }
+            return try #require(snapshot["blocked"] as? JSON)
+        }
+        func answered() async throws {
+            _ = try await bridge.latest("chat", timeout: .seconds(90)) { $0["blocked"] is NSNull || $0["blocked"] == nil }
+        }
+
+        // One question: its answers as rows, and a field for one's own.
+        let single = try await card(after: "ask") { $0["kind"] as? String == "claudeQuestion" && $0["choices"] is JSON }
+        #expect(single[path: "choices", "style"] as? String == "list")
+        #expect(single[path: "entry", "kind"] as? String == "answer")
+        let first = try #require((single[path: "choices", "rest"] as? [Int])?.first)
+        try await bridge.call("chat.act", ["chat": chat, "action": "choose", "ordinal": first])
+        try await answered()
+
+        // Any number of answers: check boxes and the page's button.
+        let multi = try await card(after: "askmulti") { $0[path: "choices", "style"] as? String == "check" }
+        let boxes = try #require(multi[path: "choices", "rest"] as? [Int])
+        #expect(multi["selectionTitle"] is String)
+        try await bridge.call("chat.act", ["chat": chat, "action": "submitSelection", "ordinals": [boxes[0], boxes[2]]])
+        // Claude Code then asks to review the answers, and Submit leads.
+        // Herdr TUI reads that page as idle rather than blocked, so there
+        // the card gives way and Esc leaves the page.
+        if let review = try? await bridge.latest("chat", timeout: .seconds(20), where: {
+            ($0["blocked"] as? JSON)?["kind"] as? String == "claudeQuestionReview"
+        }) {
+            let submit = try #require(review[path: "blocked", "choices", "lead"] as? Int)
+            #expect((review[path: "blocked"] as? JSON)?.objects("content").first?["kind"] as? String == "review")
+            try await bridge.call("chat.act", ["chat": chat, "action": "choose", "ordinal": submit])
+        } else {
+            try await bridge.call("chat.dismiss", ["chat": chat])
+        }
+        try await answered()
+
+        // Several questions: answered on the card, sent together.
+        let form = try await card(after: "askform") { $0["form"] is JSON }
+        #expect((form[path: "form"] as? JSON)?.objects("questions").count == 2)
+        try await bridge.call("chat.submitForm", ["chat": chat, "answers": [["options": [0, 2]], ["option": 1]]])
+        try await answered()
+
+        // A plan: its Markdown, approved by the decision's lead.
+        let plan = try await card(after: "plan") { $0["kind"] as? String == "claudePlan" }
+        #expect(plan.objects("content").contains { $0["kind"] as? String == "plan" && !$0.objects("blocks").isEmpty })
+        #expect(plan[path: "entry", "kind"] as? String == "planFeedback")
+        let lead = try #require(plan[path: "choices", "lead"] as? Int)
+        try await bridge.call("chat.act", ["chat": chat, "action": "choose", "ordinal": lead])
+        try await answered()
     }
 
     /// The stand-in's `markdown`, `tools` and `long N` replies, as the app

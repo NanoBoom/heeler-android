@@ -164,7 +164,7 @@ fun ChatSurface(hostId: String, paneId: String, onShowTerminal: () -> Unit) {
 
 /** The composer card (AgentComposerView): the status strip, the field, the send button. */
 @Composable
-private fun ComposerCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun ComposerCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val ios = LocalIos.current
     Column(
         modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
@@ -242,73 +242,6 @@ private fun Composer(chat: Int, ready: Boolean, status: AgentStatus?) {
                     else Icon(Icons.Default.ArrowUpward, contentDescription = "Send", Modifier.size(18.dp), tint = if (canSend) ios.background else ios.secondaryLabel)
                 }
             }
-        }
-    }
-}
-
-private val GOING = setOf("approve", "trust", "submit", "next")
-private val STOPPING = setOf("decline", "cancel", "exitProgram")
-
-/** The agent's open dialog in the composer's place (BlockedCardView). A tap answers it at once. */
-@Composable
-private fun BlockedCard(chat: Int, blocked: Blocked) {
-    val scope = rememberCoroutineScope()
-    var answering by remember(blocked) { mutableStateOf(false) }
-    var failure by remember(blocked) { mutableStateOf<String?>(null) }
-    fun act(cmd: String, args: JSONObject) {
-        answering = true
-        scope.launch {
-            try {
-                AppState.request(cmd, args.put("chat", chat))
-            } catch (error: BridgeException) {
-                failure = error.message
-                answering = false
-            }
-        }
-    }
-    val ios = LocalIos.current
-    ComposerCard(Modifier.testTag("blocked-card")) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(ios.blockedInk))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    blocked.title.removeSuffix(":").ifEmpty { "Waiting for Input" },
-                    style = IosType.headline, color = ios.label, modifier = Modifier.weight(1f),
-                )
-                if (answering) CircularProgressIndicator(Modifier.size(16.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
-            }
-            if (blocked.body.isNotEmpty()) {
-                Text(
-                    blocked.body.joinToString("\n"), fontFamily = FontFamily.Monospace, style = IosType.footnote, color = ios.label,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ios.raised).padding(10.dp),
-                )
-            }
-            val going = blocked.options.firstOrNull { it.role in GOING }
-            blocked.options.forEach { option ->
-                val label = (option.number?.let { "$it. " } ?: "") + option.label
-                val (fill, ink) = when {
-                    option == going -> ios.accent to Color.White
-                    option.role in STOPPING -> ios.red.copy(alpha = 0.14f) to ios.errorInk
-                    else -> ios.secondaryFill to ios.label
-                }
-                Text(
-                    label, style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ink, textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(fill)
-                        .clickable(enabled = !answering) { act("chat.choose", JSONObject().put("ordinal", option.ordinal)) }
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                )
-                option.detail?.let { Text(it, style = IosType.footnote, color = ios.secondaryLabel) }
-            }
-            if (blocked.options.none { it.role in STOPPING }) {
-                TextButton(onClick = { act("chat.dismiss", JSONObject()) }, enabled = !answering) {
-                    Text("Stop", color = ios.errorInk)
-                }
-            }
-            failure?.let { Text(it, color = ios.errorInk, style = IosType.footnote) }
         }
     }
 }

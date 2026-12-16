@@ -23,7 +23,7 @@ to the rewritten history).
 | `@MainActor` work on Android | main-queue Looper hook in `CHeelerAndroid`; runs on the emulator (`smoke-bridge.sh`) |
 | Kotlin bridge (`HeelerAndroid`, `BRIDGE.md`) | hosts, console, terminals and chat over JSON and JNI; end to end on Linux against tmux, Herdr TUI and Herdr Core test hosts (`test-bridge.sh`) and through JNI on the emulator (`smoke-bridge.sh`) |
 | iOS app | builds for Simulator with the CI flags; `make check-invariants` and the other CI checks pass |
-| Android app (`app/`) | Compose UI for hosts, agents, terminals (Termux's libraries) and chat, drawn as the iOS app is (its colors, large titles, floating tab bar, status rings and program marks) in light and dark; the release APK passes `smoke-app.sh` on an Android 15 emulator against tmux, Herdr TUI and Herdr Core test hosts, including Hosts kept across a force-stop. Quick start in Chinese: `QUICKSTART.zh.md` |
+| Android app (`app/`) | Compose UI for hosts, agents, terminals (Termux's libraries) and chat, drawn as the iOS app is (its colors, large titles, floating tab bar, status rings and program marks) in light and dark. Chat draws as iOS's: Markdown from styled runs, the timeline folded into finished turns and tool groups, Load Earlier Messages, pending sends, and the Blocked card's decisions, question forms and plan approval; the release APK passes `smoke-app.sh` on an Android 15 emulator against tmux, Herdr TUI and Herdr Core test hosts, including Hosts kept across a force-stop. Quick start in Chinese: `QUICKSTART.zh.md` |
 | Push, widgets, Live Activity equivalents | not planned (`PLAN.md`, Decided) |
 
 ## Setup
@@ -97,7 +97,8 @@ and `TMPDIR` to a writable directory.
 - Push: Heeler's relay speaks APNs only, and registration is built around APNs
   tokens. Android (FCM) is not designed yet.
 - SwiftUI- and CGImage-typed members: `ChatImagePreviewDecoder`, the styled
-  Markdown copies, `AgentCloseConfirmation`. The Android UI styles plain runs.
+  Markdown copies, `AgentCloseConfirmation`. The Android UI styles the runs
+  the bridge sends with their inline intents (`BRIDGE.md`, "Markdown").
 - Signposts, the main-thread sampler and other performance hooks do nothing.
 
 Output that differs: relative dates, spoken durations and lists are English
