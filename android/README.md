@@ -83,7 +83,7 @@ Keychain error `noBackend`) until the app installs it.
 | `ImagePreparer.encoder` | decode, orient, bound and re-encode (`BitmapFactory`, `Bitmap.compress`) |
 | `HeelerPlatformImageFactory.decoder` | `BitmapFactory` |
 | `ComposerImageAttachment.videoReader` | `MediaMetadataRetriever` |
-| `BonjourServiceBrowser.backend` | `NsdManager` search for `_ssh._tcp` |
+| `BonjourServiceBrowser.backend` | `NsdManager` search for `_ssh._tcp`: done through the bridge's own browser instead (BRIDGE.md, "Local network") |
 | `SystemVoiceRecorder.backend` | `AudioRecord`, 16 kHz PCM |
 | `DeviceVoiceTranscriber.backend` | `SpeechRecognizer` |
 | `SystemPushRegistrationClient.backend` | notification permission and push token |

@@ -100,9 +100,6 @@ object OverlayRoutes {
     const val ADD = "addOverlay"
     fun detail(networkId: String, startSignIn: Boolean = false) = "overlay/$networkId?start=$startSignIn"
     fun edit(networkId: String) = "editOverlay/$networkId"
-    /** Add Host with the address and route of a tailnet machine filled in. */
-    fun addHost(networkId: String, address: String, name: String) =
-        "addHostOn/$networkId?address=${Uri.encode(address)}&name=${Uri.encode(name)}"
 }
 
 /** The screens' routes, registered in HeelerApp's NavHost. */
@@ -126,26 +123,7 @@ fun NavGraphBuilder.overlayScreens(nav: NavHostController, leave: (androidx.navi
             nav, onBack = { leave(entry) },
         )
     }
-    composable(
-        "addHostOn/{networkId}?address={address}&name={name}",
-        arguments = listOf(
-            navArgument("address") { type = NavType.StringType; defaultValue = "" },
-            navArgument("name") { type = NavType.StringType; defaultValue = "" },
-        ),
-    ) { entry ->
-        AddHostScreen(
-            onClose = { leave(entry) },
-            prefill = HostPrefill(
-                address = entry.arguments?.getString("address").orEmpty(),
-                name = entry.arguments?.getString("name").orEmpty(),
-                networkId = entry.arguments?.getString("networkId"),
-            ),
-        )
-    }
 }
-
-/** What Add Host starts with when a tailnet machine is added. */
-data class HostPrefill(val address: String, val name: String, val networkId: String?)
 
 // MARK: Shared pieces
 
@@ -893,7 +871,8 @@ private fun Machines(network: OverlayNetwork, nav: NavHostController) {
                 if (machine.hostId != null) {
                     nav.navigate(Routes.host(machine.hostId))
                 } else if (address != null) {
-                    nav.navigate(OverlayRoutes.addHost(network.networkId, address, machine.name))
+                    // Add Host on the machine's tailnet address and name, routed through the network.
+                    AppState.send("onboarding.open", JSONObject().put("network", network.networkId).put("peer", machine.id))
                 }
             }
             CardRow(

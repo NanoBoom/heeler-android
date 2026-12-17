@@ -93,7 +93,7 @@ internal fun ConsoleTab(
             if (machines.isEmpty()) {
                 LargeTitle(title)
                 EmptyState("No Hosts", "Add a machine that runs Herdr, Tmux or Rex to see its Agents and Terminals here.") {
-                    Button(onClick = { nav.navigate(Routes.ADD_HOST) }) { Text("Add Host") }
+                    Button(onClick = ::openAddHost) { Text("Add Host") }
                 }
                 return@Column
             }

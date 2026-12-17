@@ -224,7 +224,7 @@ data class UsageState(
 )
 
 object ParseUsage {
-    private fun color(o: JSONObject?) = UsageColor(o?.optString("light") ?: "#808080", o?.optString("dark") ?: "#808080")
+    fun color(o: JSONObject?) = UsageColor(o?.optString("light") ?: "#808080", o?.optString("dark") ?: "#808080")
     private fun doubles(o: JSONObject, key: String): List<Double> {
         val array = o.optJSONArray(key) ?: return emptyList()
         return (0 until array.length()).map { array.optDouble(it, 0.0) }

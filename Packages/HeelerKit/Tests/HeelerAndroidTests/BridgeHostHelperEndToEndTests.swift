@@ -103,14 +103,7 @@ struct BridgeHostHelperEndToEndTests {
     }
 
     private func addHost(_ bridge: BridgeHarness, _ host: TestHost) async throws -> String {
-        try await bridge.call("onboarding.start", [
-            "address": host.address, "port": host.port, "username": host.username, "auth": "password",
-            "password": host.password,
-        ])
-        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "trust" }
-        try await bridge.call("onboarding.trust", ["accept": true])
-        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "servers" }
-        let hostID = try #require(try await bridge.call("onboarding.finish")["hostId"] as? String)
+        let hostID = try await bridge.addHost(host)
         _ = try await bridge.latest("hosts") { snapshot in
             snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0[path: "status", "state"] as? String == "connected" }
         }

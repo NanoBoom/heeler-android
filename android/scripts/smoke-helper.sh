@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Drives the Host Helper on the emulator against a fresh systemd test host
-# (BRIDGE.md, "Host Helper" and "Test host"), unattended: adds the host,
-# sees Usage wait on the Helper and lead to its sheet, browses what an
-# install writes, installs it, turns linger on, sees it running and Usage
-# read its figures through it, updates it once it reads older, repairs it
+# (BRIDGE.md, "Host Helper", "Updates" and "Test host"), unattended: adds the
+# host, sees Host detail's Plugin & Helper and Usage wait on the Helper and
+# lead to its sheet on the Server page, browses what an install writes,
+# installs it, turns linger on, sees it running and Usage read its figures
+# through it, updates it from Plugin & Helper once it reads older, repairs it
 # once the Node.js it was set up with is gone, then removes it, in dark and
 # light. Prints PASS or FAIL; screenshots go to $WORK/logs/ui/helper.
 # usage: smoke-helper.sh [APK]       default: the release APK from build-app.sh
@@ -17,29 +18,6 @@ HOST_PORT="$((2226 + ${HEELER_TEST_HOST_PORT_OFFSET:-0}))"
 APK="${1:-$ANDROID_DIR/app/app/build/outputs/apk/release/app-release.apk}"
 NAME="Helper Box"
 CONTAINER="$(test_host_container systemd)"
-
-# add_named_host NAME: Add Host with the password, trusting the key, every
-# server on, named NAME.
-add_named_host() {
-  log "add host $HOST_ADDRESS:$HOST_PORT as $1"
-  tap "Hosts" 30
-  tap "Add Host"
-  fill field-address "$HOST_ADDRESS"
-  replace field-port "$HOST_PORT"
-  fill field-user heeler
-  tap "Password"
-  fill field-password heeler-pass
-  back
-  tap "Connect"
-  wait_for "Trust this Host?" 30 || fail "no trust prompt"
-  tap "Trust and Continue"
-  wait_for "~Add Host with" 40 || fail "no servers step"
-  check_all
-  fill field-name "$1"
-  hide_keyboard
-  tap "~Add Host with"
-  wait_for "$1" 30 || fail "$1 is not listed"
-}
 
 # status TEXT [SECONDS]: waits until the sheet's status capsule reads TEXT.
 status() {
@@ -57,17 +35,42 @@ PY
   return 1
 }
 
-# close_sheet: Done, and back to the Hosts list once the sheet is gone (Host
-# detail's title is the Host's name, so tapping the name there does nothing).
-close_sheet() {
+# gone KEY [SECONDS]: waits until KEY is off screen.
+gone() {
+  local deadline=$((SECONDS + ${2:-10}))
+  while [ $SECONDS -lt $deadline ]; do
+    dump
+    find_node "$1" >/dev/null || return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+# dismiss_sheet: Done, once the sheet is gone (Back while it closes does nothing).
+dismiss_sheet() {
   tap helper.done
   for _ in $(seq 1 10); do
     dump
     find_node helper.done >/dev/null || break
     sleep 0.5
   done
+}
+
+# close_sheet: Done, and back past the Server page and Host detail to the
+# Hosts list (their titles are the Server's and the Host's, so tapping the
+# name there does nothing).
+close_sheet() {
+  dismiss_sheet
   back
-  wait_for "Hosts" 10 || fail "Back does not leave Host detail"
+  sleep 1
+  back
+  wait_for "Add Host" 10 || fail "Back does not leave Host detail"
+}
+
+# server_page: from Host detail, the tmux Server's page with its Host Helper row.
+server_page() {
+  tap host.serverPage.tmux.default 30
+  wait_for helper.row 30 || fail "the Server page has no Host Helper row"
 }
 
 [ -f "$APK" ] || fail "no APK at $APK; run build-app.sh release"
@@ -84,13 +87,21 @@ adb uninstall "$PACKAGE" >/dev/null 2>&1 || true
 adb install "$APK" >/dev/null || fail "install"
 adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
 
-add_named_host "$NAME"
+add_host "$NAME"
 
-log "Host detail reads the Helper as not installed"
+log "Host detail lists the Helper as not installed and leads to its sheet"
 tap "$NAME"
-wait_for helper.row 30 || fail "Host detail has no Host Helper row"
-wait_for "Not Installed" 60 || fail "the row does not read Not Installed"
+wait_for host.updates.row.helper 60 || fail "Host detail has no Plugin & Helper row"
+wait_for "Not Installed" 60 || fail "the Plugin & Helper row does not read Not Installed"
 shot 01-host-detail-not-installed
+tap host.updates.row.helper
+wait_for helper.install 30 || fail "the Plugin & Helper row does not open the Host Helper sheet"
+dismiss_sheet
+wait_for helper.row 10 || fail "the Server page has no Host Helper row"
+wait_for "Not Installed" 30 || fail "the Server page's row does not read Not Installed"
+shot 01-server-page-not-installed
+back
+sleep 1
 back
 
 log "Usage waits on the Helper and leads to its sheet"
@@ -125,11 +136,11 @@ tap helper.linger
 status "0.5.25" 120 || fail "linger did not go on"
 wait_for "The Host Helper is running." 10 || fail "the sheet does not say the Helper runs"
 shot 07-running
-tap helper.done
+dismiss_sheet
 wait_for "0.5.25" 10 || fail "the row does not show the version"
 shot 08-row-running
 back
-wait_for "Hosts" 10 || fail "Back does not leave Host detail"
+gone helper.row 10 || fail "Back does not leave the Server page"
 
 log "Usage reads through the Helper"
 tap "Usage"
@@ -138,11 +149,12 @@ dump
 find_node "~\$" >/dev/null || fail "no estimated cost"
 shot 09-usage-through-helper
 
-log "update a Helper that reads older"
+log "update a Helper that reads older, from Plugin & Helper"
 docker exec -u heeler "$CONTAINER" sed -i 's/"version": "0.5.25"/"version": "0.5.20"/' \
   /home/heeler/.local/share/heeler/host-helper/app/manifest.json
 tap "Hosts"
 tap "$NAME"
+server_page
 wait_for "0.5.20" 60 || fail "the row does not read the older version"
 dump
 find_node "Update available" >/dev/null || fail "the row has no update mark"
@@ -151,13 +163,24 @@ tap helper.row
 wait_for "Update" 30 || fail "the sheet offers no Update"
 wait_for "This app carries a newer Host Helper." 5 || fail "the sheet does not say a newer one is bundled"
 shot 11-sheet-update
-tap helper.install
-status "0.5.25" 240 || fail "Update did not bring the Helper up to 0.5.25"
-close_sheet
+dismiss_sheet
+back
+wait_for "~0.5.20 → 0.5.25" 30 || fail "Plugin & Helper does not offer the update"
+shot 11-host-detail-update
+tap host.updates.pill
+wait_for "0.5.25" 240 || fail "Plugin & Helper did not update the Helper"
+shot 11-host-detail-updated
+server_page
+wait_for "0.5.25" 60 || fail "the Server page does not read the updated Helper"
+back
+sleep 1
+back
+wait_for "Add Host" 10 || fail "Back does not leave Host detail"
 
 log "repair a Helper whose Node.js is gone"
 docker exec "$CONTAINER" rm /usr/local/bin/node
 tap "$NAME"
+server_page
 wait_for "Node.js Moved" 60 || fail "the row does not say the Node.js moved"
 shot 12-row-node-moved
 tap helper.row
@@ -174,6 +197,7 @@ adb shell cmd uimode night no >/dev/null
 sleep 2
 tap "Hosts"
 tap "$NAME"
+server_page
 tap helper.row 30
 status "0.5.25" 60 || fail "the sheet does not read the version"
 shot 15-sheet-running-light

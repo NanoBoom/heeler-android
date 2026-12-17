@@ -602,6 +602,118 @@ struct UsageHostSettings: Encodable {
     let notes: [String]
 }
 
+// MARK: - A Server's page
+
+/// The Server page's Usage section (`AgentUsageSection`): the Host's 30 days
+/// at a glance, its tightest Usage Limits window, and the way into Usage.
+struct ServerUsage: Encodable {
+    let header: String
+    /// The figures; without `cost` they are redacted while the first read runs.
+    let summary: Summary?
+    /// What stands in for the figures.
+    let message: Message?
+    let limit: Limit?
+    let open: String
+
+    struct Summary: Encodable {
+        let caption: String
+        let cost: String?
+        let tokens: String?
+        /// Each of the last 30 days' cost on iOS's ramp, 0 to 4, oldest first.
+        let days: [Int]
+        /// The first day's date under the strip.
+        let first: String?
+        let today: String
+        let refreshing: String?
+        let failure: UsageRefreshFailure?
+    }
+
+    struct Message: Encodable {
+        let text: String
+        /// A spinner leads it.
+        let loading: Bool
+    }
+
+    struct Limit: Encodable {
+        let title: String
+        let subtitle: String
+        let percent: Double?
+        let percentText: String?
+        let color: BridgeColor
+        let loading: Bool
+    }
+}
+
+/// A failed refresh over the report it kept (`AgentUsageRefreshFailureNote`).
+struct UsageRefreshFailure: Encodable {
+    let title: String
+    let message: String
+    let note: String
+}
+
+extension HeelerBridge {
+    func serverUsage(_ id: Host.ID, name: String, store: AgentUsageStore) -> ServerUsage {
+        _ = usageView.minute
+        let locale = UsageDays.deviceLocale
+        let now = Date.now
+        let scope = AgentUsageScope.cached(for: [AgentUsageHostEntry(id: id, name: name, store: store, isConnected: true).reading])
+        let caption = String(localized: "Estimated API cost · Last 30 days")
+        let today = String(localized: "Today")
+        var summary: ServerUsage.Summary?
+        var message: ServerUsage.Message?
+        var chip: UsageLimitChips?
+        if store.isInitialLoading {
+            summary = .init(
+                caption: caption, cost: nil, tokens: nil, days: [], first: nil, today: today, refreshing: nil, failure: nil)
+            if case .available(let report) = store.state, report.hasReadyLimits {
+                chip = UsageLimitChips.closest(in: scope, now: now)
+            }
+        } else if case .available(let report) = store.state {
+            let total = scope.total(.last30Days)
+            let dates = Array(scope.dates.suffix(30))
+            let values = dates.map { scope.day($0).estimatedCostUSD ?? 0 }
+            let maximum = values.max() ?? 0
+            summary = .init(
+                caption: caption,
+                cost: AgentUsageStyle.cost(total.estimatedCostUSD, locale: locale),
+                tokens: String(localized: "\(AgentUsageStyle.tokens(total.tokens.total, locale: locale)) tokens on this Host"),
+                days: values.map { maximum > 0 ? Int(($0 / maximum * 4).rounded(.up)) : 0 },
+                first: dates.first.map {
+                    AgentUsageCalendarDay.text($0, locale: locale, calendar: UsageDays.calendar(locale), includesYear: false)
+                },
+                today: today,
+                refreshing: report.refreshing == true ? String(localized: "Refreshing") : nil,
+                failure: store.refreshFailure.map { failure in
+                    .init(
+                        title: String(localized: "Last refresh failed"), message: failure,
+                        note: store.isRetryingRefresh
+                            ? String(localized: "Showing the last report while Heeler retries.")
+                            : String(localized: "Showing the last report. Pull to try again."))
+                })
+            chip = UsageLimitChips.closest(in: scope, now: now)
+        } else {
+            let loading = store.state == .idle || store.state == .loading
+            message = .init(text: UsagePage.stateLines(store.state).joined(separator: "\n"), loading: loading)
+        }
+        return ServerUsage(
+            header: String(localized: "Usage"), summary: summary, message: message,
+            limit: chip.map { chip in
+                let program = AgentUsageReport.Program.displayName(for: chip.program)
+                return .init(
+                    title: chip.account.map { "\($0) · \(chip.title)" } ?? chip.title,
+                    subtitle: chip.resetsAt.flatMap { reset in
+                        reset > now
+                            ? String(localized: "\(program) · resets in \(AgentUsageStyle.countdown(to: reset, now: now, locale: locale))")
+                            : nil
+                    } ?? program,
+                    percent: chip.percent,
+                    percentText: chip.percent.map { ($0 / 100).formatted(.percent.precision(.fractionLength(0)).locale(locale)) },
+                    color: .program(chip.program), loading: chip.isLoading)
+            },
+            open: String(localized: "Open in Usage"))
+    }
+}
+
 // MARK: - The page
 
 /// What iOS's AgentUsageDashboard draws for one scope on an iPhone, as text
@@ -1256,13 +1368,15 @@ struct UsagePage {
 
 /// iOS's AgentUsageLimitChip: one Host's tightest window for one program, or
 /// for one of its Accounts.
-private struct UsageLimitChips {
+struct UsageLimitChips {
     let hostID: Host.ID
     let hostName: String
     let program: String
     let account: String?
     let percent: Double?
     let title: String
+    /// When the live window resets.
+    var resetsAt: Date? = nil
     let cardID: String
     let isLoading: Bool
     var id: String { "\(hostID)\(cardID)" }
@@ -1292,6 +1406,11 @@ private struct UsageLimitChips {
             return chips.contains { $0.account != nil } ? [chips] : chips.map { [$0] }
         }
         return fullestFirst(groups) { $0.compactMap(\.percent).max() }.flatMap { $0 }
+    }
+
+    /// The chip closest to a limit; the first while none has a live reading.
+    static func closest(in scope: AgentUsageScope, now: Date) -> Self? {
+        fullestFirst(chips(in: scope, now: now), by: \.percent).first
     }
 
     private static func fullestFirst<Item>(_ items: [Item], by percent: (Item) -> Double?) -> [Item] {
@@ -1325,7 +1444,7 @@ private struct UsageLimitChips {
             if let tightest, isLive {
                 return Self(hostID: hostID, hostName: hostName, program: program, account: account,
                     percent: tightest.usedPercent, title: AgentUsageLimitsCopy.windowName(tightest, program: program),
-                    cardID: card.id, isLoading: false)
+                    resetsAt: AgentUsageLimitsCopy.date(tightest.resetsAt), cardID: card.id, isLoading: false)
             }
             let reading = (limits.state == "unavailable" && limits.reason == "notReadYet")
                 || (isRefreshing && !limits.isKnownUnavailable)

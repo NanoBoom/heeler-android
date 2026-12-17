@@ -74,6 +74,8 @@ data class MenuItem(
     val enabled: Boolean = true,
     /** Keeps the menu open, as a filter's toggles do. */
     val keepsOpen: Boolean = false,
+    /** A picker's choice glyph, between the checkmark's column and the title. */
+    val leadingIcon: ImageVector? = null,
     val onClick: () -> Unit,
 ) : MenuEntry
 
@@ -121,7 +123,7 @@ fun IosMenu(expanded: Boolean, onDismiss: () -> Unit, sections: List<MenuSection
             }
             section.entries.forEach { entry ->
                 when (entry) {
-                    is MenuItem -> MenuRow(entry.title, entry.icon, entry.subtitle, entry.destructive, entry.checked, entry.enabled, chevron = false) {
+                    is MenuItem -> MenuRow(entry.title, entry.icon, entry.subtitle, entry.destructive, entry.checked, entry.enabled, chevron = false, entry.leadingIcon) {
                         if (!entry.keepsOpen) onDismiss()
                         entry.onClick()
                     }
@@ -142,7 +144,7 @@ private fun MenuDivider() {
 @Composable
 private fun MenuRow(
     title: String, icon: ImageVector?, subtitle: String?, destructive: Boolean, checked: Boolean, enabled: Boolean,
-    chevron: Boolean, onClick: () -> Unit,
+    chevron: Boolean, leadingIcon: ImageVector? = null, onClick: () -> Unit,
 ) {
     val ios = LocalIos.current
     val ink = when {
@@ -162,6 +164,10 @@ private fun MenuRow(
             }
         }
         Spacer(Modifier.width(12.dp))
+        leadingIcon?.let {
+            Icon(it, null, Modifier.size(24.dp), tint = ink)
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = IosType.body, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             subtitle?.let { Text(it, style = IosType.footnote, color = ios.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }

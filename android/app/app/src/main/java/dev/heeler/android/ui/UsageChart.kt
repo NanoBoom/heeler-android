@@ -257,7 +257,7 @@ private fun ReadoutRow(row: UsageDayRow, mark: @Composable () -> Unit) {
 
 /** A neutral ramp from barely there to near black (near white in dark). */
 @Composable
-private fun ramp(level: Int): Color {
+internal fun ramp(level: Int): Color {
     val opacities = floatArrayOf(0.06f, 0.16f, 0.30f, 0.55f, 0.85f)
     return LocalIos.current.label.copy(alpha = opacities[level.coerceIn(0, 4)])
 }

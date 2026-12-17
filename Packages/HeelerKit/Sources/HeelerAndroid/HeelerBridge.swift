@@ -22,13 +22,14 @@ package final class HeelerBridge {
 
     let emit: @MainActor (Output) -> Void
     private(set) var core: Core?
-    /// Observable, so the `onboarding` snapshot follows a new Add Host.
+    /// Observable, so a screen's snapshot follows the object it reads.
     @MainActor @Observable final class Slot<Value: AnyObject> {
         var value: Value?
     }
 
-    let onboardingSlot = Slot<Onboarding>()
-    var onboarding: Onboarding? {
+    /// The open Add Host (`onboarding.open`).
+    let onboardingSlot = Slot<BridgeNewHost>()
+    var onboarding: BridgeNewHost? {
         get { onboardingSlot.value }
         set { onboardingSlot.value = newValue }
     }
@@ -41,6 +42,40 @@ package final class HeelerBridge {
     var chats: [Int: BridgeChat] = [:]
     let usageView = BridgeUsageView()
     let hostHelpers = BridgeHostHelpers()
+    /// The Host detail page Kotlin opened last (`hostDetail.open`).
+    let hostDetailSlot = Slot<BridgeHostDetail>()
+    var hostDetail: BridgeHostDetail? {
+        get { hostDetailSlot.value }
+        set { hostDetailSlot.value = newValue }
+    }
+    /// The Server page Kotlin opened last (`server.open`).
+    let serverPageSlot = Slot<BridgeServerPage>()
+    var serverPage: BridgeServerPage? {
+        get { serverPageSlot.value }
+        set { serverPageSlot.value = newValue }
+    }
+    /// The open Edit Host (`hostForm.open`).
+    let hostFormSlot = Slot<BridgeHostForm>()
+    var hostForm: BridgeHostForm? {
+        get { hostFormSlot.value }
+        set { hostFormSlot.value = newValue }
+    }
+    /// The open Local Network sheet.
+    let localSearchSlot = Slot<BridgeLocalSearch>()
+    var localSearch: BridgeLocalSearch? {
+        get { localSearchSlot.value }
+        set { localSearchSlot.value = newValue }
+    }
+    /// Kotlin's NsdManager, which the Local Network sheet searches with.
+    lazy var bonjour = BridgeBonjour { [weak self] data in self?.emit(.event(String(decoding: data, as: UTF8.self))) }
+    /// The open "Choose from Tailnet…" sheet.
+    let overlayPeersSlot = Slot<BridgeOverlayPeerPicker>()
+    var overlayPeers: BridgeOverlayPeerPicker? {
+        get { overlayPeersSlot.value }
+        set { overlayPeersSlot.value = newValue }
+    }
+    /// Every Host's Plugin and Helper, once the stores started.
+    var hostUpdates: HostUpdatesStore?
     private var watches: [any Resendable] = []
     private var nextNumber = 1
     /// Where UserDefaults is kept; nil when the saved file could not be read,
@@ -185,7 +220,10 @@ package final class HeelerBridge {
         default:
             break
         }
-        if command.hasPrefix("onboarding.") || command.hasPrefix("host.") {
+        if command.hasPrefix("onboarding.") {
+            return try await performNewHostCommand(command, data, core)
+        }
+        if command.hasPrefix("host.") {
             return try await performHostCommand(command, data, core)
         }
         if command.hasPrefix("terminal.") {
@@ -214,6 +252,24 @@ package final class HeelerBridge {
         }
         if command.hasPrefix("helper.") {
             return try await performHostHelperCommand(command, data, core)
+        }
+        if command.hasPrefix("hostDetail.") {
+            return try await performHostDetailCommand(command, data, core)
+        }
+        if command.hasPrefix("server.") {
+            return try await performServerPageCommand(command, data, core)
+        }
+        if command.hasPrefix("updates.") {
+            return try await performHostUpdatesCommand(command, data, core)
+        }
+        if command.hasPrefix("hostForm.") {
+            return try await performHostFormCommand(command, data, core)
+        }
+        if command.hasPrefix("localNetwork.") || command.hasPrefix("bonjour.") {
+            return try await performLocalNetworkCommand(command, data, core)
+        }
+        if command.hasPrefix("overlayPeers.") {
+            return try await performOverlayPeersCommand(command, data, core)
         }
         throw BridgeError.unknownCommand(command)
     }
@@ -409,6 +465,8 @@ package final class HeelerBridge {
         watch({ hostStore.hosts }) { [weak self] hosts in
             console.setHosts(hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
             core.agentList.pruneHostFilter(keeping: hosts.filter(\.serverKind.isConfirmed))
+            // What looks found on a Host goes with it, as HostListView drops it.
+            HostServerDiscoveryStore.shared.retain(hostStore.machines.map(\.id))
             self?.saveSettings()
         }
         // Keyboard-interactive (2FA) prompts are declined (BRIDGE.md, Decisions).
@@ -443,9 +501,18 @@ package final class HeelerBridge {
         feed { [weak self] in self?.terminalListSnapshot(core) ?? Data() }
         feed { [weak self] in self?.newAgentSnapshot() ?? Data() }
         feed { [weak self] in self?.newTerminalSnapshot() ?? Data() }
-        feed { [weak self] in self?.onboardingSnapshot() ?? Data() }
+        feed { [weak self] in self?.onboardingSnapshot(core) ?? Data() }
         feed { [weak self] in self?.overlaysSnapshot(core) ?? Data() }
         feed { [weak self] in self?.hostHelperSnapshot(core) ?? Data() }
+        observeHostUpdates(core)
+        feed { [weak self] in self?.hostDetailSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.serverPageSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.hostUpdatesSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.hostFormSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.localNetworkSnapshot() ?? Data() }
+        feed { [weak self] in self?.overlayPeersSnapshot(core) ?? Data() }
+        observeHostDetail(core)
+        observeServerPage(core)
         observeUsage(core)
     }
 

@@ -5,15 +5,15 @@ import HeelerCore
 import HeelerTransport
 import HeelerDomain
 
-/// Which Host's detail is showing, and each Host's Helper store.
+/// Which Server page shows the Host Helper, and each Host's Helper store.
 @MainActor
 @Observable
 final class BridgeHostHelpers {
-    /// The record Kotlin opened Host detail with; nil while none shows.
+    /// The record whose Server page Kotlin opened; nil while none shows.
     var openHostID: Host.ID?
-    /// One store per Host, made when its detail first opens and kept, so an
-    /// action runs to its end and its outcome is still there when the Host's
-    /// detail opens again.
+    /// One store per Host, made when a Server page of it first opens and
+    /// kept, so an action runs to its end and its outcome is still there when
+    /// the page opens again.
     var stores: [HostMachine.ID: HostHelperStore] = [:]
 
     /// The Helper's files: `helper.zlib` in `directory`, where the app copies
@@ -29,7 +29,7 @@ final class BridgeHostHelpers {
 }
 
 /// The Host Helper (BRIDGE.md, "Host Helper"): iOS's HostHelperStore for the
-/// Host whose detail is open, read as its Server page reads it, with the row
+/// Host whose Server page is open, read as that page reads it, with the row
 /// and the install sheet (HostHelperSheet) written in iOS's words.
 extension HeelerBridge {
     func performHostHelperCommand(_ command: String, _ data: Data, _ core: Core) async throws -> Data {
@@ -87,7 +87,7 @@ extension HeelerBridge {
     /// (`HostOnboardingStore.makeHostHelper`): over the Console's connection
     /// while there is one, else a connection of its own that trusts only
     /// pinned keys. Nil when no Server of the Host uses the Helper.
-    private func helperStore(for host: Host, _ core: Core) -> HostHelperStore? {
+    func helperStore(for host: Host, _ core: Core) -> HostHelperStore? {
         let machine = HostMachine.Connection(host)
         guard helperRecord(on: machine, preferring: host.id, core) != nil else { return nil }
         if let store = hostHelpers.stores[machine] { return store }
@@ -126,9 +126,10 @@ extension HeelerBridge {
                 return try await console?.harnessEdits.undoEditsGoingWithTheHelper(on: id, over: services)
             })
         // What follows an action, as HeelerAppModel's `refreshHelperMachine`:
-        // the Console's reads go by the new reading, and the Usage tab reads
-        // the Host again through it.
-        store.onReadingChanged = { [weak console, weak hostStore] reading in
+        // Updates and the Console's reads go by the new reading, and the Usage
+        // tab reads the Host again through it.
+        store.onReadingChanged = { [weak self, weak console, weak hostStore] reading in
+            self?.hostUpdates?.helperDidChange(on: machine, reading: reading)
             Task { @MainActor in
                 guard let console else { return }
                 if let reading {
@@ -308,7 +309,7 @@ extension HeelerBridge {
 }
 
 extension AgentUsageStore.State {
-    /// Usage waits on what Host detail's Host Helper sheet does: install,
+    /// Usage waits on what the Server page's Host Helper sheet does: install,
     /// update or repair it, or look at why it could not report.
     var leadsToHostHelper: Bool {
         switch self {
@@ -320,7 +321,7 @@ extension AgentUsageStore.State {
 }
 
 extension AgentUsageExclusion {
-    /// The Hosts card's row says what Host detail's Host Helper sheet fixes.
+    /// The Hosts card's row says what the Server page's Host Helper sheet fixes.
     var leadsToHostHelper: Bool {
         switch self {
         case .needsHostHelper, .updateHostHelper, .repairHostHelper: true

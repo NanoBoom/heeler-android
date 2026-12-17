@@ -118,14 +118,14 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
         }) {
             GlassCapsule {
                 GlassButton(Glyphs.Key, "Device Key") { nav.navigate(Routes.DEVICE_KEY) }
-                GlassButton(Glyphs.Plus, "Add Host") { nav.navigate(Routes.ADD_HOST) }
+                GlassButton(Glyphs.Plus, "Add Host") { openAddHost() }
             }
             GlassCircle(Glyphs.Gearshape, "Settings") { nav.navigate(OverlayRoutes.SETTINGS) }
         }
         if (machines.isEmpty()) {
             LargeTitle("Hosts")
             EmptyState("No Hosts", "Add a machine that runs Herdr, Tmux or Rex to get started.") {
-                Button(onClick = { nav.navigate(Routes.ADD_HOST) }) { Text("Add Host") }
+                Button(onClick = ::openAddHost) { Text("Add Host") }
             }
             return@Column
         }
@@ -198,6 +198,7 @@ private fun HostListRow(machine: Machine, nav: NavHostController) {
     val scope = rememberCoroutineScope()
     var removal by remember { mutableStateOf<JSONObject?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf(false) }
     fun askToRemove() = scope.launch {
         try {
             removal = AppState.request("host.removal", JSONObject().put("hostId", machine.hostId)).optJSONObject("confirmation")
@@ -215,12 +216,13 @@ private fun HostListRow(machine: Machine, nav: NavHostController) {
         menu = listOf(
             MenuSection(
                 listOf(
-                    MenuItem("Edit", Glyphs.Pencil) { nav.navigate(Routes.editHost(machine.hostId)) },
+                    MenuItem("Edit", Glyphs.Pencil) { editing = true },
                     MenuItem("Remove Host", Glyphs.Trash, destructive = true) { askToRemove() },
                 ),
             ),
         ),
     ) { HostRow(machine) }
+    if (editing) EditHostSheet(machine.hostId) { editing = false }
     removal?.let { ask ->
         IosConfirmation(
             ask.optString("title"), ask.optString("message"), ask.optString("button"),
