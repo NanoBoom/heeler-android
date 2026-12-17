@@ -129,6 +129,7 @@ object AppState : HeelerListener {
             return
         }
         NetworkMonitor(context) { send("network.path", it) }.start()
+        Bonjour.install(context)
     }
 
     /** Sends a command and waits for its reply's `result`; throws [BridgeException] on `ok: false`. */
@@ -204,6 +205,11 @@ object AppState : HeelerListener {
             "hostDetail" -> HostDetails.onSnapshot(event)
             "serverPage" -> ServerPages.onSnapshot(event)
             "hostUpdates" -> HostUpdates.onSnapshot(event)
+            "hostForm" -> HostForms.onSnapshot(event)
+            "localNetwork" -> LocalNetworkSearch.onSnapshot(event)
+            "overlayPeers" -> OverlayPeers.onSnapshot(event)
+            "bonjour" -> Bonjour.onSearch(event.optBoolean("searching"))
+            "bonjourResolve" -> Bonjour.resolve(event)
             "usage" -> _usage.value = ParseUsage.state(event)
             "warning" -> {
                 val code = event.optString("code")

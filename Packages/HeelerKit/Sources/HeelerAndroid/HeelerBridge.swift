@@ -53,6 +53,26 @@ package final class HeelerBridge {
         get { serverPageSlot.value }
         set { serverPageSlot.value = newValue }
     }
+    /// The open Edit Host (`hostForm.open`).
+    let hostFormSlot = Slot<BridgeHostForm>()
+    var hostForm: BridgeHostForm? {
+        get { hostFormSlot.value }
+        set { hostFormSlot.value = newValue }
+    }
+    /// The open Local Network sheet.
+    let localSearchSlot = Slot<BridgeLocalSearch>()
+    var localSearch: BridgeLocalSearch? {
+        get { localSearchSlot.value }
+        set { localSearchSlot.value = newValue }
+    }
+    /// Kotlin's NsdManager, which the Local Network sheet searches with.
+    lazy var bonjour = BridgeBonjour { [weak self] data in self?.emit(.event(String(decoding: data, as: UTF8.self))) }
+    /// The open "Choose from Tailnet…" sheet.
+    let overlayPeersSlot = Slot<BridgeOverlayPeerPicker>()
+    var overlayPeers: BridgeOverlayPeerPicker? {
+        get { overlayPeersSlot.value }
+        set { overlayPeersSlot.value = newValue }
+    }
     /// Every Host's Plugin and Helper, once the stores started.
     var hostUpdates: HostUpdatesStore?
     private var watches: [any Resendable] = []
@@ -237,6 +257,15 @@ package final class HeelerBridge {
         }
         if command.hasPrefix("updates.") {
             return try await performHostUpdatesCommand(command, data, core)
+        }
+        if command.hasPrefix("hostForm.") {
+            return try await performHostFormCommand(command, data, core)
+        }
+        if command.hasPrefix("localNetwork.") || command.hasPrefix("bonjour.") {
+            return try await performLocalNetworkCommand(command, data, core)
+        }
+        if command.hasPrefix("overlayPeers.") {
+            return try await performOverlayPeersCommand(command, data, core)
         }
         throw BridgeError.unknownCommand(command)
     }
@@ -475,6 +504,9 @@ package final class HeelerBridge {
         feed { [weak self] in self?.hostDetailSnapshot(core) ?? Data() }
         feed { [weak self] in self?.serverPageSnapshot(core) ?? Data() }
         feed { [weak self] in self?.hostUpdatesSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.hostFormSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.localNetworkSnapshot() ?? Data() }
+        feed { [weak self] in self?.overlayPeersSnapshot(core) ?? Data() }
         observeHostDetail(core)
         observeServerPage(core)
         observeUsage(core)

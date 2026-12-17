@@ -11,16 +11,9 @@ data class HostRecord(
     val machine: String,
     val name: String,
     val displayName: String,
-    val address: String,
-    val port: Int,
-    val username: String,
-    val auth: Auth,
     val kind: String,
     val sessionName: String,
     val status: HostStatus,
-    /** The Overlay Network the Host's route goes through; null for Direct. */
-    val overlayNetworkId: String? = null,
-    val networkName: String? = null,
 )
 
 enum class Auth(val wire: String) { PASSWORD("password"), DEVICE_KEY("deviceKey") }
@@ -489,10 +482,6 @@ object Parse {
         machine = o.optString("machine"),
         name = o.optString("name"),
         displayName = o.optString("displayName"),
-        address = o.optString("address"),
-        port = o.optInt("port", 22),
-        username = o.optString("username"),
-        auth = if (o.optString("auth") == "deviceKey") Auth.DEVICE_KEY else Auth.PASSWORD,
         kind = o.optString("kind"),
         sessionName = o.optString("sessionName"),
         status = o.obj("status").let { s ->
@@ -503,8 +492,6 @@ object Parse {
                 hostKey = s?.obj("hostKey")?.let { HostKeyIssue(it.str("known"), it.optString("presented")) },
             )
         },
-        overlayNetworkId = o.str("overlayNetworkId"),
-        networkName = o.str("networkName"),
     )
 
     fun machine(o: JSONObject, records: Map<String, HostRecord>): Machine? {

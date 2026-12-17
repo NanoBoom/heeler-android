@@ -695,6 +695,15 @@ object Glyphs {
         }
     }
 
+    /** `line.horizontal.3`: Lucide `menu`. */
+    val LineHorizontal3: ImageVector by lazy {
+        icon("LineHorizontal3") {
+            draw("M4 5h16")
+            draw("M4 12h16")
+            draw("M4 19h16")
+        }
+    }
+
     /** `link`: Lucide `link`. */
     val Link: ImageVector by lazy {
         icon("Link") {
@@ -820,6 +829,14 @@ object Glyphs {
         icon("MinusCircle") {
             draw("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z")
             draw("M8 12h8")
+        }
+    }
+
+    /** `minus.circle.fill`: Lucide `circle-minus`, filled, its marks cut out. */
+    val MinusCircleFill: ImageVector by lazy {
+        icon("MinusCircleFill") {
+            cut("M-1 -1H25V25H-1ZM8 12.875L16 12.875A0.875 0.875 0 0 0 16.875 12A0.875 0.875 0 0 0 16 11.125L8 11.125A0.875 0.875 0 0 0 7.125 12A0.875 0.875 0 0 0 8 12.875Z")
+            draw("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z", fill = true)
         }
     }
 
@@ -1304,6 +1321,7 @@ fun glyph(symbol: String): ImageVector? = when (symbol) {
     "keyboard.chevron.compact.down" -> Glyphs.KeyboardChevronCompactDown
     "laptopcomputer" -> Glyphs.Laptopcomputer
     "line.3.horizontal.decrease" -> Glyphs.Line3HorizontalDecrease
+    "line.horizontal.3" -> Glyphs.LineHorizontal3
     "link" -> Glyphs.Link
     "list.bullet" -> Glyphs.ListBullet
     "list.bullet.clipboard" -> Glyphs.ListBulletClipboard
@@ -1316,6 +1334,7 @@ fun glyph(symbol: String): ImageVector? = when (symbol) {
     "memorychip" -> Glyphs.Memorychip
     "menubar.arrow.up.rectangle" -> Glyphs.MenubarArrowUpRectangle
     "minus.circle" -> Glyphs.MinusCircle
+    "minus.circle.fill" -> Glyphs.MinusCircleFill
     "nosign" -> Glyphs.Nosign
     "number" -> Glyphs.Number
     "pause.circle" -> Glyphs.PauseCircle

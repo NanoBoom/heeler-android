@@ -38,8 +38,6 @@ extension HeelerBridge {
                 onboarding.isClosed = true
                 await onboarding.wizard.close()
             }
-        case "host.update":
-            try updateHost(try BridgeWire.decode(HostUpdate.self, from: data), core)
         case "host.remove":
             let host = try record(try BridgeWire.decode(HostReference.self, from: data).hostId, core)
             let members = core.hostStore.machine(containing: host.id)?.members.map(\.id) ?? [host.id]
@@ -119,6 +117,7 @@ extension HeelerBridge {
             throw BridgeError(code: "refused", message: "Add Host has not found the servers yet")
         }
         let wizard = onboarding.wizard
+        if let name = arguments.name { wizard.draft.name = name }
         if let servers = arguments.servers {
             wizard.checked = Set(try servers.map { HostServerKey(kind: try serverKind($0.kind), name: $0.name ?? "") })
         }
@@ -135,33 +134,6 @@ extension HeelerBridge {
         return BridgeWire.encode(SavedHost(hostId: id.uuidString))
     }
 
-    private func updateHost(_ update: HostUpdate, _ core: Core) throws {
-        let host = try record(update.hostId, core)
-        // The record the iOS Host form edits (HostMachine.formRecord there).
-        var record = host
-        if let machine = core.hostStore.machine(containing: host.id) {
-            record = machine.representative
-            record.name = machine.givenName
-            record.icon = machine.icon
-        }
-        var draft = HostDraft(host: record)
-        if let name = update.name { draft.name = name }
-        if let address = update.address { draft.address = address }
-        if let port = update.port { draft.port = String(port) }
-        if let username = update.username { draft.username = username }
-        if let auth = update.auth { draft.authMethod = try authMethod(auth) }
-        if let password = update.password { draft.password = password }
-        if let network = update.overlayNetworkId { draft.overlayNetworkID = try overlayRoute(network, core) }
-        guard draft.canSave(editing: record), let edited = draft.makeHost(id: record.id) else {
-            throw BridgeError.badArguments("an address, a username and, for password logins, a password")
-        }
-        do {
-            try core.hostStore.updateHost(with: edited, password: draft.passwordUpdate)
-        } catch {
-            throw BridgeError(code: "failed", message: "the Host could not be saved: \(error)")
-        }
-    }
-
     /// A route's network: `""` for this device's own network (Direct), else
     /// an Overlay Network's ID.
     private func overlayRoute(_ id: String, _ core: Core) throws -> UUID? {
@@ -173,14 +145,6 @@ extension HeelerBridge {
             throw BridgeError.notFound("host \(id)")
         }
         return host
-    }
-
-    private func authMethod(_ name: String) throws -> Host.AuthMethod {
-        switch name {
-        case "password": .password
-        case "deviceKey": .deviceKey
-        default: throw BridgeError.badArguments("auth must be password or deviceKey")
-        }
     }
 
     private func serverKind(_ name: String) throws -> ServerKind {
@@ -366,6 +330,7 @@ extension HeelerBridge {
         }
 
         let servers: [Server]?
+        let name: String?
     }
 
     private struct HostReference: Decodable {
@@ -392,17 +357,6 @@ extension HeelerBridge {
         }
 
         let confirmation: Confirmation
-    }
-
-    private struct HostUpdate: Decodable {
-        let hostId: String
-        let name: String?
-        let address: String?
-        let port: Int?
-        let username: String?
-        let auth: String?
-        let password: String?
-        let overlayNetworkId: String?
     }
 
     private struct SavedHost: Encodable {

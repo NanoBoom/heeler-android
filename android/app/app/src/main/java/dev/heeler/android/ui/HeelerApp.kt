@@ -45,7 +45,6 @@ object Routes {
     const val ADD_HOST = "addHost"
     const val DEVICE_KEY = "deviceKey"
     fun host(hostId: String) = "host/$hostId"
-    fun editHost(hostId: String) = "editHost/$hostId"
     /** A Server's own page, under its Host's detail; with [helper], its Host Helper sheet up once the row is there. */
     fun server(hostId: String, helper: Boolean = false) = "server/$hostId" + if (helper) "?helper=true" else ""
     fun agent(hostId: String, paneId: String) = "agent/$hostId/${Uri.encode(paneId)}"
@@ -102,9 +101,6 @@ private fun Navigation(nav: NavHostController) {
                 entry.arguments?.getString("hostId").orEmpty(), nav, onBack = { nav.leave(entry) },
                 opensHelper = entry.arguments?.getBoolean("helper") == true,
             )
-        }
-        composable("editHost/{hostId}") { entry ->
-            EditHostScreen(entry.arguments?.getString("hostId").orEmpty(), onClose = { nav.leave(entry) })
         }
         composable(
             "newAgent?host={host}&besideHost={besideHost}&besidePane={besidePane}",

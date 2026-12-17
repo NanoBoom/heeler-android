@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +61,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -76,6 +80,10 @@ import androidx.compose.ui.window.DialogWindowProvider
 
 /** The card color of the page or sheet a section sits in. */
 private val LocalFormCard = staticCompositionLocalOf<Color?> { null }
+
+/** The color of the cards around the caller, for a row lifted off its card. */
+@Composable
+fun formCardColor(): Color = LocalFormCard.current ?: LocalIos.current.formCard
 
 /**
  * A pushed page: the glass back button, the inline title, [trailing]
@@ -149,7 +157,8 @@ fun GlassTextButton(title: String, enabled: Boolean = true, bold: Boolean = fals
  * take the sheet's colors. [half] opens it at the medium detent, which iOS 26
  * floats inset from the edges in glass, with a grabber. [bottomBar] stays
  * under the content, as a `safeAreaInset` bar; [overlay] draws over the
- * sheet in its own window.
+ * sheet in its own window. [page] names what the sheet shows when it pushes
+ * pages of its own, each keeping its scroll position.
  */
 @Composable
 fun IosSheet(
@@ -160,9 +169,13 @@ fun IosSheet(
     trailing: @Composable RowScope.() -> Unit = {},
     bottomBar: (@Composable () -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
+    page: Any? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ios = LocalIos.current
+    // A page pushed inside the sheet scrolls on its own; going back finds the last one where it was.
+    val scrolls = remember { mutableMapOf<Any?, ScrollState>() }
+    val scroll = scrolls.getOrPut(page) { ScrollState(0) }
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val panel = if (half) {
@@ -183,7 +196,7 @@ fun IosSheet(
                 IosNavigationBar(title, Modifier.padding(top = if (half) 6.dp else 18.dp), leading, trailing)
                 CompositionLocalProvider(LocalFormCard provides if (half) ios.halfSheetCard else ios.sheetCard) {
                     Column(
-                        Modifier.weight(1f).fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+                        Modifier.weight(1f).fillMaxWidth().imePadding().verticalScroll(scroll)
                             .padding(top = if (half) 24.dp else 10.dp, bottom = if (half || bottomBar != null) 24.dp else navigationBar + 24.dp),
                         content = content,
                     )
@@ -272,14 +285,15 @@ fun IosSection(
     }
 }
 
-/** A header's trailing button, in the tint at subheadline size. */
+/** A header's trailing button, in the tint at subheadline size; [description] is what TalkBack reads instead of its title. */
 @Composable
-fun RowScope.IosHeaderButton(title: String, enabled: Boolean = true, tag: String? = null, onClick: () -> Unit) {
+fun RowScope.IosHeaderButton(title: String, enabled: Boolean = true, tag: String? = null, description: String? = null, onClick: () -> Unit) {
     val ios = LocalIos.current
     Spacer(Modifier.weight(1f))
     Box(
         Modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick)
-            .let { if (tag != null) it.testTag(tag) else it }.padding(horizontal = 4.dp),
+            .let { if (tag != null) it.testTag(tag) else it }
+            .let { if (description != null) it.semantics { contentDescription = description } else it }.padding(horizontal = 4.dp),
         contentAlignment = Alignment.CenterEnd,
     ) { Text(title, style = IosType.subheadline, color = if (enabled) ios.accent else ios.tertiaryLabel) }
 }
@@ -380,20 +394,23 @@ fun IosSectionScope.toggleRow(title: String, checked: Boolean, enabled: Boolean 
     }
 }
 
-/** A Form's TextField: the placeholder in place of a title. */
+/** A Form's TextField: the placeholder in place of a title; a [KeyboardType.Password] one is a SecureField. */
 fun IosSectionScope.textFieldRow(
     value: String,
     onValue: (String) -> Unit,
     placeholder: String,
     enabled: Boolean = true,
     tag: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
 ) = row {
     val ios = LocalIos.current
     IosRowFrame {
         BasicTextField(
             value, onValue, singleLine = true, enabled = enabled,
             textStyle = IosType.body.copy(color = ios.label), cursorBrush = SolidColor(ios.accent),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = keyboardType),
+            // SecureField: dots in place of the password.
+            visualTransformation = if (keyboardType == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
             modifier = Modifier.weight(1f).let { if (tag != null) it.testTag(tag) else it },
             decorationBox = { field ->
                 Box {
@@ -405,26 +422,36 @@ fun IosSectionScope.textFieldRow(
     }
 }
 
-/** A menu Picker row: the title, the choice with iOS's up-down chevrons, a menu of the choices. */
+/**
+ * A menu Picker row: the title, the choice with iOS's up-down chevrons, a
+ * menu of the choices, each after its [icons] glyph when it has one. A
+ * Form's picker shows its choice in [secondary]; a medium sheet's in the label color.
+ */
 fun IosSectionScope.pickerRow(
     title: String,
     choices: List<Pair<String, String>>,
     selected: String,
     tag: String? = null,
+    icons: Map<String, ImageVector> = emptyMap(),
+    secondary: Boolean = false,
     onSelect: (String) -> Unit,
 ) = row {
     val ios = LocalIos.current
+    val ink = if (secondary) ios.secondaryLabel else ios.label
     var open by remember { mutableStateOf(false) }
     IosRowFrame(onClick = { open = true }, tag = tag) {
         Text(title, style = IosType.body, color = ios.label, modifier = Modifier.weight(1f))
         Box {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(choices.firstOrNull { it.first == selected }?.second.orEmpty(), style = IosType.body, color = ios.label)
-                Icon(Glyphs.ChevronUpChevronDown, null, Modifier.padding(start = 4.dp).size(18.dp), tint = ios.label)
+                icons[selected]?.let { Icon(it, null, Modifier.padding(end = 4.dp).size(24.dp), tint = ink) }
+                Text(choices.firstOrNull { it.first == selected }?.second.orEmpty(), style = IosType.body, color = ink)
+                Icon(Glyphs.ChevronUpChevronDown, null, Modifier.padding(start = 4.dp).size(18.dp), tint = ink)
             }
             IosMenu(
                 expanded = open, onDismiss = { open = false },
-                sections = listOf(MenuSection(choices.map { (id, label) -> MenuItem(label, checked = id == selected) { onSelect(id) } })),
+                sections = listOf(
+                    MenuSection(choices.map { (id, label) -> MenuItem(label, checked = id == selected, leadingIcon = icons[id]) { onSelect(id) } }),
+                ),
             )
         }
     }

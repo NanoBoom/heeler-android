@@ -71,28 +71,24 @@ private val devicePublicKey: String
     get() = (AppState.core.value as? CoreState.Ready)?.devicePublicKey.orEmpty()
 
 /** The form's values; port stays text so a half-typed number is fine. */
-private class HostFields(
-    address: String = "", port: String = "22", username: String = "", auth: Auth = Auth.DEVICE_KEY, name: String = "",
-    network: String? = null,
-) {
+private class HostFields(address: String = "", name: String = "", network: String? = null) {
     var address by mutableStateOf(address)
-    var port by mutableStateOf(port)
-    var username by mutableStateOf(username)
-    var auth by mutableStateOf(auth)
+    var port by mutableStateOf("22")
+    var username by mutableStateOf("")
+    var auth by mutableStateOf(Auth.DEVICE_KEY)
     var password by mutableStateOf("")
     var name by mutableStateOf(name)
     /** The route's Overlay Network; null for Direct. */
     var network by mutableStateOf(network)
     val portNumber get() = port.toIntOrNull()?.takeIf { it in 1..65535 }
 
-    /** HostDraft.canSave: an address, a valid port, a user, and a password for a new password login. */
-    fun canSave(passwordRequired: Boolean) =
-        address.isNotBlank() && portNumber != null && username.isNotBlank() &&
-            !(passwordRequired && auth == Auth.PASSWORD && password.isEmpty())
+    /** HostDraft.canSave for a new Host: an address, a valid port, a user, and a password for a password login. */
+    fun canSave() =
+        address.isNotBlank() && portNumber != null && username.isNotBlank() && !(auth == Auth.PASSWORD && password.isEmpty())
 }
 
 @Composable
-private fun ColumnScope.ConnectFields(fields: HostFields, enabled: Boolean, passwordLabel: String) {
+private fun ColumnScope.ConnectFields(fields: HostFields, enabled: Boolean) {
     OutlinedTextField(
         fields.address, { fields.address = it.trim() }, label = { Text("Address") }, singleLine = true,
         enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("field-address"),
@@ -124,7 +120,7 @@ private fun ColumnScope.ConnectFields(fields: HostFields, enabled: Boolean, pass
             "Add this line to ~/.ssh/authorized_keys on the Host. The private key never leaves this device."
         )
         Auth.PASSWORD -> OutlinedTextField(
-            fields.password, { fields.password = it }, label = { Text(passwordLabel) }, singleLine = true,
+            fields.password, { fields.password = it }, label = { Text("Password") }, singleLine = true,
             enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("field-password"),
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -227,11 +223,10 @@ fun AddHostScreen(onClose: () -> Unit, prefill: HostPrefill? = null) {
             OnboardingStep.SERVERS -> ServersStep(onboarding!!, onFinish = { servers, name ->
                 scope.launch {
                     try {
-                        val result = AppState.request("onboarding.finish", JSONObject().put("servers", servers))
+                        val args = JSONObject().put("servers", servers)
+                        if (name.isNotBlank()) args.put("name", name.trim())
+                        AppState.request("onboarding.finish", args)
                         saved = true
-                        if (name.isNotBlank()) {
-                            AppState.request("host.update", JSONObject().put("hostId", result.getString("hostId")).put("name", name))
-                        }
                         onClose()
                     } catch (error: BridgeException) {
                         snackbar.showSnackbar("Could Not Finish: ${error.message}")
@@ -251,11 +246,11 @@ fun AddHostScreen(onClose: () -> Unit, prefill: HostPrefill? = null) {
                 if (step == OnboardingStep.DECLINED) {
                     Text("The Host's key was not trusted, so nothing was saved.", color = MaterialTheme.colorScheme.error)
                 }
-                ConnectFields(fields, enabled = !busy, passwordLabel = "Password")
+                ConnectFields(fields, enabled = !busy)
                 Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = ::connect,
-                    enabled = !busy && fields.canSave(passwordRequired = true),
+                    enabled = !busy && fields.canSave(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (busy) {
@@ -391,54 +386,6 @@ private fun ServersStep(onboarding: Onboarding, onFinish: (JSONArray, String) ->
                 else -> "Add Host with ${chosen.size} Servers"
             }
         )
-    }
-}
-
-// Edit Host (HostFormView).
-
-@Composable
-fun EditHostScreen(hostId: String, onClose: () -> Unit) {
-    val host = remember { AppState.hosts.value.firstOrNull { it.hostId == hostId } }
-    if (host == null) {
-        LaunchedEffect(Unit) { onClose() }
-        return
-    }
-    val fields = remember { HostFields(host.address, host.port.toString(), host.username, host.auth, host.name, host.overlayNetworkId) }
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    var saving by remember { mutableStateOf(false) }
-    FormScaffold(
-        "Edit Host", snackbar,
-        navigation = { TextButton(onClick = onClose) { Text("Cancel") } },
-        actions = {
-            TextButton(
-                enabled = !saving && fields.canSave(passwordRequired = false),
-                onClick = {
-                    saving = true
-                    val args = JSONObject()
-                        .put("hostId", hostId)
-                        .put("name", fields.name.trim())
-                        .put("address", fields.address)
-                        .put("port", fields.portNumber ?: 22)
-                        .put("username", fields.username)
-                        .put("auth", fields.auth.wire)
-                        .put("overlayNetworkId", fields.network.orEmpty())
-                    if (fields.auth == Auth.PASSWORD && fields.password.isNotEmpty()) args.put("password", fields.password)
-                    scope.launch {
-                        try {
-                            AppState.request("host.update", args)
-                            onClose()
-                        } catch (error: BridgeException) {
-                            saving = false
-                            snackbar.showSnackbar("Could not save the Host: ${error.message}")
-                        }
-                    }
-                },
-            ) { Text("Save") }
-        },
-    ) {
-        OutlinedTextField(fields.name, { fields.name = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("field-name"))
-        ConnectFields(fields, enabled = !saving, passwordLabel = "Password (blank keeps current)")
     }
 }
 

@@ -30,6 +30,7 @@ struct BridgeEndToEndTests {
         let hostID = try await addHost(bridge, host)
         try await theHostsListReadsTheHostsLoadAndAsksBeforeRemoving(bridge, hostID: hostID)
         try await hostDetailReadsTheHostAsIOSDoes(bridge, host, hostID: hostID)
+        try await editHostCarriesTheWholeDraft(bridge, host, hostID: hostID)
         try await serverPageChecksTheServerAsIOSDoes(bridge, host, hostID: hostID)
         try await aNewListenerGetsTheState(bridge, hostID: hostID)
         try await usageReadsTheHost(bridge, host, hostID: hostID)
@@ -278,23 +279,152 @@ struct BridgeEndToEndTests {
             "terminal.open", ["hostId": hostID, "paneId": shellPane, "columns": 120, "rows": 30])
         let terminal = try #require(opened["terminal"] as? Int)
         _ = try await bridge.latest("terminal") { $0["terminal"] as? Int == terminal && $0["status"] as? String == "live" }
-        bridge.input(terminal, "mkdir -p ~/.ssh && echo '\(key)' > ~/.ssh/authorized_keys && echo key-$((40+2))\r")
+        // Edit Host's RSA Key line, made off Apple with _CryptoExtras, beside the Device Key.
+        try await bridge.call("hostForm.open", ["hostId": hostID])
+        try await bridge.call("hostForm.set", ["field": "auth", "value": "rsaKey"])
+        let rsa = try await bridge.latest("hostForm") { $0[path: "form", "auth", "key", "line"] != nil }
+        let rsaLine = try #require(rsa[path: "form", "auth", "key", "line"] as? String)
+        #expect(rsaLine.hasPrefix("ssh-rsa ") && rsaLine.hasSuffix(" heeler rsa"))
+        #expect(rsa[path: "form", "auth", "key", "copy"] as? String == "Copy RSA Public Key")
+        try await bridge.call("hostForm.close")
+        bridge.input(terminal, "mkdir -p ~/.ssh && printf '%s\\n' '\(key)' '\(rsaLine)' > ~/.ssh/authorized_keys && echo key-$((40+2))\r")
         try await bridge.output(terminal, containing: "key-42")
         try await bridge.call("terminal.close", ["terminal": terminal])
 
-        try await bridge.call("host.update", ["hostId": hostID, "auth": "deviceKey"])
-        _ = try await bridge.latest("hosts") { snapshot in
-            snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0["auth"] as? String == "deviceKey" }
+        for method in ["rsaKey", "deviceKey"] {
+            try await editHost(bridge, hostID, ["auth": method])
+            _ = try await bridge.latest("hosts") { snapshot in
+                snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0["auth"] as? String == method }
+            }
+            let start = bridge.eventCount
+            try await bridge.call("host.retry", ["hostId": hostID])
+            _ = try await bridge.any("hosts", since: start) { snapshot in
+                snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0[path: "status", "state"] as? String == "connected" }
+            }
+            // Still connected a moment later: the key, not a stale session, logs in.
+            try await Task.sleep(for: .seconds(2))
+            let hosts = try await bridge.latest("hosts")
+            #expect(hosts.objects("hosts").first { $0["hostId"] as? String == hostID }?[path: "status", "state"] as? String == "connected")
         }
+    }
+
+    /// Edit Host as Kotlin drives it: open, change `fields`, Save.
+    private func editHost(_ bridge: BridgeHarness, _ hostID: String, _ fields: [String: String]) async throws {
+        try await bridge.call("hostForm.open", ["hostId": hostID])
+        for (field, value) in fields {
+            try await bridge.call("hostForm.set", ["field": field, "value": value])
+        }
+        #expect(try await bridge.call("hostForm.save")["saved"] as? Bool == true)
+    }
+
+    /// Edit Host is iOS's HostFormView: the Host, Routes and Authentication
+    /// sections in its words; Add Route's page that adds nothing until Save;
+    /// a route moved first, given a Jump Host, and filled from a machine
+    /// Kotlin's NsdManager found; Save carrying the whole draft, after which
+    /// the Host connects over its routes in their new order.
+    private func editHostCarriesTheWholeDraft(_ bridge: BridgeHarness, _ host: TestHost, hostID: String) async throws {
+        func form(_ matches: @escaping (JSON) -> Bool = { _ in true }) async throws -> JSON {
+            let snapshot = try await bridge.latest("hostForm") { ($0["form"] as? JSON).map(matches) ?? false }
+            return try #require(snapshot["form"] as? JSON)
+        }
+        func rows(_ form: JSON) -> [JSON] { (form["routes"] as? JSON)?.objects("rows") ?? [] }
+        let endpoint = host.port == 22 ? host.address : "\(host.address):\(host.port)"
+
+        let missing = try await bridge.reply("hostForm.open", ["hostId": UUID().uuidString])
+        #expect(missing[path: "error", "code"] as? String == "notFound")
+        let opened = try await bridge.call("hostForm.open", ["hostId": hostID])
+        #expect(opened["hostId"] as? String == hostID)
+        var current = try await form()
+        #expect(current["title"] as? String == "Edit Host")
+        #expect(current["canSave"] as? Bool == true)
+        #expect(current["unsaved"] as? Bool == false)
+        #expect(current[path: "host", "name", "placeholder"] as? String == "Name (optional)")
+        #expect(current[path: "host", "icon", "selected"] as? String == "server")
+        #expect((current[path: "host", "icon", "choices"] as? [JSON])?.map { $0["title"] as? String ?? "" }
+            == ["Server", "Desktop", "Laptop", "Mac mini", "Mac Studio", "Mac Pro", "PC", "Cloud", "Board", "NAS", "Container", "Home"])
+        #expect(current[path: "host", "user", "value"] as? String == host.username)
+        #expect(rows(current).map { $0["title"] as? String } == [endpoint])
+        #expect(current[path: "routes", "toggle"] == nil)
+        #expect(current[path: "routes", "addRoute"] as? String == "Add Route")
+        #expect((current[path: "routes", "footer"] as? String)?.hasPrefix("Add another way to reach this Host") == true)
+        #expect(current[path: "auth", "method"] as? String == "password")
+        #expect(current[path: "auth", "password"] as? String == "Password (blank keeps current)")
+        #expect(current[path: "auth", "footer"] == nil)
+        let first = try #require(rows(current).first?["route"] as? String)
+
+        // Add Route's page edits a copy: nothing joins the Host until its Save.
+        let added = try #require(try await bridge.call("hostForm.newRoute")["route"] as? String)
+        current = try await form { $0[path: "newRoute", "route"] as? String == added }
+        #expect(current[path: "newRoute", "title"] as? String == "New Route")
+        #expect(current[path: "newRoute", "canSave"] as? Bool == false)
+        #expect(current[path: "newRoute", "fields", "address", "port", "value"] as? String == "22")
+        #expect(current[path: "newRoute", "fields", "network", "footer"] as? String
+            == "Direct uses this device's own network connection. Add a Tailscale network above to reach Hosts outside your local network.")
+        try await bridge.call("hostForm.setRoute", ["route": added, "field": "address", "value": "192.0.2.10"])
+        current = try await form { $0[path: "newRoute", "canSave"] as? Bool == true }
+        #expect(rows(current).count == 1)
+        try await bridge.call("hostForm.saveNewRoute")
+        current = try await form { rows($0).count == 2 && $0["newRoute"] == nil }
+        #expect(current[path: "routes", "toggle", "title"] as? String == "Edit")
+        #expect((current[path: "routes", "footer"] as? String)?.hasPrefix("Heeler tries every route when it connects") == true)
+        #expect(current["unsaved"] as? Bool == true)
+
+        // Moved first, then through a Jump Host: its port, user and footer show up.
+        try await bridge.call("hostForm.moveRoute", ["from": 1, "to": 0])
+        current = try await form { rows($0).first?["route"] as? String == added }
+        #expect((current["pages"] as? [JSON])?.map { $0["title"] as? String } == ["Route 1", "Route 2"])
+        try await bridge.call("hostForm.setRoute", ["route": added, "field": "jumpAddress", "value": "jump.example.com"])
+        current = try await form { rows($0).first?["kind"] as? String == "jumpHost" }
+        #expect(rows(current).first?["subtitle"] as? String == "via jump.example.com")
+        let page = try #require((current["pages"] as? [JSON])?.first)
+        #expect(page[path: "fields", "jump", "port", "value"] as? String == "22")
+        #expect(page[path: "fields", "jump", "user", "placeholder"] as? String == "Jump Host user (blank = same as Host)")
+        #expect((page[path: "fields", "jump", "footer"] as? String)?.contains("Both machines must accept the same password") == true)
+        #expect(page["delete"] as? String == "Delete Route")
+        try await bridge.call("hostForm.setRoute", ["route": added, "field": "jumpAddress", "value": ""])
+
+        // Find on Local Network: Swift asks Kotlin's NsdManager to search and
+        // resolve, and the pick fills the route.
         let start = bridge.eventCount
+        try await bridge.call("hostForm.findLocal", ["route": added])
+        _ = try await bridge.any("bonjour", since: start) { $0["searching"] as? Bool == true }
+        _ = try await bridge.latest("localNetwork") { $0[path: "sheet", "placeholder", "text"] as? String == "Looking for machines…" }
+        try await bridge.call("bonjour.found", ["machines": [["name": "Build Box", "serviceType": "_ssh._tcp.", "domain": "local."]]])
+        let sheet = try await bridge.latest("localNetwork") { ($0[path: "sheet", "machines"] as? [JSON])?.count == 1 }
+        let machine = try #require((sheet[path: "sheet", "machines"] as? [JSON])?.first?["machine"] as? String)
+        try await bridge.call("localNetwork.pick", ["machine": machine])
+        let resolve = try await bridge.any("bonjourResolve", since: start) { $0["name"] as? String == "Build Box" }
+        try await bridge.call("bonjour.resolved", [
+            "request": resolve["request"] as? Int ?? 0, "name": "Build Box", "addresses": ["fe80::1%wlan0", "192.0.2.20"], "port": 2200,
+        ])
+        _ = try await bridge.latest("localNetwork") { $0["sheet"] == nil }
+        _ = try await bridge.any("bonjour", since: start) { $0["searching"] as? Bool == false }
+        current = try await form { rows($0).first?["title"] as? String == "192.0.2.20:2200" }
+        #expect((current["fills"] as? Int ?? 0) > 0)
+        // An unnamed Host takes the machine's name, as on iOS.
+        #expect(current[path: "host", "name", "value"] as? String == "Build Box")
+
+        // Save: the whole draft reaches the Host, which connects over its second route.
+        try await bridge.call("hostForm.set", ["field": "icon", "value": "macMini"])
+        #expect(try await bridge.call("hostForm.save")["saved"] as? Bool == true)
+        _ = try await bridge.latest("hostForm") { $0["form"] == nil }
+        let saved = try await bridge.latest("hosts") { snapshot in
+            snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0["address"] as? String == "192.0.2.20" }
+        }
+        #expect(saved.objects("machines").first { ($0["hostIds"] as? [String])?.contains(hostID) == true }?["icon"] as? String == "macMini")
+        let reconnect = bridge.eventCount
         try await bridge.call("host.retry", ["hostId": hostID])
-        _ = try await bridge.any("hosts", since: start) { snapshot in
+        _ = try await bridge.any("hosts", since: reconnect, timeout: .seconds(90)) { snapshot in
             snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0[path: "status", "state"] as? String == "connected" }
         }
-        // Still connected a moment later: the key, not a stale session, logs in.
-        try await Task.sleep(for: .seconds(2))
-        let hosts = try await bridge.latest("hosts")
-        #expect(hosts.objects("hosts").first { $0["hostId"] as? String == hostID }?[path: "status", "state"] as? String == "connected")
+
+        // Back as it was, for the steps after.
+        try await bridge.call("hostForm.open", ["hostId": hostID])
+        try await bridge.call("hostForm.deleteRoute", ["route": added])
+        try await bridge.call("hostForm.set", ["field": "icon", "value": "server"])
+        try await bridge.call("hostForm.set", ["field": "name", "value": ""])
+        _ = try await form { rows($0).map { $0["route"] as? String } == [first] }
+        #expect(try await bridge.call("hostForm.save")["saved"] as? Bool == true)
     }
 
     /// An activity created again calls `start` again: it gets `ready` and
@@ -312,12 +442,10 @@ struct BridgeEndToEndTests {
     /// Rename the Host, then remove it: the catalog empties and its key is
     /// forgotten, so adding it again asks about the key again.
     private func editAndRemove(_ bridge: BridgeHarness, _ host: TestHost, hostID: String) async throws {
-        try await bridge.call("host.update", ["hostId": hostID, "name": "Test box"])
+        try await editHost(bridge, hostID, ["name": "Test box"])
         _ = try await bridge.latest("hosts") { snapshot in
             snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0["displayName"] as? String == "Test box" }
         }
-        let missing = try await bridge.reply("host.update", ["hostId": UUID().uuidString, "name": "x"])
-        #expect(missing[path: "error", "code"] as? String == "notFound")
 
         try await bridge.call("host.remove", ["hostId": hostID])
         _ = try await bridge.latest("hosts") { $0.objects("hosts").isEmpty }

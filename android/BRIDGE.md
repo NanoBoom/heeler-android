@@ -176,11 +176,10 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 
 | `cmd` | Arguments | Result |
 | --- | --- | --- |
-| `onboarding.start` | `address`, `username`, `port` (default 22), `auth` (`"password"` or `"deviceKey"`), `password` (with `"password"`), `name` (optional) | `{}`. Starts Add Host; progress comes as `onboarding` snapshots. Replaces an Add Host in progress. |
+| `onboarding.start` | `address`, `username`, `port` (default 22), `auth` (`"password"`, `"deviceKey"` or `"rsaKey"`), `password` (with `"password"`), `name` (optional) | `{}`. Starts Add Host; progress comes as `onboarding` snapshots. Replaces an Add Host in progress. |
 | `onboarding.trust` | `accept` (bool) | `{}`. Answers the `trust` step. |
-| `onboarding.finish` | `servers` (optional array of `{"kind", "name"}`) | `{"hostId": "..."}`. Saves the Host with these servers on (default: the ones found running). |
+| `onboarding.finish` | `servers` (optional array of `{"kind", "name"}`), `name` (optional: the Servers step's Name) | `{"hostId": "..."}`. Saves the Host with these servers on (default: the ones found running). |
 | `onboarding.cancel` | none | `{}`. Ends Add Host; a key trusted for a Host never saved is forgotten. |
-| `host.update` | `hostId`, and any of `name`, `address`, `port`, `username`, `auth`, `password` | `{}`. Applies to every record of the Host's machine. An empty or missing `password` keeps the stored one. |
 | `host.removal` | `hostId` | `{"confirmation": {"title", "message", "button"}}`: what to ask before `host.remove`, in iOS's words (the Hosts list's swipe and context menu). Removes nothing. |
 | `host.remove` | `hostId` | `{}`. Removes every record of the Host's machine, its password and its pinned key. |
 | `host.retry` | `hostId` | `{}`. Reconnects now. |
@@ -842,9 +841,9 @@ ZeroTier, EasyTier and tailcat).
 | `overlay.signOut` | `networkId` | `{}`. Logs this device out of the tailnet and deletes its login; Hosts leave the network alone until the next `overlay.connect` or `overlay.signIn`. |
 | `overlay.refresh` | `networkId` (optional) | `{}`. Reads the nodes' status and peers now. Send every 2 s while a screen shows networks, as iOS polls. |
 
-A Host's route goes through a network when `onboarding.start` or
-`host.update` carries `overlayNetworkId` (a network's ID, or `""` for Direct,
-this device's own network). The address is then the machine's tailnet
+A Host's route goes through a network when `onboarding.start` carries
+`overlayNetworkId` (a network's ID, or `""` for Direct, this device's own
+network), or Edit Host's route page picks one (see "Edit Host"). The address is then the machine's tailnet
 address or name. `hosts` entries carry `overlayNetworkId` and `networkName`
 (null for Direct), and an Add Host failure that needs a sign-in carries
 `failure.signInURL`.
@@ -1222,6 +1221,167 @@ badge on the Hosts list, are not on Android yet.
   (`updates.update`) and Copy Details (`copy`, `copied`, what it copies in
   `details`). An item no longer listed shows `removed`.
 
+## Edit Host
+
+Edit Host is iOS's `HostFormView`, a sheet over Host detail or the Hosts
+list: Host (Name, Icon, User), Routes (each route's page, Add Route's page,
+the header's Edit and Done, delete and reorder), and Authentication (Device
+Key, RSA Key or Password). Swift holds the draft (`HostDraft`, the one iOS
+edits) and writes every word; Save puts the whole draft on every record of
+the Host through `HostStore.updateHost`, as iOS does. Android has no SSH
+certificate profiles, so the SSH Certificate picker never shows; the RSA Key
+is made and signs with `_CryptoExtras` (see NOTES.md).
+
+A route's page is iOS's `HostRouteFields` (Address, Jump Host, Network) and
+`BridgeRouteFields` builds it, for Add Host's More Options page too. From it
+open Find on Local Network (`localNetwork`, below), Choose from Tailnet…
+(`overlayPeers`) and Add Overlay Network… (Settings' Add Network form; the
+new network becomes the route's).
+
+| Piece | Where |
+| --- | --- |
+| Swift | `HeelerAndroid/BridgeHostForm.swift`, `BridgeRouteFields.swift`, `BridgeLocalNetwork.swift`, `BridgeOverlayPeers.swift` |
+| Kotlin | `core/HostFormModel.kt`, `core/Bonjour.kt`, `ui/EditHost.kt`, `ui/HostRouteFields.kt`, on the shared list kit `ui/IosForm.kt` |
+
+### Commands
+
+Every command but `hostForm.open` answers `refused` while no form is open. A
+route is named by its `route` ID from the snapshot.
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `hostForm.open` | `hostId` (any record of the Host) | `{"hostId": "..."}`: the record the form edits, which `hostForm` snapshots carry. Replaces a form already open. `notFound` for an unknown record. |
+| `hostForm.close` | none | `{}`. The sheet went away (Cancel, or after Save): the draft and its sheets go. |
+| `hostForm.set` | `field` (`name`, `icon`, `user`, `auth`, `password`), `value` (a string: an icon's `icon`, an auth `method`) | `{}`. |
+| `hostForm.setRoute` | `route`, `field` (`address`, `port`, `jumpAddress`, `jumpPort`, `jumpUser`, `network`), `value` (`network`: a network's ID or `""` for Direct) | `{}`. Edits a route of the draft, or Add Route's. |
+| `hostForm.editRoutes` | `editing` (bool) | `{}`. The Routes header's Edit and Done; edit mode needs two routes or more. |
+| `hostForm.moveRoute` | `from`, `to` (places in the routes) | `{}`. The route at `from` moves to `to`. |
+| `hostForm.deleteRoute` | `route` | `{}`. Keeps at least one route. |
+| `hostForm.newRoute` | none | `{"route": "..."}`. Add Route: `newRoute` is its page, on a copy of the draft. |
+| `hostForm.saveNewRoute` | none | `{}`. New Route's Save: the route joins the draft. `refused` until it has an address and a port. |
+| `hostForm.discardNewRoute` | none | `{}`. Back from New Route: nothing joins. |
+| `hostForm.save` | none | `{"saved": true}` once the Host has the draft (the form then closes), or `{"saved": false}` with the reason in `alert`. |
+| `hostForm.dismissAlert` | none | `{}`. The alert's button. |
+| `hostForm.retryKey` | none | `{}`. Try Again on `keyProblem`. |
+| `hostForm.replaceKey` | none | `{}`. Replace RSA Key, after its `confirmation`. A failure comes as `alert`. |
+| `hostForm.findLocal` | `route` | `{}`. Opens Find on Local Network for the route: `localNetwork` snapshots follow. |
+| `hostForm.choosePeer` | `route` | `{}`. Opens Choose from Tailnet… for the route's network: `overlayPeers` snapshots follow. `refused` for a route on no network. |
+
+### `hostForm`
+
+```json
+{"type": "hostForm", "hostId": "...",
+ "form": {"title": "Edit Host", "cancel": "Cancel", "save": "Save", "canSave": true, "unsaved": false, "fills": 0,
+  "host": {"header": "Host", "name": {"value": "tmux", "placeholder": "Name (optional)"},
+   "icon": {"title": "Icon", "selected": "server", "choices": [{"icon": "server", "title": "Server", "symbol": "server.rack"}]},
+   "user": {"value": "heeler", "placeholder": "User"}},
+  "routes": {"header": "Routes", "toggle": null, "editing": false,
+   "rows": [{"route": "...", "kind": "direct", "title": "127.0.0.1:2722", "subtitle": "Direct", "valid": true}],
+   "delete": null, "addRoute": "Add Route", "footer": "Add another way to reach this Host, ..."},
+  "auth": {"header": "Authentication", "method": "password",
+   "methods": [{"method": "deviceKey", "title": "Device Key"}, {"method": "rsaKey", "title": "RSA Key"}, {"method": "password", "title": "Password"}],
+   "password": "Password (blank keeps current)", "key": null, "keyProblem": null, "footer": null},
+  "pages": [{"route": "...", "title": "Route 1", "delete": null, "save": null, "canSave": null,
+   "fields": {"networkLeads": false,
+    "address": {"header": "Address", "address": {"value": "127.0.0.1", "placeholder": "Address"},
+     "port": {"value": "2722", "placeholder": "Port"}, "findLocal": "Find on Local Network"},
+    "jump": {"header": "Jump Host", "address": {"value": "", "placeholder": "Jump Host address (optional)"},
+     "port": null, "user": null, "footer": "Leave blank to connect to the Host directly."},
+    "network": {"header": "Network", "title": "Network", "selected": "", "choices": [{"network": "", "title": "Direct"}],
+     "peer": null, "addNetwork": "Add Overlay Network…", "footer": "Direct uses this device's own network connection. ..."}}}],
+  "newRoute": null, "alert": null}}
+```
+
+- `form` is null while no form is open. `canSave` enables Save; `unsaved`
+  (the draft differs from the Host) keeps the sheet from closing but by
+  Cancel, as iOS keeps it from being swiped away.
+- Text fields keep what the user types and send it with `hostForm.set` or
+  `hostForm.setRoute`; they take the snapshot's values again only when
+  `fills` changes, which Swift bumps when it fills a field itself (a machine
+  from the local network, a peer).
+- `host.icon.choices`: iOS's twelve icons, each with its SF Symbol `symbol`.
+- `routes`: rows as `HostRouteRow` (`kind` `direct`, `overlay` or `jumpHost`
+  for the tile; the title red when not `valid`). `toggle` is the header's
+  Edit or Done (`title`, and `label` for TalkBack), with two routes or more;
+  in edit mode (`editing`) rows show delete and a drag handle, `delete`
+  titles the swipe action, and `addRoute` is null.
+- `auth`: `password` is the password field's placeholder (Password); `key`
+  the line to register (`line`, `copy`, `copied`), with `footer` (Device Key,
+  RSA Key); `keyProblem` the red `label` and its `action` (Try Again, or
+  Replace RSA Key asking `confirmation` first).
+- `pages`: each route's page, titled Route 1, 2, …; `delete` (Delete Route)
+  with two routes or more. `newRoute`: Add Route's page, with `save` and
+  `canSave`. `fields` (`BridgeRouteFields`): Network comes first when
+  `networkLeads`; `jump.port` and `jump.user` show with a Jump Host address;
+  `network.peer` is Choose from Tailnet… (`title`) or the chosen peer
+  (`label`, `value`), with the route on a network.
+- `alert`: why Save, or Replace RSA Key, failed, with its one `button`.
+
+### Local network
+
+Find on Local Network is iOS's `LocalMachinePickerView` over HeelerCore's
+`LocalMachinePickerModel`. Its browser is Kotlin's NsdManager: Swift asks
+with events, Kotlin answers with commands (`core/Bonjour.kt`). Swift picks the
+address a Route keeps: the first IPv4, else a routable IPv6 without its
+scope; a link-local address only, or none, is iOS's error.
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `localNetwork.pick` | `machine` (a row's `machine`) | `{}`. Resolves the machine; once it answers, the route takes its address and port (and an unnamed Host its name) and the sheet closes. |
+| `localNetwork.retry` | none | `{}`. Try Again after `searchError`. |
+| `localNetwork.close` | none | `{}`. Cancel. |
+| `bonjour.found` | `machines` (array of `{"name", "serviceType", "domain"}`) | `{}`. Every `_ssh._tcp` service NsdManager knows now. |
+| `bonjour.waiting` | none | `{}`. The search waits for the network. |
+| `bonjour.failed` | `message` | `{}`. The search failed for good. |
+| `bonjour.resolved` | `request`, `name`, and `addresses` (array) and `port`, or `failure` (a message) | `{}`. Answers `bonjourResolve`. |
+
+```json
+{"type": "localNetwork", "sheet": {"title": "Local Network", "cancel": "Cancel", "searchError": null,
+ "machines": [{"machine": "MacBook 128|_ssh._tcp.|local.", "name": "MacBook 128"}], "placeholder": null,
+ "resolving": null, "footer": ["Machines that offer SSH on this network. ..."], "resolveError": null}}
+{"type": "bonjour", "searching": true}
+{"type": "bonjourResolve", "request": 1, "name": "MacBook 128", "serviceType": "_ssh._tcp.", "domain": "local."}
+```
+
+- `sheet` is null while the sheet is closed. `placeholder` (`text`, a spinner
+  while `searching`) stands in for no rows; `resolving` is the row with a
+  spinner; `searchError` (`message`, `retry`) replaces the list; `footer`
+  lines go under it; `resolveError` is red under them.
+- `bonjour`: start NsdManager's search for `_ssh._tcp` when `searching`, stop
+  it otherwise. `bonjourResolve`: resolve that service; Swift gives up after
+  5 s.
+
+### Choose from Tailnet…
+
+iOS's `OverlayPeerPickerView`: the route's network's peers, once its node is
+online (opening the sheet connects it), to fill the route's first hop (the
+Jump Host's address when the route has one, else the Host's).
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `overlayPeers.query` | `query` | `{}`. The search field: peers whose name or address contains it. |
+| `overlayPeers.style` | `style` (`ipAddress`, `machineName`) | `{}`. Fill In. |
+| `overlayPeers.pick` | `peer` | `{}`. The route takes the peer's address in that style (an unnamed Host its name); the sheet closes. |
+| `overlayPeers.retry` | none | `{}`. Try Again. |
+| `overlayPeers.stop` | none | `{}`. Stop Connecting. |
+| `overlayPeers.close` | none | `{}`. Cancel. |
+
+```json
+{"type": "overlayPeers", "sheet": {"title": "Test Tailnet", "cancel": "Cancel", "phase": "loaded",
+ "styles": {"title": "Fill In", "selected": "ipAddress", "choices": [{"style": "ipAddress", "title": "IP Address"}],
+  "footer": "The IP address stays the same while the machine is in the tailnet."},
+ "header": "Choose the Host", "search": "Name or address", "empty": null,
+ "peers": [{"peer": "...", "name": "heeler-test-host", "address": "100.64.0.1", "reachability": "Relayed",
+  "online": true, "host": null, "chosen": false}]}}
+```
+
+- `phase`: `loading` (`loading`: its text and Stop Connecting), `loaded`,
+  `failed` or `cancelled` (`status`: `title` and `value`, `explanation`, a
+  `signIn` link, `retry` and `footer`).
+- A peer: `address` in the chosen style, `reachability`, a green or gray
+  dot from `online` (none when null), the `host` tag when another Host
+  already reaches it, and the check when `chosen`.
+
 ## Platform services
 
 | Service | How |
@@ -1231,9 +1391,10 @@ badge on the Hosts list, are not on Android yet.
 | Files and caches | `filesDir` and `cacheDir` in the start config. Swift sets `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `TMPDIR` from them before any store runs. |
 | UserDefaults | `filesDir/config/defaults.plist`, a property list Swift reads at `start` before any store and writes, through a temporary file and a rename, after every command (before its reply) and whenever the Host catalog changes. CoreFoundation on Android writes nothing, and off Apple platforms it overwrites its file in place. |
 | App lifecycle | `app.foreground` and `app.background`. |
+| Local network search | NsdManager, over the `bonjour` events and commands (see "Edit Host"). The bridge hands its browser to each Find on Local Network, so `BonjourServiceBrowser.backend` stays unset. |
 
-Nothing else in README's seam table is installed yet: images, voice, push,
-Bonjour and the banner sound stay unavailable, as README describes.
+Nothing else in README's seam table is installed yet: images, voice, push and
+the banner sound stay unavailable, as README describes.
 
 ## Test host
 

@@ -198,6 +198,7 @@ private fun HostListRow(machine: Machine, nav: NavHostController) {
     val scope = rememberCoroutineScope()
     var removal by remember { mutableStateOf<JSONObject?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf(false) }
     fun askToRemove() = scope.launch {
         try {
             removal = AppState.request("host.removal", JSONObject().put("hostId", machine.hostId)).optJSONObject("confirmation")
@@ -215,12 +216,13 @@ private fun HostListRow(machine: Machine, nav: NavHostController) {
         menu = listOf(
             MenuSection(
                 listOf(
-                    MenuItem("Edit", Glyphs.Pencil) { nav.navigate(Routes.editHost(machine.hostId)) },
+                    MenuItem("Edit", Glyphs.Pencil) { editing = true },
                     MenuItem("Remove Host", Glyphs.Trash, destructive = true) { askToRemove() },
                 ),
             ),
         ),
     ) { HostRow(machine) }
+    if (editing) EditHostSheet(machine.hostId) { editing = false }
     removal?.let { ask ->
         IosConfirmation(
             ask.optString("title"), ask.optString("message"), ask.optString("button"),

@@ -82,9 +82,10 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit)
     var confirmingRemoval by remember { mutableStateOf(false) }
     var confirmingKey by remember { mutableStateOf(false) }
     var updatesItem by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf(false) }
     IosFormScreen(
         page.title, onBack,
-        trailing = { GlassTextButton(page.edit, tag = "host.edit") { nav.navigate(Routes.editHost(page.recordId)) } },
+        trailing = { GlassTextButton(page.edit, tag = "host.edit") { editing = true } },
         tabBar = { HomeTabBar(HomeTab.HOSTS) { nav.showTab(it) } },
     ) {
         ServersSection(page, onServer = { nav.navigate(Routes.server(it)) }, onGuide = { guide = it }, onAddByName = { addingByName = true })
@@ -107,6 +108,7 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit)
     }
     guide?.let { link -> SetupGuideSheet(connected = true, backend = link.backend, platform = link.platform) { guide = null } }
     if (addingByName) AddByNameSheetView(page.addByName) { addingByName = false }
+    if (editing) EditHostSheet(page.recordId) { editing = false }
     updatesItem?.let { item -> HostUpdatesSheet(opening = item) { updatesItem = null } }
     shown.trust?.let { trust ->
         IosAlert(
@@ -303,15 +305,8 @@ private fun RoutesSection(page: HostDetailPage) {
 @Composable
 private fun RouteRow(row: HostRouteRow) {
     val ios = LocalIos.current
-    val (glyph, tint) = when (row.route.kind) {
-        "overlay" -> Glyphs.Point3ConnectedTrianglepathDotted to ios.indigo
-        "jumpHost" -> Glyphs.ArrowTriangleBranch to ios.orange
-        else -> Glyphs.Wifi to ios.accent
-    }
     IosRowFrame(tag = "host.route.${row.route.id}") {
-        Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Icon(glyph, null, Modifier.size(17.dp), tint = tint)
-        }
+        RouteKindTile(row.route.kind)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(row.route.endpoint, style = IosType.body, fontFamily = FontFamily.Monospace, color = ios.label)
