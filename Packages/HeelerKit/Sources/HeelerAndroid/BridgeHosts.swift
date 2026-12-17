@@ -1,43 +1,12 @@
 import Foundation
-import Observation
 import HeelerCore
 import HeelerTransport
 import HeelerDomain
 
-/// Hosts: the catalog, Add Host and host keys (BRIDGE.md, "Hosts").
+/// Hosts: the catalog and host keys (BRIDGE.md, "Hosts").
 extension HeelerBridge {
-    /// One Add Host in progress: NewHostWizard as NewHostWizardView drives it.
-    @MainActor
-    @Observable
-    final class Onboarding {
-        @ObservationIgnored let wizard: NewHostWizard
-        @ObservationIgnored let dependencies: HostOnboardingDependencies
-        var savedHostID: Host.ID?
-        var isClosed = false
-
-        init(wizard: NewHostWizard, dependencies: HostOnboardingDependencies) {
-            self.wizard = wizard
-            self.dependencies = dependencies
-        }
-    }
-
     func performHostCommand(_ command: String, _ data: Data, _ core: Core) async throws -> Data {
         switch command {
-        case "onboarding.start":
-            try await startOnboarding(try BridgeWire.decode(OnboardingStart.self, from: data), core)
-        case "onboarding.trust":
-            let answer = try BridgeWire.decode(TrustAnswer.self, from: data)
-            guard let onboarding, !onboarding.isClosed, onboarding.wizard.scanner.pendingFingerprint != nil else {
-                throw BridgeError(code: "refused", message: "no host key is waiting for an answer")
-            }
-            if answer.accept { onboarding.wizard.trust() } else { onboarding.wizard.declineTrust() }
-        case "onboarding.finish":
-            return try await finishOnboarding(try BridgeWire.decode(OnboardingFinish.self, from: data), core)
-        case "onboarding.cancel":
-            if let onboarding, !onboarding.isClosed {
-                onboarding.isClosed = true
-                await onboarding.wizard.close()
-            }
         case "host.remove":
             let host = try record(try BridgeWire.decode(HostReference.self, from: data).hostId, core)
             let members = core.hostStore.machine(containing: host.id)?.members.map(\.id) ?? [host.id]
@@ -85,73 +54,11 @@ extension HeelerBridge {
         return done()
     }
 
-    private func startOnboarding(_ arguments: OnboardingStart, _ core: Core) async throws {
-        if let previous = onboarding, !previous.isClosed {
-            previous.isClosed = true
-            await previous.wizard.close()
-        }
-        let hostStore = core.hostStore
-        let dependencies = HostOnboardingDependencies(
-            noteTmuxPaths: { [weak hostStore] id, paths in try? hostStore?.noteTmuxPaths(paths, for: id) },
-            noteRexSocket: { [weak hostStore] id, socket in try? hostStore?.noteRexSocket(socket, for: id) })
-        let wizard = NewHostWizard(catalog: hostStore, dependencies: dependencies)
-        wizard.draft.name = arguments.name ?? ""
-        wizard.draft.address = arguments.address
-        wizard.draft.port = String(arguments.port ?? 22)
-        wizard.draft.username = arguments.username
-        wizard.draft.authMethod = try authMethod(arguments.auth)
-        wizard.draft.password = arguments.password ?? ""
-        if let network = arguments.overlayNetworkId {
-            wizard.draft.overlayNetworkID = try overlayRoute(network, core)
-        }
-        guard wizard.canConnect else {
-            throw BridgeError.badArguments("an address, a username and, for password logins, a password")
-        }
-        let started = Onboarding(wizard: wizard, dependencies: dependencies)
-        onboarding = started
-        Task { await wizard.connect() }
-    }
-
-    private func finishOnboarding(_ arguments: OnboardingFinish, _ core: Core) async throws -> Data {
-        guard let onboarding, !onboarding.isClosed, onboarding.wizard.scan != nil else {
-            throw BridgeError(code: "refused", message: "Add Host has not found the servers yet")
-        }
-        let wizard = onboarding.wizard
-        if let name = arguments.name { wizard.draft.name = name }
-        if let servers = arguments.servers {
-            wizard.checked = Set(try servers.map { HostServerKey(kind: try serverKind($0.kind), name: $0.name ?? "") })
-        }
-        guard
-            let id = await wizard.finish(
-                switcher: HostServerSwitch(catalog: core.hostStore, dependencies: onboarding.dependencies),
-                discoveries: HostServerDiscoveryStore.shared)
-        else {
-            throw BridgeError(code: "failed", message: wizard.saveFailure ?? "the Host could not be saved")
-        }
-        onboarding.savedHostID = id
-        onboarding.isClosed = true
-        await wizard.close()
-        return BridgeWire.encode(SavedHost(hostId: id.uuidString))
-    }
-
-    /// A route's network: `""` for this device's own network (Direct), else
-    /// an Overlay Network's ID.
-    private func overlayRoute(_ id: String, _ core: Core) throws -> UUID? {
-        id.isEmpty ? nil : try overlayNetwork(id, core).id
-    }
-
     func record(_ id: String, _ core: Core) throws -> Host {
         guard let uuid = UUID(uuidString: id), let host = core.hostStore.hosts.first(where: { $0.id == uuid }) else {
             throw BridgeError.notFound("host \(id)")
         }
         return host
-    }
-
-    private func serverKind(_ name: String) throws -> ServerKind {
-        guard let kind = ServerKind(rawValue: name) else {
-            throw BridgeError.badArguments("no server kind \(name)")
-        }
-        return kind
     }
 
     // MARK: The Hosts list on screen
@@ -274,64 +181,7 @@ extension HeelerBridge {
         return (replacement.known.displayString, replacement.presented.displayString)
     }
 
-    func onboardingSnapshot() -> Data {
-        guard let onboarding else { return BridgeWire.encode(Event(type: "onboarding", body: OnboardingSnapshot(step: "idle"))) }
-        let wizard = onboarding.wizard
-        var snapshot = OnboardingSnapshot(step: "connecting", address: wizard.address)
-        if let saved = onboarding.savedHostID {
-            snapshot.step = "saved"
-            snapshot.hostId = saved.uuidString
-        } else if onboarding.isClosed {
-            snapshot.step = "closed"
-        } else if let scan = wizard.scan {
-            snapshot.step = "servers"
-            snapshot.servers = scan.servers.map { server in
-                FoundServerSnapshot(
-                    kind: server.key.kind.rawValue, name: server.key.name, running: server.isRunning,
-                    version: server.version, checked: wizard.checked.contains(server.key),
-                    alreadyOn: wizard.isAlreadyOn(server.key))
-            }
-            snapshot.missing = scan.missing.map { MissingServerSnapshot(kind: $0.kind.rawValue, note: $0.note) }
-        } else if let candidate = wizard.scanner.pendingFingerprint {
-            snapshot.step = "trust"
-            snapshot.fingerprint = FingerprintSnapshot(
-                host: candidate.host, port: candidate.port, display: candidate.fingerprint.displayString,
-                printCommand: candidate.fingerprint.printCommand)
-        } else if let failure = wizard.failure {
-            snapshot.step = "failed"
-            snapshot.failure = FailureSnapshot(
-                summary: failure.summary, message: failure.message, signInURL: failure.overlayLoginURL?.absoluteString)
-        } else if case .failed(let failure) = wizard.scanner.phase, failure.isDeclinedTrust {
-            snapshot.step = "declined"
-        }
-        return BridgeWire.encode(Event(type: "onboarding", body: snapshot))
-    }
-
     // MARK: Wire types
-
-    private struct OnboardingStart: Decodable {
-        let address: String
-        let username: String
-        let port: Int?
-        let auth: String
-        let password: String?
-        let name: String?
-        let overlayNetworkId: String?
-    }
-
-    private struct TrustAnswer: Decodable {
-        let accept: Bool
-    }
-
-    private struct OnboardingFinish: Decodable {
-        struct Server: Decodable {
-            let kind: String
-            let name: String?
-        }
-
-        let servers: [Server]?
-        let name: String?
-    }
 
     private struct HostReference: Decodable {
         let hostId: String
@@ -357,10 +207,6 @@ extension HeelerBridge {
         }
 
         let confirmation: Confirmation
-    }
-
-    private struct SavedHost: Encodable {
-        let hostId: String
     }
 
     private struct HostsSnapshot: Encodable {
@@ -441,42 +287,5 @@ extension HeelerBridge {
     private struct HostKeyIssue: Encodable {
         let known: String?
         let presented: String
-    }
-
-    private struct OnboardingSnapshot: Encodable {
-        var step: String
-        var address: String?
-        var hostId: String?
-        var fingerprint: FingerprintSnapshot?
-        var servers: [FoundServerSnapshot]?
-        var missing: [MissingServerSnapshot]?
-        var failure: FailureSnapshot?
-    }
-
-    private struct FingerprintSnapshot: Encodable {
-        let host: String
-        let port: Int
-        let display: String
-        let printCommand: String
-    }
-
-    private struct FoundServerSnapshot: Encodable {
-        let kind: String
-        let name: String
-        let running: Bool
-        let version: String?
-        let checked: Bool
-        let alreadyOn: Bool
-    }
-
-    private struct MissingServerSnapshot: Encodable {
-        let kind: String
-        let note: String?
-    }
-
-    private struct FailureSnapshot: Encodable {
-        let summary: String
-        let message: String
-        let signInURL: String?
     }
 }

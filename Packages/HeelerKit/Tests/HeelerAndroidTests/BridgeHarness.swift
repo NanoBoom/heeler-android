@@ -212,6 +212,42 @@ final class BridgeHarness {
     }
 }
 
+// MARK: Add Host
+
+extension BridgeHarness {
+    /// Opens Add Host and fills its Connect step as a user does: the
+    /// address, the port under More Options, the user, the password.
+    func fillAddHost(_ host: TestHost, password: String? = nil) async throws {
+        try await call("onboarding.open")
+        try await call("onboarding.set", ["field": "address", "value": host.address])
+        try await call("onboarding.setRoute", ["field": "port", "value": String(host.port)])
+        try await call("onboarding.set", ["field": "user", "value": host.username])
+        try await call("onboarding.set", ["field": "auth", "value": "password"])
+        try await call("onboarding.set", ["field": "password", "value": password ?? host.password])
+    }
+
+    /// The open Add Host, once it satisfies `matches`.
+    func wizard(_ matches: @escaping (JSON) -> Bool = { _ in true }) async throws -> JSON {
+        let snapshot = try await latest("onboarding") { ($0["wizard"] as? JSON).map(matches) ?? false }
+        return snapshot["wizard"] as? JSON ?? [:]
+    }
+
+    /// The Servers step's rows.
+    func foundServers(_ wizard: JSON) -> [JSON] {
+        (wizard["servers"] as? JSON)?.objects("rows") ?? []
+    }
+
+    /// Adds the test host with the Servers a look found running, trusting its key.
+    func addHost(_ host: TestHost) async throws -> String {
+        try await fillAddHost(host)
+        try await call("onboarding.connect")
+        _ = try await wizard { $0["step"] as? String == "trust" }
+        try await call("onboarding.trust")
+        _ = try await wizard { $0["step"] as? String == "servers" }
+        return try #require(try await call("onboarding.finish")["hostId"] as? String)
+    }
+}
+
 extension Dictionary where Key == String, Value == Any {
     subscript(path path: String...) -> Any? {
         var value: Any? = self

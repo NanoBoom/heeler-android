@@ -27,10 +27,11 @@ APK 从 GitHub 的 Releases 页下载最新的 `android-v*` 版本：<https://gi
 
 ## 3. 添加主机
 
-1. 在 **Hosts** 页点 **Add Host**，填写 **Address**、**Port**（默认 22）和 **User**。
-2. **Authentication** 二选一：
+1. 在 **Hosts** 页点 **Add Host**，填写 **Address** 和 **User**。SSH 端口不是 22 时，点 **More Options** 改 **Port**。
+2. **Authentication** 选一种：
    - **Password**：填写登录密码。
-   - **Device Key**：进入 Device Key 页面，点 **Copy authorized_keys Line**，把复制到的内容追加到电脑的 `~/.ssh/authorized_keys`，之后就不用密码了。
+   - **Device Key**：点 **Copy authorized_keys Line**，把复制到的内容追加到电脑的 `~/.ssh/authorized_keys`，之后就不用密码了。
+   - **RSA Key**：只认 RSA 密钥的电脑用它，同样把 **Copy RSA Public Key** 复制的公钥登记到电脑上。
 3. 点 **Connect**。第一次连接时会显示电脑的主机密钥指纹（**Trust this Host?**），确认无误后点 **Trust and Continue**。
 4. App 会列出电脑上找到的后端（tmux、Herdr 等），保存即可。
 

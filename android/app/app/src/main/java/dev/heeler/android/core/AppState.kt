@@ -41,8 +41,6 @@ object AppState : HeelerListener {
     private val _hostSort = MutableStateFlow<HostSort?>(null)
     /** Sort Hosts, while the list offers it. */
     val hostSort: StateFlow<HostSort?> = _hostSort.asStateFlow()
-    private val _onboarding = MutableStateFlow<Onboarding?>(null)
-    val onboarding: StateFlow<Onboarding?> = _onboarding.asStateFlow()
     private val _console = MutableStateFlow<List<ConsoleHost>>(emptyList())
     val console: StateFlow<List<ConsoleHost>> = _console.asStateFlow()
     private val _terminalWorkspaces = MutableStateFlow<List<TerminalWorkspace>>(emptyList())
@@ -186,7 +184,7 @@ object AppState : HeelerListener {
                     HostSort(sort.optString("order"), sort.optJSONArray("orders").items { it.optString("order") to it.optString("title") })
                 }
             }
-            "onboarding" -> _onboarding.value = Parse.onboarding(event)
+            "onboarding" -> NewHosts.onSnapshot(event)
             "console" -> {
                 _console.value = event.optJSONArray("hosts").items(Parse::consoleHost)
                 _terminalWorkspaces.value = event.optJSONArray("terminalWorkspaces").items(Parse::terminalWorkspace)
@@ -224,11 +222,6 @@ object AppState : HeelerListener {
     private fun warningText(code: String) = when (code) {
         "settingsNotPersisted" -> "Heeler could not save its settings. Hosts added now may be gone after a restart."
         else -> "Heeler reported a problem ($code)."
-    }
-
-    /** Drops the last Add Host's snapshot, so the next one shown is the new run's. */
-    fun clearOnboarding() {
-        _onboarding.value = null
     }
 
     /** Forgets a chat's last snapshot once its screen closed it. */

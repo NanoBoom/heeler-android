@@ -135,19 +135,26 @@ hide_keyboard() {
   fi
 }
 
-# add_host: adds the test host from the Hosts tab with its password, trusting its key.
+# add_host [NAME]: adds the test host at $HOST_ADDRESS:$HOST_PORT from the
+# Hosts tab as iOS's Add Host goes: the address and user, the port under More
+# Options, the password; trusts its key, turns on every server found, names
+# the Host NAME when given, and waits for it in the list.
 add_host() {
-  log "add host $HOST_ADDRESS:$HOST_PORT"
+  log "add host $HOST_ADDRESS:$HOST_PORT${1:+ as $1}"
   tap "Hosts" 30
   tap "Add Host"
-  fill field-address "$HOST_ADDRESS"
-  replace field-port "$HOST_PORT"
-  fill field-user heeler
-  tap "Password"
-  fill field-password heeler-pass
-  back
+  fill hosts.wizard.address "$HOST_ADDRESS"
+  fill hosts.wizard.user heeler
+  hide_keyboard
+  tap hosts.wizard.moreOptions
+  replace route.port "$HOST_PORT"
+  hide_keyboard
+  tap route.back
+  tap segment-password
+  fill hosts.wizard.password heeler-pass
+  hide_keyboard
   shot 01-connect
-  tap "Connect"
+  tap hosts.wizard.primary
 
   log "trust the host key"
   wait_for "Trust this Host?" 30 || fail "no trust prompt"
@@ -161,14 +168,13 @@ add_host() {
   log "turn on every server found and save"
   wait_for "~Add Host with" 40 || fail "no servers step"
   check_all
+  if [ -n "${1:-}" ]; then
+    fill hosts.wizard.name "$1"
+    hide_keyboard
+  fi
   shot 03-servers
   tap "~Add Host with"
-  wait_for "~heeler@" 30 || fail "the host is not listed"
-  # One connected server makes the Host connected, as on iOS (ADR 0058).
-  wait_for "Connected" 30 || fail "the host is not under Connected"
-  dump
-  find_node "~Trying" >/dev/null && fail "the host is under Trying while a server of it is connected"
-  shot 04-hosts
+  wait_for "${1:-~heeler@}" 30 || fail "the host is not listed"
 }
 
 [ "${SMOKE_LIB:-0}" = 1 ] && return 0
@@ -189,6 +195,11 @@ adb logcat -c
 adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
 
 add_host
+# One connected server makes the Host connected, as on iOS (ADR 0058).
+wait_for "Connected" 30 || fail "the host is not under Connected"
+dump
+find_node "~Trying" >/dev/null && fail "the host is under Trying while a server of it is connected"
+shot 04-hosts
 
 log "see the agent"
 tap "Agents"

@@ -22,13 +22,14 @@ package final class HeelerBridge {
 
     let emit: @MainActor (Output) -> Void
     private(set) var core: Core?
-    /// Observable, so the `onboarding` snapshot follows a new Add Host.
+    /// Observable, so a screen's snapshot follows the object it reads.
     @MainActor @Observable final class Slot<Value: AnyObject> {
         var value: Value?
     }
 
-    let onboardingSlot = Slot<Onboarding>()
-    var onboarding: Onboarding? {
+    /// The open Add Host (`onboarding.open`).
+    let onboardingSlot = Slot<BridgeNewHost>()
+    var onboarding: BridgeNewHost? {
         get { onboardingSlot.value }
         set { onboardingSlot.value = newValue }
     }
@@ -219,7 +220,10 @@ package final class HeelerBridge {
         default:
             break
         }
-        if command.hasPrefix("onboarding.") || command.hasPrefix("host.") {
+        if command.hasPrefix("onboarding.") {
+            return try await performNewHostCommand(command, data, core)
+        }
+        if command.hasPrefix("host.") {
             return try await performHostCommand(command, data, core)
         }
         if command.hasPrefix("terminal.") {
@@ -497,7 +501,7 @@ package final class HeelerBridge {
         feed { [weak self] in self?.terminalListSnapshot(core) ?? Data() }
         feed { [weak self] in self?.newAgentSnapshot() ?? Data() }
         feed { [weak self] in self?.newTerminalSnapshot() ?? Data() }
-        feed { [weak self] in self?.onboardingSnapshot() ?? Data() }
+        feed { [weak self] in self?.onboardingSnapshot(core) ?? Data() }
         feed { [weak self] in self?.overlaysSnapshot(core) ?? Data() }
         feed { [weak self] in self?.hostHelperSnapshot(core) ?? Data() }
         observeHostUpdates(core)

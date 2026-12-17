@@ -42,7 +42,6 @@ import dev.heeler.android.core.CoreState
 /** Where each screen lives. Pane IDs (`%3`) are encoded, as `%` is special in routes; Navigation decodes them. */
 object Routes {
     const val HOME = "home"
-    const val ADD_HOST = "addHost"
     const val DEVICE_KEY = "deviceKey"
     fun host(hostId: String) = "host/$hostId"
     /** A Server's own page, under its Host's detail; with [helper], its Host Helper sheet up once the row is there. */
@@ -87,7 +86,6 @@ private fun NavHostController.leave(entry: NavBackStackEntry) {
 private fun Navigation(nav: NavHostController) {
     NavHost(nav, startDestination = Routes.HOME) {
         composable(Routes.HOME) { entry -> Home(nav, entry) }
-        composable(Routes.ADD_HOST) { entry -> AddHostScreen(onClose = { nav.leave(entry) }) }
         composable(Routes.DEVICE_KEY) { entry -> DeviceKeyScreen(onBack = { nav.leave(entry) }) }
         overlayScreens(nav) { entry -> nav.leave(entry) }
         composable("host/{hostId}") { entry ->
@@ -165,6 +163,8 @@ private fun Navigation(nav: NavHostController) {
             )
         }
     }
+    // A sheet over whichever screen opened it, as iOS presents Add Host.
+    AddHostSheetView()
 }
 
 /** Back to the tabs from a page pushed in one, on [tab], as iOS's tab bar does from a pushed page. */

@@ -19,20 +19,13 @@ final class BridgeHostForm {
     /// Bumped whenever Swift changes a text field itself (a machine found on
     /// the local network, a peer chosen): Kotlin then reads its fields again.
     var fills = 0
-    var rsaKey = KeyLine.notLoaded
+    var rsaKey = BridgeAuthentication.RSAKey.notLoaded
 
     /// Add Route's page: a copy of the draft with the new route appended,
     /// written back on Save, so going Back adds nothing.
     struct NewRoute {
         var draft: HostDraft
         let routeID: HostRouteDraft.ID
-    }
-
-    enum KeyLine: Equatable {
-        case notLoaded
-        case line(String)
-        case unavailable
-        case corrupt
     }
 
     struct Alert: Equatable {
@@ -60,16 +53,6 @@ final class BridgeHostForm {
         let holder = newRoute.flatMap { $0.routeID == routeID ? $0.draft : nil } ?? draft
         return holder.routes.first { $0.id == routeID }
     }
-
-    func loadRSAKey(_ credentials: HostCredentialsProvider) {
-        do {
-            rsaKey = .line(try credentials.rsaKey().authorizedKeysLine(comment: "heeler rsa"))
-        } catch RSAKeyStoreError.storedKeyCorrupt {
-            rsaKey = .corrupt
-        } catch {
-            rsaKey = .unavailable
-        }
-    }
 }
 
 /// Edit Host (BRIDGE.md, "Edit Host"): iOS's `HostFormView`, its route pages
@@ -85,7 +68,7 @@ extension HeelerBridge {
                 editing.icon = machine.icon
             }
             let form = BridgeHostForm(editing: editing)
-            if editing.authMethod == .rsaKey { form.loadRSAKey(core.credentials) }
+            if editing.authMethod == .rsaKey { form.rsaKey = .load(core.credentials) }
             hostForm = form
             return BridgeWire.encode(FormReference(hostId: editing.id.uuidString))
         }
@@ -143,14 +126,12 @@ extension HeelerBridge {
         case "hostForm.dismissAlert":
             form.alert = nil
         case "hostForm.retryKey":
-            form.loadRSAKey(core.credentials)
+            form.rsaKey = .load(core.credentials)
         case "hostForm.replaceKey":
-            do {
-                form.rsaKey = .line(try core.credentials.replaceRSAKey().authorizedKeysLine(comment: "heeler rsa"))
-            } catch {
-                form.alert = .init(
-                    title: String(localized: "Could not replace the RSA Key"),
-                    message: String(localized: "The replacement could not be saved to the Keychain."))
+            if let replaced = BridgeAuthentication.RSAKey.replaced(core.credentials) {
+                form.rsaKey = replaced
+            } else {
+                form.alert = .init(title: BridgeAuthentication.replacementFailed.title, message: BridgeAuthentication.replacementFailed.message)
             }
         case "hostForm.findLocal":
             let routeID = try formRoute(try BridgeWire.decode(RouteReference.self, from: data).route, form)
@@ -189,7 +170,7 @@ extension HeelerBridge {
             form.draft.icon = icon
         case "auth":
             form.draft.authMethod = try authMethod(value)
-            if form.draft.authMethod == .rsaKey, form.rsaKey == .notLoaded { form.loadRSAKey(core.credentials) }
+            if form.draft.authMethod == .rsaKey, form.rsaKey == .notLoaded { form.rsaKey = .load(core.credentials) }
         default:
             throw BridgeError.badArguments("no field \(field)")
         }
@@ -261,7 +242,9 @@ extension HeelerBridge {
         let body = HostFormSnapshot.Form(
             title: String(localized: "Edit Host"), cancel: String(localized: "Cancel"), save: String(localized: "Save"),
             canSave: draft.canSave(editing: form.editing), unsaved: draft != HostDraft(host: form.editing), fills: form.fills,
-            host: hostSection(draft), routes: routesSection(form, core), auth: authSection(form, core),
+            host: hostSection(draft), routes: routesSection(form, core),
+            auth: BridgeAuthentication.snapshot(
+                draft.authMethod, rsaKey: form.rsaKey, passwordPrompt: String(localized: "Password (blank keeps current)"), core),
             pages: pages, newRoute: newRoute,
             alert: form.alert.map { .init(title: $0.title, message: $0.message, button: String(localized: "OK")) })
         return BridgeWire.encode(Event(type: "hostForm", body: HostFormSnapshot(hostId: form.editing.id.uuidString, form: body)))
@@ -303,44 +286,6 @@ extension HeelerBridge {
             delete: routes.count > 1 ? String(localized: "Delete") : nil,
             addRoute: form.isEditingRoutes ? nil : String(localized: "Add Route"),
             footer: footer)
-    }
-
-    /// HostAuthenticationSection: the method, then the line to register on
-    /// the Host or the password. Android has no SSH certificate profiles, so
-    /// the SSH Certificate picker never shows.
-    private func authSection(_ form: BridgeHostForm, _ core: Core) -> HostFormSnapshot.Auth {
-        let method = form.draft.authMethod
-        var section = HostFormSnapshot.Auth(
-            header: String(localized: "Authentication"), method: method.rawValue,
-            methods: [
-                .init(method: Host.AuthMethod.deviceKey.rawValue, title: String(localized: "Device Key")),
-                .init(method: Host.AuthMethod.rsaKey.rawValue, title: String(localized: "RSA Key")),
-                .init(method: Host.AuthMethod.password.rawValue, title: String(localized: "Password")),
-            ])
-        switch method {
-        case .deviceKey:
-            section.key = .init(
-                line: core.devicePublicKey, copy: String(localized: "Copy authorized_keys Line"), copied: String(localized: "Copied"))
-            section.footer = String(localized: "Add this line to ~/.ssh/authorized_keys on the Host. For an administrator account on Windows, add it to C:\\ProgramData\\ssh\\administrators_authorized_keys instead, which only Administrators and SYSTEM may access. The private key never leaves this device.")
-        case .rsaKey:
-            switch form.rsaKey {
-            case .line(let line):
-                section.key = .init(line: line, copy: String(localized: "Copy RSA Public Key"), copied: String(localized: "Copied"))
-            case .corrupt:
-                section.keyProblem = .init(
-                    label: String(localized: "RSA Key is corrupted"), action: String(localized: "Replace RSA Key"),
-                    confirmation: .init(
-                        title: String(localized: "Replace the RSA Key?"),
-                        message: String(localized: "Every Host using RSA Key authentication will reject the replacement until you register its new public key on that Host."),
-                        button: String(localized: "Replace RSA Key"), cancel: String(localized: "Cancel")))
-            case .unavailable, .notLoaded:
-                section.keyProblem = .init(label: String(localized: "RSA Key unavailable"), action: String(localized: "Try Again"), confirmation: nil)
-            }
-            section.footer = String(localized: "Register this public key wherever the Host accepts SSH identities. The private key never leaves this device.")
-        case .password:
-            section.password = String(localized: "Password (blank keeps current)")
-        }
-        return section
     }
 
     // MARK: Wire types
@@ -394,7 +339,7 @@ extension HeelerBridge {
             let fills: Int
             let host: HostSection
             let routes: Routes
-            let auth: Auth
+            let auth: BridgeAuthentication.Snapshot
             let pages: [Page]
             let newRoute: Page?
             let alert: Alert?
@@ -439,40 +384,6 @@ extension HeelerBridge {
                 let title: String
                 let subtitle: String
                 let valid: Bool
-            }
-        }
-
-        struct Auth: Encodable {
-            let header: String
-            let method: String
-            let methods: [Method]
-            var password: String?
-            var key: Key?
-            var keyProblem: KeyProblem?
-            var footer: String?
-
-            struct Method: Encodable {
-                let method: String
-                let title: String
-            }
-
-            struct Key: Encodable {
-                let line: String
-                let copy: String
-                let copied: String
-            }
-
-            struct KeyProblem: Encodable {
-                let label: String
-                let action: String
-                let confirmation: Confirmation?
-            }
-
-            struct Confirmation: Encodable {
-                let title: String
-                let message: String
-                let button: String
-                let cancel: String
             }
         }
 

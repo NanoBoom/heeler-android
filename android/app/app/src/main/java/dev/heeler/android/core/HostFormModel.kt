@@ -7,6 +7,7 @@ import org.json.JSONObject
 
 // Edit Host (BRIDGE.md, `hostForm`), its route pages, and the sheets a route
 // page opens (`localNetwork`, `overlayPeers`): every word as Swift wrote it.
+// Add Host shares the Authentication section and the route fields.
 
 /** A text field's value and placeholder. */
 data class FormField(val value: String, val placeholder: String)
@@ -117,7 +118,7 @@ object HostForms {
         _state.value = HostFormState(event.str("hostId"), event.obj("form")?.let(::form))
     }
 
-    private fun field(o: JSONObject?) = FormField(o?.optString("value").orEmpty(), o?.optString("placeholder").orEmpty())
+    fun field(o: JSONObject?) = FormField(o?.optString("value").orEmpty(), o?.optString("placeholder").orEmpty())
 
     private fun form(o: JSONObject): HostForm {
         val host = o.obj("host") ?: JSONObject()
@@ -141,28 +142,31 @@ object HostForms {
                 },
                 delete = routes.str("delete"), addRoute = routes.str("addRoute"), footer = routes.optString("footer"),
             ),
-            auth = FormAuth(
-                header = auth.optString("header"), method = auth.optString("method"),
-                methods = auth.optJSONArray("methods").items { Choice(it.optString("method"), it.optString("title")) },
-                password = auth.str("password"),
-                key = auth.obj("key")?.let { KeyLine(it.optString("line"), it.optString("copy"), it.optString("copied")) },
-                keyProblem = auth.obj("keyProblem")?.let { p ->
-                    KeyProblem(p.optString("label"), p.optString("action"), p.obj("confirmation")?.let(HostDetails::confirmation))
-                },
-                footer = auth.str("footer"),
-            ),
+            auth = auth(auth),
             pages = o.optJSONArray("pages").items(::page),
             newRoute = o.obj("newRoute")?.let(::page),
             alert = o.obj("alert")?.let { FormAlert(it.optString("title"), it.optString("message"), it.optString("button")) },
         )
     }
 
+    /** HostAuthenticationSection, as Edit Host and Add Host share it. */
+    fun auth(o: JSONObject) = FormAuth(
+        header = o.optString("header"), method = o.optString("method"),
+        methods = o.optJSONArray("methods").items { Choice(it.optString("method"), it.optString("title")) },
+        password = o.str("password"),
+        key = o.obj("key")?.let { KeyLine(it.optString("line"), it.optString("copy"), it.optString("copied")) },
+        keyProblem = o.obj("keyProblem")?.let { p ->
+            KeyProblem(p.optString("label"), p.optString("action"), p.obj("confirmation")?.let(HostDetails::confirmation))
+        },
+        footer = o.str("footer"),
+    )
+
     private fun page(o: JSONObject) = RoutePage(
         o.optString("route"), o.optString("title"), fields(o.obj("fields") ?: JSONObject()), o.str("delete"), o.str("save"),
         o.optBoolean("canSave"),
     )
 
-    private fun fields(o: JSONObject): RouteFields {
+    fun fields(o: JSONObject): RouteFields {
         val address = o.obj("address") ?: JSONObject()
         val jump = o.obj("jump") ?: JSONObject()
         val network = o.obj("network") ?: JSONObject()

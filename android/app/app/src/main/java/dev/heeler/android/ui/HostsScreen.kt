@@ -118,14 +118,14 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
         }) {
             GlassCapsule {
                 GlassButton(Glyphs.Key, "Device Key") { nav.navigate(Routes.DEVICE_KEY) }
-                GlassButton(Glyphs.Plus, "Add Host") { nav.navigate(Routes.ADD_HOST) }
+                GlassButton(Glyphs.Plus, "Add Host") { openAddHost() }
             }
             GlassCircle(Glyphs.Gearshape, "Settings") { nav.navigate(OverlayRoutes.SETTINGS) }
         }
         if (machines.isEmpty()) {
             LargeTitle("Hosts")
             EmptyState("No Hosts", "Add a machine that runs Herdr, Tmux or Rex to get started.") {
-                Button(onClick = { nav.navigate(Routes.ADD_HOST) }) { Text("Add Host") }
+                Button(onClick = ::openAddHost) { Text("Add Host") }
             }
             return@Column
         }

@@ -54,7 +54,7 @@ data class SavedMachineRow(
     val id: String,
     val title: String,
     val subtitle: String,
-    /** added, blocked or add */
+    /** added, blocked, add, or resolving while Add reads it */
     val state: String,
     val trailing: String?,
     val hostId: String?,

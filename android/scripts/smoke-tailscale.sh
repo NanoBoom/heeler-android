@@ -105,16 +105,16 @@ app() {
 
   log "add the test host from the tailnet's machines, routed through the network"
   tap overlay-machine-add
-  wait_for field-address 10 || fail "Add Host did not open"
-  [ "$(node_text field-address)" = "$HOST_TAILNET_ADDRESS" ] || fail "Add Host is not filled with $HOST_TAILNET_ADDRESS"
-  wait_for "~Test Tailnet (Tailscale)" 5 || fail "Add Host does not route through Test Tailnet"
-  fill field-user heeler
+  wait_for hosts.wizard.address 10 || fail "Add Host did not open"
+  [ "$(node_text hosts.wizard.address)" = "$HOST_TAILNET_ADDRESS" ] || fail "Add Host is not filled with $HOST_TAILNET_ADDRESS"
+  wait_for "~Over overlay network “Test Tailnet”" 5 || fail "Add Host does not route through Test Tailnet"
+  fill hosts.wizard.user heeler
   hide_keyboard
-  tap "Password"
-  fill field-password heeler-pass
+  tap segment-password
+  fill hosts.wizard.password heeler-pass
   hide_keyboard
   shot 03-add-host
-  tap "Connect"
+  tap hosts.wizard.primary
   wait_for "Trust this Host?" 60 || fail "no trust prompt over the tailnet"
   shot 04-trust
   tap "Trust and Continue"

@@ -32,6 +32,8 @@ public final class MainActivity extends Activity implements HeelerListener {
     private boolean restarted;
     private boolean restartChecked;
     private String hostId;
+    private boolean trusted;
+    private boolean finishing;
     private boolean chatRequested;
     private boolean terminalRequested;
     private boolean typed;
@@ -88,8 +90,13 @@ public final class MainActivity extends Activity implements HeelerListener {
             case "ready":
                 Log.i(TAG, "ready, protocol " + event.getInt("protocol") + ", key " + event.getString("devicePublicKey").substring(0, 11));
                 if (restarted) break;
-                send("onboarding.start", new JSONObject().put("address", "localhost").put("port", 2222)
-                        .put("username", "heeler").put("auth", "password").put("password", "heeler-pass"));
+                send("onboarding.open", new JSONObject());
+                send("onboarding.set", new JSONObject().put("field", "address").put("value", "localhost"));
+                send("onboarding.setRoute", new JSONObject().put("field", "port").put("value", "2222"));
+                send("onboarding.set", new JSONObject().put("field", "user").put("value", "heeler"));
+                send("onboarding.set", new JSONObject().put("field", "auth").put("value", "password"));
+                send("onboarding.set", new JSONObject().put("field", "password").put("value", "heeler-pass"));
+                send("onboarding.connect", new JSONObject());
                 break;
             case "fatal":
                 Log.i(TAG, "FAIL fatal " + event);
@@ -98,17 +105,18 @@ public final class MainActivity extends Activity implements HeelerListener {
                 Log.i(TAG, "FAIL warning " + event);
                 break;
             case "onboarding":
-                String step = event.getString("step");
-                if (step.equals("trust")) {
-                    Log.i(TAG, "trust " + event.getJSONObject("fingerprint").getString("display"));
-                    send("onboarding.trust", new JSONObject().put("accept", true));
-                } else if (step.equals("servers")) {
+                JSONObject wizard = event.optJSONObject("wizard");
+                if (wizard == null) break;
+                String step = wizard.getString("step");
+                if (step.equals("trust") && !trusted && wizard.has("trust")) {
+                    trusted = true;
+                    Log.i(TAG, "trust " + wizard.getJSONObject("trust").getString("fingerprint"));
+                    send("onboarding.trust", new JSONObject());
+                } else if (step.equals("servers") && !finishing) {
+                    finishing = true;
                     send("onboarding.finish", new JSONObject());
-                } else if (step.equals("failed")) {
+                } else if (step.equals("connect") && wizard.getJSONObject("connect").has("failure")) {
                     Log.i(TAG, "FAIL onboarding " + event);
-                } else if (step.equals("saved")) {
-                    hostId = event.getString("hostId");
-                    Log.i(TAG, "saved host " + hostId);
                 }
                 break;
             case "hosts":
@@ -127,7 +135,10 @@ public final class MainActivity extends Activity implements HeelerListener {
                     break;
                 }
                 JSONObject result = event.getJSONObject("result");
-                if (result.has("chat")) {
+                if (result.has("hostId")) {
+                    hostId = result.getString("hostId");
+                    Log.i(TAG, "saved host " + hostId);
+                } else if (result.has("chat")) {
                     chat = result.getInt("chat");
                 } else if (result.has("terminal")) {
                     terminal = result.getInt("terminal");

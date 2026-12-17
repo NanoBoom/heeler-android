@@ -120,7 +120,7 @@ fun UsageTab(nav: NavHostController, modifier: Modifier) {
                 state.content == "noHosts" -> {
                     LargeTitle("Usage")
                     EmptyState("No Hosts", "Add a Host to read its Usage.") {
-                        Button(onClick = { nav.navigate(Routes.ADD_HOST) }) { Text("Add Host") }
+                        Button(onClick = ::openAddHost) { Text("Add Host") }
                     }
                 }
                 else -> PullToRefreshBox(

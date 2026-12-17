@@ -16,8 +16,6 @@ data class HostRecord(
     val status: HostStatus,
 )
 
-enum class Auth(val wire: String) { PASSWORD("password"), DEVICE_KEY("deviceKey") }
-
 data class HostStatus(
     val state: HostState,
     val attempt: Int?,
@@ -72,26 +70,6 @@ data class Machine(
     /** A record whose connection stopped at a changed or unknown host key. */
     val keyIssue: HostKeyIssue? get() = records.firstNotNullOfOrNull { it.status.hostKey }
 }
-
-data class Fingerprint(val host: String, val port: Int, val display: String, val printCommand: String)
-data class FoundServer(
-    val kind: String, val name: String, val running: Boolean, val version: String?,
-    val checked: Boolean, val alreadyOn: Boolean,
-)
-data class MissingServer(val kind: String, val note: String?)
-data class Failure(val summary: String, val message: String, val signInURL: String? = null)
-
-enum class OnboardingStep { IDLE, CONNECTING, TRUST, DECLINED, SERVERS, FAILED, SAVED, CLOSED }
-
-data class Onboarding(
-    val step: OnboardingStep,
-    val address: String?,
-    val hostId: String?,
-    val fingerprint: Fingerprint?,
-    val servers: List<FoundServer>,
-    val missing: List<MissingServer>,
-    val failure: Failure?,
-)
 
 enum class AgentStatus { IDLE, WORKING, BLOCKED, DONE, ERROR, UNKNOWN }
 
@@ -520,23 +498,6 @@ object Parse {
             },
         )
     }
-
-    fun onboarding(o: JSONObject) = Onboarding(
-        step = wireEnum(o.str("step"), OnboardingStep.IDLE),
-        address = o.str("address"),
-        hostId = o.str("hostId"),
-        fingerprint = o.obj("fingerprint")?.let {
-            Fingerprint(it.optString("host"), it.optInt("port"), it.optString("display"), it.optString("printCommand"))
-        },
-        servers = o.optJSONArray("servers").items {
-            FoundServer(
-                it.optString("kind"), it.optString("name"), it.optBoolean("running"), it.str("version"),
-                it.optBoolean("checked"), it.optBoolean("alreadyOn"),
-            )
-        },
-        missing = o.optJSONArray("missing").items { MissingServer(it.optString("kind"), it.str("note")) },
-        failure = o.obj("failure")?.let { Failure(it.optString("summary"), it.optString("message"), it.str("signInURL")) },
-    )
 
     fun consoleHost(o: JSONObject): ConsoleHost {
         val hostId = o.getString("hostId")

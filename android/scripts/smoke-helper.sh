@@ -19,29 +19,6 @@ APK="${1:-$ANDROID_DIR/app/app/build/outputs/apk/release/app-release.apk}"
 NAME="Helper Box"
 CONTAINER="$(test_host_container systemd)"
 
-# add_named_host NAME: Add Host with the password, trusting the key, every
-# server on, named NAME.
-add_named_host() {
-  log "add host $HOST_ADDRESS:$HOST_PORT as $1"
-  tap "Hosts" 30
-  tap "Add Host"
-  fill field-address "$HOST_ADDRESS"
-  replace field-port "$HOST_PORT"
-  fill field-user heeler
-  tap "Password"
-  fill field-password heeler-pass
-  back
-  tap "Connect"
-  wait_for "Trust this Host?" 30 || fail "no trust prompt"
-  tap "Trust and Continue"
-  wait_for "~Add Host with" 40 || fail "no servers step"
-  check_all
-  fill field-name "$1"
-  hide_keyboard
-  tap "~Add Host with"
-  wait_for "$1" 30 || fail "$1 is not listed"
-}
-
 # status TEXT [SECONDS]: waits until the sheet's status capsule reads TEXT.
 status() {
   local deadline=$((SECONDS + ${2:-60}))
@@ -110,7 +87,7 @@ adb uninstall "$PACKAGE" >/dev/null 2>&1 || true
 adb install "$APK" >/dev/null || fail "install"
 adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
 
-add_named_host "$NAME"
+add_host "$NAME"
 
 log "Host detail lists the Helper as not installed and leads to its sheet"
 tap "$NAME"

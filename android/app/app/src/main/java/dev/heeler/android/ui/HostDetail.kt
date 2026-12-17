@@ -91,7 +91,8 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit)
         ServersSection(page, onServer = { nav.navigate(Routes.server(it)) }, onGuide = { guide = it }, onAddByName = { addingByName = true })
         page.savedMachines?.let { saved ->
             IosSection(saved.header, saved.footer, modifier = Modifier.testTag("host.savedMachines")) {
-                saved.rows.forEach { savedMachine(it) { id -> nav.navigate(Routes.host(id)) } }
+                val adding = saved.rows.any { it.state == "resolving" }
+                saved.rows.forEach { savedMachine(it, adding) { id -> nav.navigate(Routes.host(id)) } }
             }
         }
         RoutesSection(page)
@@ -227,14 +228,18 @@ private fun ServerRow(server: HostServerRow, onServer: (String) -> Unit) {
     }
 }
 
-/** Why the last look found nothing: what happened, and the rest behind Details. */
+/**
+ * Why the last look found nothing (iOS's `HostFailureCopy` card): what
+ * happened, and the rest behind Details, which close again when [attempt]
+ * changes. Tagged [tag], its parts `[tag].detail` and `[tag].toggleDetails`.
+ */
 @Composable
-private fun LookFailureRow(failure: LookFailure) {
+fun LookFailureRow(failure: LookFailure, tag: String = "host.lookFailure", attempt: Any? = failure.detail) {
     val ios = LocalIos.current
     val uri = LocalUriHandler.current
-    var expanded by rememberSaveable(failure.detail) { mutableStateOf(false) }
+    var expanded by rememberSaveable(attempt) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.testTag("host.lookFailure")) {
+        Row(Modifier.testTag(tag)) {
             Icon(Glyphs.ExclamationmarkTriangleFill, null, Modifier.padding(top = 1.dp).size(20.dp), tint = ios.orange)
             Spacer(Modifier.width(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -243,9 +248,9 @@ private fun LookFailureRow(failure: LookFailure) {
             }
         }
         failure.detail?.let { detail ->
-            if (expanded) Text(detail, style = IosType.footnote, color = ios.secondaryLabel, modifier = Modifier.testTag("host.lookFailure.detail"))
+            if (expanded) Text(detail, style = IosType.footnote, color = ios.secondaryLabel, modifier = Modifier.testTag("$tag.detail"))
             Row(
-                Modifier.clip(RoundedCornerShape(6.dp)).clickable { expanded = !expanded }.testTag("host.lookFailure.toggleDetails"),
+                Modifier.clip(RoundedCornerShape(6.dp)).clickable { expanded = !expanded }.testTag("$tag.toggleDetails"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(if (expanded) failure.hideDetails else failure.details, style = IosType.subheadline, color = ios.secondaryLabel)
@@ -262,18 +267,29 @@ private fun LookFailureRow(failure: LookFailure) {
     }
 }
 
-private fun IosSectionScope.savedMachine(saved: SavedMachineRow, onAdded: (String) -> Unit) = row {
+/** A machine saved in herdr: one added already opens its Host; Add reads it and opens Add Host through this one, one at a time. */
+private fun IosSectionScope.savedMachine(saved: SavedMachineRow, adding: Boolean, onAdded: (String) -> Unit) = row {
     val ios = LocalIos.current
     val added = saved.hostId
-    IosRowFrame(onClick = added?.let { id -> { onAdded(id) } }, tag = "host.savedMachine.${saved.state}.${saved.id}") {
+    val onClick = when {
+        added != null -> ({ onAdded(added) })
+        saved.state == "add" && !adding -> ({ AppState.send("hostDetail.addSavedMachine", JSONObject().put("machine", saved.id)) })
+        else -> null
+    }
+    IosRowFrame(onClick = onClick, tag = "host.savedMachine.${saved.state}.${saved.id}") {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(saved.title, style = IosType.body, color = if (saved.state == "blocked") ios.secondaryLabel else ios.label)
             Text(saved.subtitle, style = IosType.subheadline, color = ios.secondaryLabel, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        if (saved.state == "resolving") {
+            CircularProgressIndicator(Modifier.padding(start = 12.dp).size(18.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
+        }
         saved.trailing?.let {
-            // Adding one waits on Add Host taking a Jump Host route.
-            val ink = if (saved.state == "add") ios.tertiaryLabel else ios.secondaryLabel
-            Text(it, style = IosType.subheadline, fontWeight = if (saved.state == "add") FontWeight.Medium else FontWeight.Normal, color = ink, modifier = Modifier.padding(start = 12.dp))
+            val add = saved.state == "add"
+            Text(
+                it, style = IosType.subheadline, fontWeight = if (add) FontWeight.Medium else FontWeight.Normal,
+                color = if (!add) ios.secondaryLabel else if (adding) ios.tertiaryLabel else ios.accent, modifier = Modifier.padding(start = 12.dp),
+            )
         }
         if (added != null) {
             Spacer(Modifier.width(8.dp))

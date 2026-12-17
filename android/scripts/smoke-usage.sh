@@ -17,30 +17,6 @@ HERDR_PORT="$((2224 + ${HEELER_TEST_HOST_PORT_OFFSET:-0}))"
 TMUX_PORT="$((2222 + ${HEELER_TEST_HOST_PORT_OFFSET:-0}))"
 APK="${1:-$ANDROID_DIR/app/app/build/outputs/apk/release/app-release.apk}"
 
-# add_named_host PORT NAME: Add Host with the password, trusting the key,
-# every server on, named NAME.
-add_named_host() {
-  HOST_PORT="$1"
-  log "add host $HOST_ADDRESS:$HOST_PORT as $2"
-  tap "Hosts" 30
-  tap "Add Host"
-  fill field-address "$HOST_ADDRESS"
-  replace field-port "$HOST_PORT"
-  fill field-user heeler
-  tap "Password"
-  fill field-password heeler-pass
-  back
-  tap "Connect"
-  wait_for "Trust this Host?" 30 || fail "no trust prompt"
-  tap "Trust and Continue"
-  wait_for "~Add Host with" 40 || fail "no servers step"
-  check_all
-  fill field-name "$2"
-  hide_keyboard
-  tap "~Add Host with"
-  wait_for "$2" 30 || fail "$2 is not listed"
-}
-
 # scroll_to KEY: swipes the page up until KEY is on screen.
 scroll_to() {
   for _ in 1 2 3 4 5 6 7 8; do
@@ -73,8 +49,8 @@ tap "Usage" 30
 wait_for "Add a Host to read its Usage." 20 || fail "no empty state without Hosts"
 shot 01-no-hosts
 
-add_named_host "$HERDR_PORT" "Studio Mac"
-add_named_host "$TMUX_PORT" "Build Box"
+HOST_PORT="$HERDR_PORT" add_host "Studio Mac"
+HOST_PORT="$TMUX_PORT" add_host "Build Box"
 
 log "read Usage on All Hosts"
 tap "Usage"

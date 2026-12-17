@@ -352,4 +352,19 @@ struct BridgeFailureCopyTests {
         #expect(BridgeFailureCopy(failure, authMethod: .deviceKey).brief == "This Host rejected your Device Key.")
         #expect(BridgeFailureCopy(failure, authMethod: .deviceKey).detail == "Add the key on the Host.")
     }
+
+    @Test func addHostSaysWhatToDoAboutARejectedLoginInItsOwnWords() {
+        let summary = TransportError.authenticationFailed.presentation.summary
+        let failure = HostServerScanner.Failure(summary: summary, message: "Rejected. Add the key on the Host.")
+        let password = BridgeFailureCopy(failure, authMethod: .password, inWizard: true)
+        #expect(password == BridgeFailureCopy(
+            brief: "The Host rejected the username or password.", detail: "Check the username and password, then tap Try Again."))
+        let deviceKey = BridgeFailureCopy(failure, authMethod: .deviceKey, inWizard: true)
+        #expect(deviceKey.brief == "This Host rejected your Device Key.")
+        #expect(deviceKey.detail?.hasSuffix("or switch to Password, then tap Try Again.") == true)
+        let unreachable = HostServerScanner.Failure(
+            summary: "SSH unavailable", message: "Could not reach the Host over SSH. Check the address and port.")
+        #expect(BridgeFailureCopy(unreachable, authMethod: .password, inWizard: true) == BridgeFailureCopy(
+            brief: "Could not reach the Host over SSH.", detail: "Check the address and port."))
+    }
 }

@@ -174,12 +174,10 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 
 ### Hosts
 
+Add Host's commands (`onboarding.*`) are under "Add Host".
+
 | `cmd` | Arguments | Result |
 | --- | --- | --- |
-| `onboarding.start` | `address`, `username`, `port` (default 22), `auth` (`"password"`, `"deviceKey"` or `"rsaKey"`), `password` (with `"password"`), `name` (optional) | `{}`. Starts Add Host; progress comes as `onboarding` snapshots. Replaces an Add Host in progress. |
-| `onboarding.trust` | `accept` (bool) | `{}`. Answers the `trust` step. |
-| `onboarding.finish` | `servers` (optional array of `{"kind", "name"}`), `name` (optional: the Servers step's Name) | `{"hostId": "..."}`. Saves the Host with these servers on (default: the ones found running). |
-| `onboarding.cancel` | none | `{}`. Ends Add Host; a key trusted for a Host never saved is forgotten. |
 | `host.removal` | `hostId` | `{"confirmation": {"title", "message", "button"}}`: what to ask before `host.remove`, in iOS's words (the Hosts list's swipe and context menu). Removes nothing. |
 | `host.remove` | `hostId` | `{}`. Removes every record of the Host's machine, its password and its pinned key. |
 | `host.retry` | `hostId` | `{}`. Reconnects now. |
@@ -333,24 +331,6 @@ The Usage tab's view state, as iOS keeps it beside its page (`usage`, below).
   unknown host key adds `"hostKey": {"known": "SHA256:...", "presented": "SHA256:..."}`
   (`known` is null for an unknown key). Host detail's look meets the same key
   and offers to trust it (`keyReplacement`, `trust` in `hostDetail`).
-
-### `onboarding`
-
-```json
-{"type": "onboarding", "step": "trust", "address": "10.0.2.2",
- "fingerprint": {"host": "10.0.2.2", "port": 2222, "display": "SHA256:LOFZ...", "printCommand": "ssh-keygen -lf ..."}}
-{"type": "onboarding", "step": "servers",
- "servers": [{"kind": "tmux", "name": "", "running": true, "version": "3.5a", "checked": true, "alreadyOn": false}],
- "missing": [{"kind": "rex", "note": null}]}
-```
-
-`step` is one of `idle`, `connecting`, `trust` (show `fingerprint`, answer
-with `onboarding.trust`), `declined` (the user declined the key; nothing is
-saved), `servers` (the look finished; call `onboarding.finish`), `failed`
-(with `failure`: `summary` and `message`; start again to retry), `saved`
-(with `hostId`), or `closed`. After `onboarding.trust` accepts the key, the
-step goes back to `connecting` until the look finishes. A host already known
-by its key skips `trust`.
 
 ### `console`
 
@@ -841,12 +821,12 @@ ZeroTier, EasyTier and tailcat).
 | `overlay.signOut` | `networkId` | `{}`. Logs this device out of the tailnet and deletes its login; Hosts leave the network alone until the next `overlay.connect` or `overlay.signIn`. |
 | `overlay.refresh` | `networkId` (optional) | `{}`. Reads the nodes' status and peers now. Send every 2 s while a screen shows networks, as iOS polls. |
 
-A Host's route goes through a network when `onboarding.start` carries
-`overlayNetworkId` (a network's ID, or `""` for Direct, this device's own
-network), or Edit Host's route page picks one (see "Edit Host"). The address is then the machine's tailnet
-address or name. `hosts` entries carry `overlayNetworkId` and `networkName`
-(null for Direct), and an Add Host failure that needs a sign-in carries
-`failure.signInURL`.
+A Host's route goes through a network when its route page picks one, in
+Edit Host or Add Host's More Options, or when Add Host opens on a tailnet
+machine (`onboarding.open` with `network` and `peer`). The address is then the
+machine's tailnet address or name. `hosts` entries carry `overlayNetworkId`
+and `networkName` (null for Direct), and an Add Host failure that needs a
+sign-in carries `connect.failure.signIn`.
 
 ### `overlays`
 
@@ -904,6 +884,7 @@ Every command but `hostDetail.open` answers `refused` while no page is open.
 | `hostDetail.reconnect` | none | `{}`. Routes' Reconnect: the Host forgets its route and every Server dials again. |
 | `hostDetail.stopConnecting` | none | `{}`. Routes' Stop: every Server still dialing stops. |
 | `hostDetail.remove` | none | `{}` once the Host is gone (the snapshot's `page` is then null). Ask first with `remove.confirmation`. A failure comes as `alert`. |
+| `hostDetail.addSavedMachine` | `machine` (a `savedMachines` row's `id`) | `{}` once Swift read the machine's SSH config on the Host (the row's `state` is `resolving` meanwhile) and opened Add Host on a Host reached through this one as a Jump Host (see "Add Host"). Why it could not comes as `alert`. `notFound` for a machine not listed. |
 | `hostDetail.dismissAlert` | none | `{}`. The alert's button. |
 
 ### `hostDetail`
@@ -952,8 +933,9 @@ Every command but `hostDetail.open` answers `refused` while no page is open.
   open the Setup Guide on `guide`.
 - `savedMachines`: herdr's saved machines on the Host, when it has any.
   `state` `added` (the row opens that Host, `hostId`), `blocked` (dimmed: the
-  footer says why) or `add`. Adding one waits on Add Host taking a Jump Host
-  route; until then `add` rows show their `trailing` dimmed.
+  footer says why), `add` (the row sends `hostDetail.addSavedMachine`; none
+  does while another is `resolving`), or `resolving` (a spinner in place of
+  `trailing`).
 - `routes`: every route of the Host. `route` is the route's own fields, as
   the Host form edits them (`kind` `direct`, `overlay` or `jumpHost` picks
   iOS's icon and tint; `jump` when it uses a Jump Host). `tag` is In Use
@@ -972,8 +954,8 @@ Every command but `hostDetail.open` answers `refused` while no page is open.
 - `account`: `rows` of title and value, and `copyDeviceKey` (`title`,
   `copied`, `key`) for a Device Key login.
 - `trust`: a look met a key never trusted: an alert with `title`, `message`,
-  `trust` and `decline` for `hostDetail.trust`. `alert`: why a switch or a
-  removal failed, with its one `button`.
+  `trust` and `decline` for `hostDetail.trust`. `alert`: why a switch, a
+  removal or a saved machine failed, with its one `button`.
 
 ### Setup Guide
 
@@ -992,8 +974,9 @@ Every command but `hostDetail.open` answers `refused` while no page is open.
 `pages` has one page per backend and platform, so the two segmented pickers
 switch without asking again. A page is `unsupported` (an info notice in place
 of steps), or its `steps` (each item a `link` or a `command` block),
-under the green `connected` line when `connected` was asked for. Without
-`connected` (Add Host's guide), the last step adds the Host and pages with
+under the green `connected` line when `connected` was asked for (Host
+detail's missing Servers, and Add Host's Set One Up, as iOS opens both).
+Without `connected`, the last step adds the Host and pages with
 `addsManually` show `addManually` under them.
 
 ## Host Helper
@@ -1221,6 +1204,101 @@ badge on the Hosts list, are not on Android yet.
   (`updates.update`) and Copy Details (`copy`, `copied`, what it copies in
   `details`). An item no longer listed shows `removed`.
 
+## Add Host
+
+Add Host is iOS's `NewHostWizardView` over HeelerKit's `NewHostWizard`, a
+sheet of three steps: Connect (Address, User, More Options, Authentication,
+and why the last attempt failed), Trust (the key's fingerprint), Servers
+(what a look found, checked to turn on, the Name, herdr's saved machines).
+Swift holds the wizard and its draft and writes every word; the sheet shows
+while it has one open, over whichever screen opened it. Nothing reaches the
+catalog before the last step, unless the user picks Save Without Connecting.
+More Options is the first route's page (`BridgeRouteFields`, as Edit Host's),
+with Find on Local Network, Choose from Tailnet… and Add Overlay Network….
+Left out, as Android has none of them: the SSH Certificate picker, and Scan
+to Pair's Add Host on a paired machine.
+
+| Piece | Where |
+| --- | --- |
+| Swift | `HeelerAndroid/BridgeNewHost.swift`; Authentication in `BridgeAuthentication.swift`, shared with Edit Host |
+| Kotlin | `core/NewHostModel.kt`, `ui/NewHost.kt`, `ui/HostAuthentication.kt`, `ui/HostRouteFields.kt`, on the shared list kit `ui/IosForm.kt` |
+
+### Commands
+
+Every command but `onboarding.open` answers `refused` while no Add Host is
+open. A button in the snapshot names its command: send `onboarding.<command>`.
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `onboarding.open` | `network` and `peer` (optional: a tailnet machine from `overlays`' `machines`) | `{}`. Opens Add Host on a blank draft, or on the machine's address and name routed through the network, as iOS's Add Host… on a peer. Closes one already open. Host detail's `hostDetail.addSavedMachine` opens one too. |
+| `onboarding.close` | none | `{}`. Cancel, or the sheet swiped away: a key trusted for a Host never saved is forgotten. |
+| `onboarding.set` | `field` (`address`, `user`, `password`, `auth`, `name`), `value` | `{}`. |
+| `onboarding.setRoute` | `field` (`address`, `port`, `jumpAddress`, `jumpPort`, `jumpUser`, `network`), `value` | `{}`. More Options: the first route. |
+| `onboarding.findLocal` | none | `{}`. Opens Find on Local Network for the first route (`localNetwork`). |
+| `onboarding.choosePeer` | none | `{}`. Opens Choose from Tailnet… for the first route's network (`overlayPeers`). |
+| `onboarding.retryKey` | none | `{}`. Try Again on `keyProblem`. |
+| `onboarding.replaceKey` | none | `{}`. Replace RSA Key, after its `confirmation`. A failure comes as `alert`. |
+| `onboarding.connect` | none | `{}`. Connect, or Try Again: the look runs on, through Trust to Servers, or back to Connect with `failure`. `refused` while the draft cannot connect. |
+| `onboarding.trust` | none | `{}`. Trust and Continue. `refused` when no key waits. |
+| `onboarding.decline` | none | `{}`. Don't Trust: Add Host closes. |
+| `onboarding.back` | none | `{}`. Back from Trust: the attempt ends, the form is as it was. |
+| `onboarding.toggle` | `kind`, `name` (a Servers row's) | `{}`. Checks or unchecks the Server. `refused` for one on already. |
+| `onboarding.scanAgain` | none | `{}`. Scan Again, when no Server was found. |
+| `onboarding.finish` | none | `{"hostId": "..."}` once the Host is saved with the checked Servers on (or Save Without Connecting, or Done / Turn On for a Host in the catalog); Add Host then closes, unless a Server did not turn on, which comes as `alert`. `failed` when nothing could be saved. |
+| `onboarding.dismissAlert` | none | `{}`. The alert's button; after a save, Add Host closes. |
+
+### `onboarding`
+
+```json
+{"type": "onboarding",
+ "wizard": {"id": "...", "title": "New Host", "step": "connect",
+  "steps": {"current": 0, "titles": ["Connect", "Trust", "Servers"], "label": "Step 1 of 3, Connect"},
+  "leading": {"title": "Cancel", "command": "close", "enabled": true, "busy": false}, "dismissible": true,
+  "keyboard": {"title": "Connect", "command": "connect", "enabled": true, "busy": false},
+  "primary": {"title": "Connect", "command": "connect", "enabled": true, "busy": false}, "secondary": null, "fills": 0,
+  "connect": {"failure": null,
+   "address": {"header": "Address", "address": {"value": "127.0.0.1", "placeholder": "Address"},
+    "findLocal": "Find on Local Network", "user": {"value": "heeler", "placeholder": "User"},
+    "moreOptions": "More Options", "footer": "Port 2722. Add a Jump Host or an overlay network under More Options."},
+   "auth": {"header": "Authentication", "method": "password", "methods": [], "password": "Password"}, "enabled": true},
+  "trust": null, "servers": null,
+  "moreOptions": {"title": "Route 1", "fields": {"networkLeads": false, "address": {}, "jump": {}, "network": {}}},
+  "alert": null}}
+```
+
+- `wizard` is null while no Add Host is open: the sheet goes.
+- `step`: `connect`, `trust` or `servers`, with that step's section
+  (`connect`, `trust`, `servers`). `steps` draws the indicator (bars in the
+  tint up to `current`) and `label` is what TalkBack reads.
+- `leading` is Cancel (`close`) or, on Trust, Back (`back`). `dismissible`:
+  a swipe may close the sheet (on Connect, while not connecting).
+- `primary` and `secondary` are the bottom bar's buttons: Connect (busy while
+  connecting), Try Again and Save Without Connecting, Trust and Continue and
+  Don't Trust (Looking for servers…, busy, once trusted), Add Host with N
+  Servers or Add Host Without Servers, Scan Again. `keyboard` takes the bar's
+  place as a toolbar capsule while the keyboard is up (Connect or Try Again,
+  Save), as iOS does.
+- `connect.failure`: why the last attempt failed (`summary`, `brief`, and
+  `detail` behind `details` / `hideDetails`), in Add Host's words for a
+  rejected login; `copyDeviceKey` (`title`, `copied`, `text`) and
+  `switchToPassword` for a rejected key, `signIn` for an Overlay Network
+  waiting on a sign-in. `connect.auth` is Authentication as in `hostForm`.
+  Text fields read their values again when `fills` changes; `enabled` is
+  false while connecting.
+- `trust`: the hero (`title`, `message`), the `fingerprint` under `header`,
+  the `command` that prints it (`copy`, then `copied`), the `footer`.
+- `servers`: `header` (Servers on the address), `rows` (`kind`, `name`,
+  `title`, `subtitle`, `checked`, `alreadyOn` greyed and fixed on a Host in
+  the catalog) and `footer`; with none found, `empty` (`title`, `detail`) and
+  `setUp` (`header`, rows of `title`, `note` and a `guide` opening
+  `host.setupGuide` with `connected`, `footer`). `name` (`header`, `field`)
+  for a new Host. `savedMachines` (`header`, rows of `title` and `subtitle`,
+  `footer`) when herdr saved machines on it.
+- `moreOptions`: the first route's page (`title`, `fields` as a `hostForm`
+  page's).
+- `alert`: why saving stopped (Could Not Finish) or Replace RSA Key failed,
+  with its one `button`.
+
 ## Edit Host
 
 Edit Host is iOS's `HostFormView`, a sheet over Host detail or the Hosts
@@ -1240,8 +1318,8 @@ new network becomes the route's).
 
 | Piece | Where |
 | --- | --- |
-| Swift | `HeelerAndroid/BridgeHostForm.swift`, `BridgeRouteFields.swift`, `BridgeLocalNetwork.swift`, `BridgeOverlayPeers.swift` |
-| Kotlin | `core/HostFormModel.kt`, `core/Bonjour.kt`, `ui/EditHost.kt`, `ui/HostRouteFields.kt`, on the shared list kit `ui/IosForm.kt` |
+| Swift | `HeelerAndroid/BridgeHostForm.swift`, `BridgeAuthentication.swift`, `BridgeRouteFields.swift`, `BridgeLocalNetwork.swift`, `BridgeOverlayPeers.swift` |
+| Kotlin | `core/HostFormModel.kt`, `core/Bonjour.kt`, `ui/EditHost.kt`, `ui/HostAuthentication.kt`, `ui/HostRouteFields.kt`, on the shared list kit `ui/IosForm.kt` |
 
 ### Commands
 

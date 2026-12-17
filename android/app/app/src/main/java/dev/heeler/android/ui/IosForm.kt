@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +50,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,6 +63,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -298,21 +302,35 @@ fun RowScope.IosHeaderButton(title: String, enabled: Boolean = true, tag: String
     ) { Text(title, style = IosType.subheadline, color = if (enabled) ios.accent else ios.tertiaryLabel) }
 }
 
-/** A prominent capsule button at large control size: white words on the tint, a spinner after them while [busy]. */
+/**
+ * A prominent capsule button at large control size: white words on the
+ * tint, a spinner beside them while [busy], before them when [spinnerFirst].
+ * [weight] is the title's: a glass prominent button's is regular.
+ */
 @Composable
-fun IosProminentButton(title: String, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false, tag: String? = null, onClick: () -> Unit) {
+fun IosProminentButton(
+    title: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    spinnerFirst: Boolean = false,
+    weight: FontWeight = FontWeight.SemiBold,
+    tag: String? = null,
+    onClick: () -> Unit,
+) {
     val ios = LocalIos.current
+    val spinner: @Composable () -> Unit = {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = if (enabled) Color.White else ios.secondaryLabel)
+    }
     Row(
         modifier.fillMaxWidth().height(50.dp).clip(CircleShape).background(if (enabled) ios.accent else ios.tertiaryFill)
             .clickable(enabled = enabled, onClick = onClick).let { if (tag != null) it.testTag(tag) else it },
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = IosType.headline, color = if (enabled) Color.White else ios.tertiaryLabel)
-        if (busy) {
-            Spacer(Modifier.width(8.dp))
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = if (enabled) Color.White else ios.secondaryLabel)
-        }
+        if (busy && spinnerFirst) spinner()
+        Text(title, style = IosType.headline, fontWeight = weight, color = if (enabled) Color.White else ios.tertiaryLabel)
+        if (busy && !spinnerFirst) spinner()
     }
 }
 
@@ -394,7 +412,12 @@ fun IosSectionScope.toggleRow(title: String, checked: Boolean, enabled: Boolean 
     }
 }
 
-/** A Form's TextField: the placeholder in place of a title; a [KeyboardType.Password] one is a SecureField. */
+/**
+ * A Form's TextField: the placeholder in place of a title; a
+ * [KeyboardType.Password] one is a SecureField. [imeAction] names the
+ * keyboard's action key, which runs [onSubmit]; [trailing] sits at the
+ * row's end, as a button beside the field.
+ */
 fun IosSectionScope.textFieldRow(
     value: String,
     onValue: (String) -> Unit,
@@ -402,16 +425,23 @@ fun IosSectionScope.textFieldRow(
     enabled: Boolean = true,
     tag: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
+    focus: FocusRequester? = null,
+    imeAction: ImeAction = ImeAction.Default,
+    onSubmit: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) = row {
     val ios = LocalIos.current
     IosRowFrame {
         BasicTextField(
             value, onValue, singleLine = true, enabled = enabled,
-            textStyle = IosType.body.copy(color = ios.label), cursorBrush = SolidColor(ios.accent),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = keyboardType),
-            // SecureField: dots in place of the password.
-            visualTransformation = if (keyboardType == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
-            modifier = Modifier.weight(1f).let { if (tag != null) it.testTag(tag) else it },
+            textStyle = IosType.body.copy(color = if (enabled) ios.label else ios.secondaryLabel), cursorBrush = SolidColor(ios.accent),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = keyboardType, imeAction = imeAction,
+            ),
+            keyboardActions = KeyboardActions(onAny = { onSubmit?.invoke() }),
+            // SecureField: its round dots in place of the password.
+            visualTransformation = if (keyboardType == KeyboardType.Password) PasswordVisualTransformation('\u25CF') else VisualTransformation.None,
+            modifier = Modifier.weight(1f).let { if (focus != null) it.focusRequester(focus) else it }.let { if (tag != null) it.testTag(tag) else it },
             decorationBox = { field ->
                 Box {
                     if (value.isEmpty()) Text(placeholder, style = IosType.body, color = ios.tertiaryLabel, maxLines = 1)
@@ -419,6 +449,7 @@ fun IosSectionScope.textFieldRow(
                 }
             },
         )
+        trailing?.invoke()
     }
 }
 
@@ -484,7 +515,14 @@ fun IosSwitch(checked: Boolean, enabled: Boolean = true, description: String? = 
 
 /** A segmented Picker: a capsule track, the choice on a raised capsule. */
 @Composable
-fun IosSegmented(choices: List<Pair<String, String>>, selected: String, modifier: Modifier = Modifier, tag: String? = null, onSelect: (String) -> Unit) {
+fun IosSegmented(
+    choices: List<Pair<String, String>>,
+    selected: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tag: String? = null,
+    onSelect: (String) -> Unit,
+) {
     val ios = LocalIos.current
     Row(
         modifier.fillMaxWidth().height(32.dp).clip(CircleShape).background(ios.tertiaryFill).padding(2.dp)
@@ -495,12 +533,12 @@ fun IosSegmented(choices: List<Pair<String, String>>, selected: String, modifier
             Box(
                 Modifier.weight(1f).fillMaxSize()
                     .let { if (chosen) it.shadow(1.dp, CircleShape).clip(CircleShape).background(if (ios.dark) Color(0xFF636366) else Color.White) else it.clip(CircleShape) }
-                    .clickable { onSelect(id) }.testTag("segment-$id"),
+                    .clickable(enabled = enabled) { onSelect(id) }.testTag("segment-$id"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     title, style = IosType.subheadline, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
-                    color = ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (enabled) ios.label else ios.tertiaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }

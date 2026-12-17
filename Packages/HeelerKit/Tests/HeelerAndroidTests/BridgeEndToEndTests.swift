@@ -70,32 +70,56 @@ struct BridgeEndToEndTests {
 
     /// Declining the host key ends Add Host with nothing saved or pinned.
     private func declinedKeySavesNothing(_ bridge: BridgeHarness, _ host: TestHost) async throws {
-        try await bridge.call("onboarding.start", start(host))
-        let trust = try await bridge.latest("onboarding") { $0["step"] as? String == "trust" }
-        #expect(trust[path: "fingerprint", "display"] as? String == host.hostKey)
-        try await bridge.call("onboarding.trust", ["accept": false])
-        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "declined" }
-        try await bridge.call("onboarding.cancel")
-        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "closed" }
+        try await bridge.fillAddHost(host)
+        let connect = try await bridge.wizard { $0[path: "connect", "address", "footer"] as? String == "Port \(host.port). Add a Jump Host or an overlay network under More Options." }
+        #expect(connect[path: "steps", "label"] as? String == "Step 1 of 3, Connect")
+        #expect(connect[path: "leading", "command"] as? String == "close")
+        #expect(connect[path: "primary", "title"] as? String == "Connect")
+        #expect(connect[path: "primary", "enabled"] as? Bool == true)
+        #expect(connect[path: "moreOptions", "fields", "address", "port", "value"] as? String == String(host.port))
+        try await bridge.call("onboarding.connect")
+        let trust = try await bridge.wizard { $0["step"] as? String == "trust" }
+        #expect(trust[path: "trust", "fingerprint"] as? String == host.hostKey)
+        #expect(trust[path: "leading", "title"] as? String == "Back")
+        #expect(trust[path: "secondary", "title"] as? String == "Don't Trust")
+        #expect(trust["dismissible"] as? Bool == false)
+        try await bridge.call("onboarding.decline")
+        _ = try await bridge.latest("onboarding") { ($0["wizard"] as? JSON) == nil }
         let finish = try await bridge.reply("onboarding.finish")
         #expect(finish["ok"] as? Bool == false)
         #expect(try await bridge.latest("hosts").objects("hosts").isEmpty)
     }
 
-    /// Add Host with a password: the key is shown, trusted, the host's server
-    /// found, and the saved Host connects.
+    /// Add Host as a user goes through it: a wrong password first, which the
+    /// Connect step explains in Add Host's words, then the right one. The key
+    /// is asked about once, the host's server found and checked, and the
+    /// saved Host connects.
     private func addHost(_ bridge: BridgeHarness, _ host: TestHost) async throws -> String {
-        try await bridge.call("onboarding.start", start(host))
-        let trust = try await bridge.latest("onboarding") { $0["step"] as? String == "trust" }
-        #expect(trust[path: "fingerprint", "display"] as? String == host.hostKey)
-        try await bridge.call("onboarding.trust", ["accept": true])
-        let servers = try await bridge.latest("onboarding") { $0["step"] as? String == "servers" }
-        let server = try #require(servers.objects("servers").first { $0["kind"] as? String == host.backend.serverKind })
-        #expect(server["running"] as? Bool == true)
+        try await bridge.fillAddHost(host, password: "wrong")
+        try await bridge.call("onboarding.connect")
+        _ = try await bridge.wizard { $0["step"] as? String == "trust" }
+        try await bridge.call("onboarding.trust")
+        let failed = try await bridge.wizard { $0[path: "connect", "failure"] != nil }
+        #expect(failed[path: "connect", "failure", "brief"] as? String == "The Host rejected the username or password.")
+        #expect(failed[path: "connect", "failure", "detail"] as? String == "Check the username and password, then tap Try Again.")
+        #expect(failed[path: "connect", "failure", "switchToPassword"] == nil)
+        #expect(failed[path: "primary", "title"] as? String == "Try Again")
+        #expect(failed[path: "secondary", "title"] as? String == "Save Without Connecting")
+        try await bridge.call("onboarding.set", ["field": "password", "value": host.password])
+        try await bridge.call("onboarding.connect")
+        let servers = try await bridge.wizard { $0["step"] as? String == "servers" }
+        #expect(servers[path: "servers", "header"] as? String == "Servers on \(host.address)")
+        let server = try #require(bridge.foundServers(servers).first { $0["kind"] as? String == host.backend.serverKind })
+        #expect((server["subtitle"] as? String)?.hasPrefix("Running") == true)
         #expect(server["checked"] as? Bool == true)
-        let saved = try await bridge.call("onboarding.finish")
-        let hostID = try #require(saved["hostId"] as? String)
-        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "saved" && $0["hostId"] as? String == hostID }
+        #expect(servers[path: "primary", "title"] as? String == "Add Host with 1 Server")
+        let key: JSON = ["kind": server["kind"] ?? "", "name": server["name"] ?? ""]
+        try await bridge.call("onboarding.toggle", key)
+        _ = try await bridge.wizard { $0[path: "primary", "title"] as? String == "Add Host Without Servers" }
+        try await bridge.call("onboarding.toggle", key)
+        _ = try await bridge.wizard { $0[path: "primary", "title"] as? String == "Add Host with 1 Server" }
+        let hostID = try #require(try await bridge.call("onboarding.finish")["hostId"] as? String)
+        _ = try await bridge.latest("onboarding") { ($0["wizard"] as? JSON) == nil }
 
         let hosts = try await bridge.latest("hosts") { snapshot in
             snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID && $0[path: "status", "state"] as? String == "connected" }
@@ -190,6 +214,10 @@ struct BridgeEndToEndTests {
         let windows = try #require(guide.objects("pages").first { $0["backend"] as? String == "tmux" && $0["platform"] as? String == "windows" })
         #expect(windows[path: "unsupported", "title"] as? String == "Tmux is not supported on native Windows")
         #expect(guide["addManually"] == nil)
+
+        // The test hosts save no herdr machines: Add has nothing to read.
+        let saved = try await bridge.reply("hostDetail.addSavedMachine", ["machine": "none"])
+        #expect(saved[path: "error", "code"] as? String == "notFound")
 
         try await bridge.call("hostDetail.close")
         _ = try await bridge.latest("hostDetail") { $0["hostId"] == nil }
@@ -436,7 +464,7 @@ struct BridgeEndToEndTests {
         _ = try await bridge.any("hosts", since: start) { snapshot in
             snapshot.objects("hosts").contains { $0["hostId"] as? String == hostID }
         }
-        _ = try await bridge.any("onboarding", since: start) { $0["step"] as? String == "saved" }
+        _ = try await bridge.any("onboarding", since: start) { ($0["wizard"] as? JSON) == nil }
     }
 
     /// Rename the Host, then remove it: the catalog empties and its key is
@@ -451,9 +479,10 @@ struct BridgeEndToEndTests {
         _ = try await bridge.latest("hosts") { $0.objects("hosts").isEmpty }
         _ = try await bridge.latest("console") { $0.objects("hosts").isEmpty }
 
-        try await bridge.call("onboarding.start", start(host))
-        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "trust" }
-        try await bridge.call("onboarding.cancel")
+        try await bridge.fillAddHost(host)
+        try await bridge.call("onboarding.connect")
+        _ = try await bridge.wizard { $0["step"] as? String == "trust" }
+        try await bridge.call("onboarding.close")
     }
 
     /// A Host with every server found turned on, one of them not running
@@ -461,12 +490,19 @@ struct BridgeEndToEndTests {
     /// the Host connected, as on iOS (ADR 0058), and the other keeps its own
     /// state.
     private func aStoppedServerLeavesItsHostConnected(_ bridge: BridgeHarness, _ host: TestHost) async throws {
-        try await bridge.call("onboarding.start", start(host))
-        _ = try await bridge.latest("onboarding") { $0["step"] as? String == "trust" }
-        try await bridge.call("onboarding.trust", ["accept": true])
-        let found = try await bridge.latest("onboarding") { $0["step"] as? String == "servers" }.objects("servers")
-        let stopped = found.filter { $0["running"] as? Bool == false }
-        try await bridge.call("onboarding.finish", ["servers": found.map { ["kind": $0["kind"] ?? "", "name": $0["name"] ?? ""] }])
+        try await bridge.fillAddHost(host)
+        try await bridge.call("onboarding.connect")
+        _ = try await bridge.wizard { $0["step"] as? String == "trust" }
+        try await bridge.call("onboarding.trust")
+        let found = bridge.foundServers(try await bridge.wizard { $0["step"] as? String == "servers" })
+        // A Server that is not running starts unchecked.
+        let stopped = found.filter { $0["checked"] as? Bool == false }
+        #expect(stopped.allSatisfy { ($0["subtitle"] as? String)?.hasPrefix("Not running") == true })
+        for server in stopped {
+            try await bridge.call("onboarding.toggle", ["kind": server["kind"] ?? "", "name": server["name"] ?? ""])
+        }
+        _ = try await bridge.wizard { $0[path: "primary", "title"] as? String == (found.count == 1 ? "Add Host with 1 Server" : "Add Host with \(found.count) Servers") }
+        try await bridge.call("onboarding.finish")
         let hosts = try await bridge.latest("hosts") { snapshot in
             snapshot.objects("machines").contains { machine in
                 machine["group"] as? String == "connected"
@@ -499,10 +535,6 @@ struct BridgeEndToEndTests {
         try await bridge.call("hostDetail.serverOn", ["kind": kind, "name": off["name"] ?? ""])
         _ = try await bridge.latest("hostDetail") { row($0)?["on"] as? Bool == true && row($0)?["hostId"] != nil }
         try await bridge.call("hostDetail.close")
-    }
-
-    private func start(_ host: TestHost) -> JSON {
-        ["address": host.address, "port": host.port, "username": host.username, "auth": "password", "password": host.password]
     }
 
     // MARK: b. Console

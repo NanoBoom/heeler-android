@@ -31,7 +31,9 @@ final class BridgeHostDetail {
     var turningOn: Set<HostServerKey> = []
     /// Servers whose Reconnect press is still being served.
     var manualReconnects: Set<Host.ID> = []
-    /// Why the last switch or removal failed.
+    /// The herdr saved machine being read for Add Host (`addSavedMachine`).
+    var resolvingSavedMachine: String?
+    /// Why the last switch, removal or saved machine failed.
     var alert: Alert?
 
     struct Alert: Equatable {
@@ -147,12 +149,34 @@ extension HeelerBridge {
                 core.removals.dismissError()
                 page.alert = .init(title: String(localized: "Could Not Remove Host"), message: message)
             }
+        case "hostDetail.addSavedMachine":
+            try await addSavedMachine(try BridgeWire.decode(SavedMachineReference.self, from: data).machine, page, machine, core)
         case "hostDetail.dismissAlert":
             page.alert = nil
         default:
             throw BridgeError.unknownCommand(command)
         }
         return done()
+    }
+
+    /// A herdr saved machine as a new Host reached through this one, as iOS's
+    /// Add on its row: Swift reads the machine's SSH config on the Host,
+    /// then opens Add Host on the draft it makes.
+    private func addSavedMachine(_ id: String, _ page: BridgeHostDetail, _ machine: HostMachine, _ core: Core) async throws {
+        guard page.resolvingSavedMachine == nil else { return }
+        let saved = page.scan?.savedMachines ?? HostServerDiscoveryStore.shared.savedMachines(on: machine.id)
+        guard let savedMachine = saved.first(where: { $0.id == id }) else { throw BridgeError.notFound("saved machine \(id)") }
+        page.resolvingSavedMachine = id
+        let result = await HerdrSavedMachineImporter.resolve(savedMachine, on: machine, dependencies: page.dependencies)
+        page.resolvingSavedMachine = nil
+        // Leaving the page drops the answer, as iOS cancels it.
+        guard page.isOpen, hostDetail === page else { return }
+        switch result {
+        case .success(let draft):
+            await openNewHost(prefill: draft.draft, preferredServer: draft.preferredServer, core)
+        case .failure(let error):
+            page.alert = .init(title: String(localized: "Could Not Add Machine"), message: error.message(sourceHostName: machine.name))
+        }
     }
 
     /// What iOS's Host detail and Server pages dial and report through, and
@@ -393,8 +417,7 @@ extension HeelerBridge {
                     "Heeler shows the Agents, Terminals and notifications of every server that is on. Switching one off changes nothing on \(machine.name). Servers it finds later arrive switched off."))
     }
 
-    /// The machines saved in herdr on the Host, as iOS lists them. Adding one
-    /// waits on Add Host taking a Jump Host route, so `add` rows only say so.
+    /// The machines saved in herdr on the Host, as iOS lists them.
     private func savedMachines(
         _ page: BridgeHostDetail, _ machine: HostMachine, _ core: Core
     ) -> HostDetailSnapshot.SavedMachines? {
@@ -419,10 +442,15 @@ extension HeelerBridge {
                 if !savedMachine.enabled { parts.append(String(localized: "Disabled")) }
                 let existing = HerdrSavedMachineImporter.matchingMachine(
                     for: savedMachine, on: machine, in: core.hostStore.machines)
+                let state =
+                    if existing != nil { "added" }
+                    else if block != nil { "blocked" }
+                    else if page.resolvingSavedMachine == savedMachine.id { "resolving" }
+                    else { "add" }
                 return .init(
                     id: savedMachine.id, title: savedMachine.displayName, subtitle: parts.joined(separator: " · "),
-                    state: existing != nil ? "added" : block != nil ? "blocked" : "add",
-                    trailing: existing != nil ? String(localized: "Added") : block != nil ? nil : String(localized: "Add"),
+                    state: state,
+                    trailing: existing != nil ? String(localized: "Added") : state == "add" ? String(localized: "Add") : nil,
                     hostId: existing?.representative.id.uuidString)
             },
             footer: footer)
@@ -515,6 +543,10 @@ extension HeelerBridge {
 
     private struct TrustAnswer: Decodable {
         let accept: Bool
+    }
+
+    private struct SavedMachineReference: Decodable {
+        let machine: String
     }
 
     private struct ServerName: Decodable {
@@ -613,7 +645,7 @@ extension HeelerBridge {
                 let id: String
                 let title: String
                 let subtitle: String
-                /// `added`, `blocked` or `add`.
+                /// `added`, `blocked`, `add`, or `resolving` while Add reads it.
                 let state: String
                 let trailing: String?
                 let hostId: String?
@@ -804,26 +836,37 @@ struct BridgeHostRoute: Encodable {
     }
 }
 
-/// Why a look failed, split as Host detail shows it (iOS `HostFailureCopy`):
-/// a brief line, and the rest behind Details.
+/// Why a look failed, split as Host detail and Add Host show it (iOS
+/// `HostFailureCopy`): a brief line, and the rest behind Details. Add Host
+/// says what to do about a rejected login in its own words.
 struct BridgeFailureCopy: Equatable {
     let brief: String
     let detail: String?
 
-    init(_ failure: HostServerScanner.Failure, authMethod: Host.AuthMethod) {
+    init(_ failure: HostServerScanner.Failure, authMethod: Host.AuthMethod, inWizard: Bool = false) {
         let split = Self(splitting: failure.message)
-        guard failure.summary == TransportError.authenticationFailed.presentation.summary else {
+        guard Self.isAuthenticationFailure(failure) else {
             self = split
             return
         }
         switch authMethod {
         case .deviceKey:
-            self.init(brief: String(localized: "This Host rejected your Device Key."), detail: split.detail)
+            self.init(
+                brief: String(localized: "This Host rejected your Device Key."),
+                detail: inWizard
+                    ? String(localized: "Add this device's key to ~/.ssh/authorized_keys on the Host (or C:\\ProgramData\\ssh\\administrators_authorized_keys for an Administrator account on Windows), or switch to Password, then tap Try Again.")
+                    : split.detail)
         case .password:
-            self.init(brief: String(localized: "The Host rejected the username or password."), detail: split.detail)
+            self.init(
+                brief: String(localized: "The Host rejected the username or password."),
+                detail: inWizard ? String(localized: "Check the username and password, then tap Try Again.") : split.detail)
         case .rsaKey:
             self = split
         }
+    }
+
+    static func isAuthenticationFailure(_ failure: HostServerScanner.Failure) -> Bool {
+        failure.summary == TransportError.authenticationFailed.presentation.summary
     }
 
     init(brief: String, detail: String?) {
