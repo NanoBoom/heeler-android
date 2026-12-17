@@ -75,10 +75,7 @@ add_network() {
   tap settings-overlays
   tap "Add Network"
   fill field-network-name "$1"
-  tap field-device-name
-  adb shell input keyevent KEYCODE_MOVE_END
-  for _ in $(seq 1 10); do adb shell input keyevent KEYCODE_DEL; done
-  type_text "heeler-android"
+  replace field-device-name "heeler-android"
   tap overlay-advanced
   fill field-control-url "$CONTROL_URL"
   [ -n "${2:-}" ] && fill field-auth-key "$2"

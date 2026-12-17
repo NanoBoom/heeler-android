@@ -104,6 +104,17 @@ fill() {
   type_text "$2"
 }
 
+# replace TAG TEXT: focuses the field tagged TAG, empties it and types TEXT.
+# The cursor lands where the tap does, at times before a default such as the
+# port's 22, where deleting backwards removes nothing: move to the end first.
+replace() {
+  tap "$1"
+  sleep 0.3
+  adb shell input keyevent KEYCODE_MOVE_END
+  for _ in $(seq 1 12); do adb shell input keyevent KEYCODE_DEL; done
+  type_text "$2"
+}
+
 back() { adb shell input keyevent KEYCODE_BACK; }
 
 # press KEY: waits for KEY, then long-presses its centre.
@@ -130,9 +141,7 @@ add_host() {
   tap "Hosts" 30
   tap "Add Host"
   fill field-address "$HOST_ADDRESS"
-  tap field-port
-  for _ in 1 2 3 4; do adb shell input keyevent KEYCODE_DEL; done
-  type_text "$HOST_PORT"
+  replace field-port "$HOST_PORT"
   fill field-user heeler
   tap "Password"
   fill field-password heeler-pass

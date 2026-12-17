@@ -25,9 +25,7 @@ add_named_host() {
   tap "Hosts" 30
   tap "Add Host"
   fill field-address "$HOST_ADDRESS"
-  tap field-port
-  for _ in 1 2 3 4; do adb shell input keyevent KEYCODE_DEL; done
-  type_text "$HOST_PORT"
+  replace field-port "$HOST_PORT"
   fill field-user heeler
   tap "Password"
   fill field-password heeler-pass
