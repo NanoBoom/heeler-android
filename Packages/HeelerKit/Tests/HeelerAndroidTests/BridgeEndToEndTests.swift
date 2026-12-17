@@ -206,14 +206,13 @@ struct BridgeEndToEndTests {
         #expect(scanned[path: "page", "servers", "looking"] as? Bool == false)
         #expect(scanned[path: "page", "servers", "action", "title"] as? String == "Scan Again")
 
-        let guide = try await bridge.call("host.setupGuide", ["connected": true])
+        let guide = try await bridge.call("host.setupGuide")
         #expect(guide.objects("pages").count == 12)
         let tmux = try #require(guide.objects("pages").first { $0["backend"] as? String == "tmux" && $0["platform"] as? String == "linux" })
         #expect(tmux["title"] as? String == "Set Up Tmux")
         #expect(tmux.objects("steps").map { $0["title"] as? String } == ["Install and Start Tmux", "Scan Again"])
         let windows = try #require(guide.objects("pages").first { $0["backend"] as? String == "tmux" && $0["platform"] as? String == "windows" })
         #expect(windows[path: "unsupported", "title"] as? String == "Tmux is not supported on native Windows")
-        #expect(guide["addManually"] == nil)
 
         // The test hosts save no herdr machines: Add has nothing to read.
         let saved = try await bridge.reply("hostDetail.addSavedMachine", ["machine": "none"])

@@ -184,7 +184,7 @@ Add Host's commands (`onboarding.*`) are under "Add Host".
 | `host.sort` | `order` (one of `sort.orders`) | `{}`. Sort Hosts: the Hosts list's order, kept as iOS keeps it. |
 | `host.listVisible` | `visible` (bool) | `{}`. Send `true` when the Hosts list shows and `false` when it leaves. While it shows and the app is in front, Swift reads each connected Host's CPU, memory and disk every 10 s (`metrics` in `hosts`) and looks once at each Host it reaches for Servers found since the last look, at most once an hour (`chips` with `found`), as iOS's list does. |
 | `host.seen` | `hostId` | `{}`. The user opened the Host: its found Servers stop showing as found, as iOS's Host detail marks them seen. |
-| `host.setupGuide` | `connected` (bool) | The Setup Guide (`HostSetupGuideView`), every backend and platform at once: see "Setup Guide" under "Host detail". |
+| `host.setupGuide` | none | The Setup Guide (`HostSetupGuideView`), every backend and platform at once: see "Setup Guide" under "Host detail". |
 
 ### Terminals
 
@@ -966,18 +966,18 @@ Every command but `hostDetail.open` answers `refused` while no page is open.
  "backends": [{"id": "herdrTUI", "title": "Herdr TUI"}], "platforms": [{"id": "macOS", "title": "macOS"}],
  "footer": "Heeler connects over SSH to a machine running Herdr TUI, Herdr Core, Tmux, or Rex.",
  "pages": [{"backend": "tmux", "platform": "linux", "title": "Set Up Tmux", "unsupported": null,
-   "connected": "SSH is already connected.", "addsManually": false,
+   "connected": "SSH is already connected.",
    "steps": [{"number": 1, "title": "Install and Start Tmux", "detail": "...", "items": [{"command": "tmux new -s main"}]}]}],
- "fullGuide": {"title": "Full Guide on GitHub", "url": "https://github.com/..."}, "addManually": null}
+ "fullGuide": {"title": "Full Guide on GitHub", "url": "https://github.com/..."}}
 ```
 
 `pages` has one page per backend and platform, so the two segmented pickers
 switch without asking again. A page is `unsupported` (an info notice in place
-of steps), or its `steps` (each item a `link` or a `command` block),
-under the green `connected` line when `connected` was asked for (Host
-detail's missing Servers, and Add Host's Set One Up, as iOS opens both).
-Without `connected`, the last step adds the Host and pages with
-`addsManually` show `addManually` under them.
+of steps), or its `steps` (each item a `link` or a `command` block)
+under the green `connected` line. Android opens the guide only where SSH
+works already (Host detail's missing Servers and Add Host's Set One Up), so
+it is always iOS's `alreadyConnected` guide; iOS's other one, from
+Settings, whose last step adds the Host, is not offered.
 
 ## Host Helper
 
@@ -1291,7 +1291,7 @@ open. A button in the snapshot names its command: send `onboarding.<command>`.
   `title`, `subtitle`, `checked`, `alreadyOn` greyed and fixed on a Host in
   the catalog) and `footer`; with none found, `empty` (`title`, `detail`) and
   `setUp` (`header`, rows of `title`, `note` and a `guide` opening
-  `host.setupGuide` with `connected`, `footer`). `name` (`header`, `field`)
+  `host.setupGuide`, `footer`). `name` (`header`, `field`)
   for a new Host. `savedMachines` (`header`, rows of `title` and `subtitle`,
   `footer`) when herdr saved machines on it.
 - `moreOptions`: the first route's page (`title`, `fields` as a `hostForm`

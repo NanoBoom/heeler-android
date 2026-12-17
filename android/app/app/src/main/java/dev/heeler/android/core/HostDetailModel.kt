@@ -293,7 +293,6 @@ data class SetupGuidePage(
     val unsupportedDetail: String?,
     val connected: String?,
     val steps: List<SetupGuideStep>,
-    val addsManually: Boolean,
 )
 
 data class SetupGuide(
@@ -304,7 +303,6 @@ data class SetupGuide(
     val pages: List<SetupGuidePage>,
     val fullGuideTitle: String?,
     val fullGuideUrl: String?,
-    val addManually: String?,
 ) {
     fun page(backend: String, platform: String) = pages.firstOrNull { it.backend == backend && it.platform == platform }
 
@@ -330,12 +328,10 @@ data class SetupGuide(
                                 },
                             )
                         },
-                        p.optBoolean("addsManually"),
                     )
                 },
                 fullGuideTitle = fullGuide?.str("title"),
                 fullGuideUrl = fullGuide?.str("url"),
-                addManually = o.str("addManually"),
             )
         }
     }

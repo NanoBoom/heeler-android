@@ -145,7 +145,7 @@ private fun AddHostSheet(wizard: NewHostWizard) {
             AppState.send("onboarding.setRoute", JSONObject().put("field", "network").put("value", network))
         }
     }
-    guide?.let { link -> SetupGuideSheet(connected = true, backend = link.backend, platform = link.platform) { guide = null } }
+    guide?.let { link -> SetupGuideSheet(backend = link.backend, platform = link.platform) { guide = null } }
     wizard.alert?.let { alert ->
         IosAlert(alert.title, alert.message, listOf(AlertButton(alert.button, cancel = true)), onDismiss = { AppState.send("onboarding.dismissAlert") })
     }

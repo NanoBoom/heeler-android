@@ -107,7 +107,7 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit)
         AccountSection(page)
         IosSection { destructiveRow(page.remove, tag = "host.remove") { confirmingRemoval = true } }
     }
-    guide?.let { link -> SetupGuideSheet(connected = true, backend = link.backend, platform = link.platform) { guide = null } }
+    guide?.let { link -> SetupGuideSheet(backend = link.backend, platform = link.platform) { guide = null } }
     if (addingByName) AddByNameSheetView(page.addByName) { addingByName = false }
     if (editing) EditHostSheet(page.recordId) { editing = false }
     updatesItem?.let { item -> HostUpdatesSheet(opening = item) { updatesItem = null } }

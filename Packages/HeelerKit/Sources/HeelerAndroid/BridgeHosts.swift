@@ -46,8 +46,7 @@ extension HeelerBridge {
                 HostServerDiscoveryStore.shared.markShown(on: machine.id)
             }
         case "host.setupGuide":
-            let connected = try BridgeWire.decode(SetupGuideRequest.self, from: data).connected
-            return BridgeWire.encode(BridgeSetupGuide.guide(connected: connected))
+            return BridgeWire.encode(BridgeSetupGuide.guide())
         default:
             throw BridgeError.unknownCommand(command)
         }
@@ -187,9 +186,6 @@ extension HeelerBridge {
         let hostId: String
     }
 
-    private struct SetupGuideRequest: Decodable {
-        let connected: Bool
-    }
 
     private struct ListVisible: Decodable {
         let visible: Bool

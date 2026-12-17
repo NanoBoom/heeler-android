@@ -37,17 +37,17 @@ import org.json.JSONObject
 
 /**
  * The Setup Guide (HostSetupGuideView) as a sheet: a backend and a platform,
- * then the steps for them. [connected]: opened from Host detail for a Server
- * a look did not find, with SSH working already.
+ * then the steps for them, SSH working already (Host detail's missing
+ * Servers and Add Host's Set One Up).
  */
 @Composable
-fun SetupGuideSheet(connected: Boolean, backend: String, platform: String, onClose: () -> Unit) {
+fun SetupGuideSheet(backend: String, platform: String, onClose: () -> Unit) {
     var guide by remember { mutableStateOf<SetupGuide?>(null) }
     var backendChoice by remember { mutableStateOf(backend) }
     var platformChoice by remember { mutableStateOf(platform) }
-    LaunchedEffect(connected) {
+    LaunchedEffect(Unit) {
         guide = try {
-            SetupGuide.parse(AppState.request("host.setupGuide", JSONObject().put("connected", connected)))
+            SetupGuide.parse(AppState.request("host.setupGuide", JSONObject()))
         } catch (_: BridgeException) {
             null
         }

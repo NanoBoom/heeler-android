@@ -2,9 +2,9 @@ import Foundation
 import HeelerCore
 
 /// The Setup Guide (iOS `HostSetupGuideView`), every backend and platform
-/// at once, so its pickers switch without asking Swift again. `connected`:
-/// opened from Host detail for a Server a look did not find, SSH working
-/// already. Otherwise Add Host's guide, whose last step adds the Host.
+/// at once, so its pickers switch without asking Swift again. Both Android
+/// callers open it as iOS's `alreadyConnected` guide: Host detail for a
+/// Server a look did not find, and Add Host's Set One Up.
 enum BridgeSetupGuide {
     private static let backends: [(id: String, kind: ServerKind)] = [
         ("herdrTUI", .herdrTUI), ("herdrCore", .herdrCore), ("tmux", .tmux), ("rex", .rex),
@@ -20,7 +20,7 @@ enum BridgeSetupGuide {
         backends.first { $0.kind == kind }?.id
     }
 
-    static func guide(connected: Bool) -> Guide {
+    static func guide() -> Guide {
         Guide(
             title: String(localized: "Setup Guide"),
             done: String(localized: "Done"),
@@ -28,10 +28,9 @@ enum BridgeSetupGuide {
             platforms: platforms.map { Choice(id: $0, title: platformTitle($0)) },
             footer: String(localized: "Heeler connects over SSH to a machine running Herdr TUI, Herdr Core, Tmux, or Rex."),
             pages: backends.flatMap { backend in
-                platforms.map { page(backend.kind, backend.id, $0, connected: connected) }
+                platforms.map { page(backend.kind, backend.id, $0) }
             },
-            fullGuide: HostSetupGuide.url.map { Link(title: String(localized: "Full Guide on GitHub"), url: $0.absoluteString) },
-            addManually: connected ? nil : String(localized: "Add Manually"))
+            fullGuide: HostSetupGuide.url.map { Link(title: String(localized: "Full Guide on GitHub"), url: $0.absoluteString) })
     }
 
     private static func title(of kind: ServerKind) -> String {
@@ -46,32 +45,25 @@ enum BridgeSetupGuide {
         }
     }
 
-    private static func page(_ kind: ServerKind, _ backend: String, _ platform: String, connected: Bool) -> Page {
-        let title = connected ? String(localized: "Set Up \(title(of: kind))") : String(localized: "Setup Guide")
+    private static func page(_ kind: ServerKind, _ backend: String, _ platform: String) -> Page {
+        let title = String(localized: "Set Up \(title(of: kind))")
         if kind == .tmux, platform == "windows" {
             return Page(
                 backend: backend, platform: platform, title: title,
                 unsupported: Notice(
                     title: String(localized: "Tmux is not supported on native Windows"),
                     detail: String(localized: "Use Tmux on macOS, Linux, or inside WSL over SSH. On native Windows, pick Herdr TUI, Herdr Core, or Rex instead.")),
-                connected: nil, steps: [], addsManually: false)
-        }
-        if connected {
-            return Page(
-                backend: backend, platform: platform, title: title, unsupported: nil,
-                connected: String(localized: "SSH is already connected."),
-                steps: [
-                    install(kind, platform, number: 1),
-                    Step(
-                        number: 2, title: String(localized: "Scan Again"),
-                        detail: String(localized: "Return to Heeler and tap Scan Again to detect this server."), items: []),
-                ],
-                addsManually: false)
+                connected: nil, steps: [])
         }
         return Page(
-            backend: backend, platform: platform, title: title, unsupported: nil, connected: nil,
-            steps: [install(kind, platform, number: 1), ssh(platform, number: 2), connect(kind, platform, number: 3)],
-            addsManually: true)
+            backend: backend, platform: platform, title: title, unsupported: nil,
+            connected: String(localized: "SSH is already connected."),
+            steps: [
+                install(kind, platform, number: 1),
+                Step(
+                    number: 2, title: String(localized: "Scan Again"),
+                    detail: String(localized: "Return to Heeler and tap Scan Again to detect this server."), items: []),
+            ])
     }
 
     private static func install(_ kind: ServerKind, _ platform: String, number: Int) -> Step {
@@ -124,43 +116,6 @@ enum BridgeSetupGuide {
         }
     }
 
-    private static func ssh(_ platform: String, number: Int) -> Step {
-        switch platform {
-        case "linux":
-            Step(
-                number: number, title: String(localized: "Turn on SSH"),
-                detail: String(localized: "Make sure OpenSSH Server is installed and running."),
-                items: [.command("sudo systemctl enable --now ssh")])
-        case "windows":
-            Step(
-                number: number, title: String(localized: "Turn on OpenSSH Server"),
-                detail: String(localized: "Enable OpenSSH Server on Windows. For an Administrator account, put your Device Key in C:\\ProgramData\\ssh\\administrators_authorized_keys instead of ~/.ssh/authorized_keys."),
-                items: windowsGuide())
-        default:
-            Step(
-                number: number, title: String(localized: "Turn on SSH"),
-                detail: String(localized: "Turn on Remote Login in System Settings › General › Sharing."), items: [])
-        }
-    }
-
-    private static func connect(_ kind: ServerKind, _ platform: String, number: Int) -> Step {
-        if platform == "windows" {
-            return Step(
-                number: number, title: String(localized: "Add the Host"),
-                detail: String(localized: "Windows Hosts are added manually with their address and login."), items: [])
-        }
-        if kind == .herdrTUI {
-            return Step(
-                number: number, title: String(localized: "Pair or Add Manually"),
-                detail: String(localized: "Install the Heeler plugin and show a QR code while Herdr is open, or add the Host manually over SSH."),
-                items: [.command(HostSetupGuide.pluginInstallCommand), .command(HostSetupGuide.pairCommand)])
-        }
-        return Step(
-            number: number, title: String(localized: "Pair or Add Manually"),
-            detail: String(localized: "Show a QR code with Node 20 or newer, or add the Host manually with its SSH address and login."),
-            items: [.command(HostSetupGuide.machinePairCommand)])
-    }
-
     private static func windowsGuide() -> [Item] {
         HostSetupGuide.windowsGuideURL.map { [.link(String(localized: "Windows Setup Guide"), $0.absoluteString)] } ?? []
     }
@@ -176,8 +131,6 @@ enum BridgeSetupGuide {
         /// One per backend and platform.
         let pages: [Page]
         let fullGuide: Link?
-        /// The bar under Add Host's guide; none from Host detail.
-        let addManually: String?
     }
 
     struct Choice: Encodable {
@@ -199,8 +152,6 @@ enum BridgeSetupGuide {
         /// The green line over the steps when SSH works already.
         let connected: String?
         let steps: [Step]
-        /// Add Manually shows under this page.
-        let addsManually: Bool
     }
 
     struct Notice: Encodable {
