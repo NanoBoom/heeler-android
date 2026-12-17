@@ -201,6 +201,7 @@ object AppState : HeelerListener {
             "chat" -> Parse.chat(event).let { state -> _chats.update { it + (state.chat to state) } }
             "overlays" -> Overlays.onSnapshot(event)
             "hostHelper" -> HostHelpers.onSnapshot(event)
+            "hostDetail" -> HostDetails.onSnapshot(event)
             "usage" -> _usage.value = ParseUsage.state(event)
             "warning" -> {
                 val code = event.optString("code")

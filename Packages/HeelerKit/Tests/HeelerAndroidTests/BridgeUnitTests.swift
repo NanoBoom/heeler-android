@@ -335,3 +335,21 @@ struct BridgeHeaderTests {
         #expect(line(.claude, nil, "high") == nil)
     }
 }
+
+/// Host detail's look failure, split as iOS's `HostFailureCopy` splits it.
+struct BridgeFailureCopyTests {
+    @Test func theFirstSentenceLeadsAndTheRestWaitsBehindDetails() {
+        let copy = BridgeFailureCopy(splitting: "The Host did not answer. Check that it is awake.")
+        #expect(copy == BridgeFailureCopy(brief: "The Host did not answer.", detail: "Check that it is awake."))
+        #expect(BridgeFailureCopy(splitting: "Timed out") == BridgeFailureCopy(brief: "Timed out", detail: nil))
+        #expect(BridgeFailureCopy(splitting: "First line\nSecond line").detail == "Second line")
+    }
+
+    @Test func aRejectedLoginSaysWhichCredentialTheHostRejected() {
+        let summary = TransportError.authenticationFailed.presentation.summary
+        let failure = HostServerScanner.Failure(summary: summary, message: "Rejected. Add the key on the Host.")
+        #expect(BridgeFailureCopy(failure, authMethod: .password).brief == "The Host rejected the username or password.")
+        #expect(BridgeFailureCopy(failure, authMethod: .deviceKey).brief == "This Host rejected your Device Key.")
+        #expect(BridgeFailureCopy(failure, authMethod: .deviceKey).detail == "Add the key on the Host.")
+    }
+}

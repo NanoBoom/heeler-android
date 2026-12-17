@@ -16,9 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -58,16 +56,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavHostController
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.Auth
 import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.CoreState
 import dev.heeler.android.core.FoundServer
-import dev.heeler.android.core.HostState
 import dev.heeler.android.core.Onboarding
 import dev.heeler.android.core.OnboardingStep
-import dev.heeler.android.core.Tone
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -395,127 +390,6 @@ private fun ServersStep(onboarding: Onboarding, onFinish: (JSONArray, String) ->
                 1 -> "Add Host with 1 Server"
                 else -> "Add Host with ${chosen.size} Servers"
             }
-        )
-    }
-}
-
-// Host detail (HostMachineDetailView): status, the key prompt, retry, remove.
-
-@Composable
-fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit, opensHelper: Boolean = false) {
-    val machines by AppState.machines.collectAsState()
-    val machine = machines.firstOrNull { m -> m.records.any { it.hostId == hostId } }
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    var confirmRemove by remember { mutableStateOf(false) }
-    var confirmKey by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf(false) }
-    if (machine == null) {
-        LaunchedEffect(Unit) { onBack() }
-        return
-    }
-    val host = machine.primary
-    FormScaffold(
-        machine.title, snackbar,
-        navigation = { IconButton(onClick = onBack) { Icon(Glyphs.ChevronLeft, "Back") } },
-        actions = { TextButton(onClick = { nav.navigate(Routes.editHost(host.hostId)) }) { Text("Edit") } },
-    ) {
-        Text(machine.group.title, style = MaterialTheme.typography.titleLarge)
-        host.networkName?.let { Text("Route: ${host.address} · $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        machine.subtitle?.let { Text(it, color = if (machine.isProblem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
-        Text("Servers", style = MaterialTheme.typography.labelLarge)
-        machine.servers.forEach { server ->
-            val record = machine.records.firstOrNull { it.hostId == server.hostId }
-            Text("• " + server.label + (record?.status?.message?.let { " · $it" } ?: ""))
-        }
-        HostHelperSection(hostId, opensHelper)
-        machine.keyIssue?.let { issue ->
-            val command = "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
-            val (copied, copy) = rememberCopyAction(command)
-            Spacer(Modifier.height(8.dp))
-            Text(if (issue.known == null) "The host key is not trusted" else "The host key changed", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-            Text("New key", style = MaterialTheme.typography.labelLarge)
-            SelectionContainer { Text(issue.presented, fontFamily = FontFamily.Monospace) }
-            issue.known?.let {
-                Text("Trusted key", style = MaterialTheme.typography.labelLarge)
-                SelectionContainer { Text(it, fontFamily = FontFamily.Monospace) }
-            }
-            Text("On the Host, run")
-            Text(command, fontFamily = FontFamily.Monospace)
-            OutlinedButton(onClick = copy) { Text(if (copied) "Copied" else "Copy Command") }
-            Button(
-                onClick = { confirmKey = true },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-            ) { Text("Trust New Host Key") }
-            Text(
-                "Trust the new key only if this prints the same fingerprint.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        val stopped = machine.servers.filter { it.tone != Tone.CONNECTED }
-        if (stopped.isNotEmpty()) {
-            Button(onClick = {
-                stopped.forEach { scope.command(snackbar, "host.retry", JSONObject().put("hostId", it.hostId)) }
-            }) { Text("Retry Now") }
-        }
-        if (host.auth == Auth.DEVICE_KEY) {
-            val (copied, copy) = rememberCopyAction(devicePublicKey)
-            OutlinedButton(onClick = copy) { Text(if (copied) "Copied" else "Copy Device Key") }
-        }
-        Spacer(Modifier.height(16.dp))
-        OutlinedButton(
-            onClick = { confirmRemove = true },
-            enabled = !removing,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        ) { Text(if (removing) "Removing…" else "Remove Host") }
-    }
-    if (confirmRemove) {
-        AlertDialog(
-            onDismissRequest = { confirmRemove = false },
-            title = { Text("Remove ${machine.title}?") },
-            text = {
-                Text("This permanently deletes the Host configuration, its trusted host key, and any saved password. This cannot be undone.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmRemove = false
-                    removing = true
-                    scope.launch {
-                        try {
-                            AppState.request("host.remove", JSONObject().put("hostId", host.hostId))
-                            onBack()
-                        } catch (error: BridgeException) {
-                            removing = false
-                            snackbar.showSnackbar("Could Not Remove Host: ${error.message}")
-                        }
-                    }
-                }) { Text("Remove Host", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
-        )
-    }
-    if (confirmKey) {
-        val issue = machine.keyIssue
-        AlertDialog(
-            onDismissRequest = { confirmKey = false },
-            title = { Text(if (issue?.known == null) "Trust this Host?" else "Replace the trusted Host key?") },
-            text = {
-                Text(
-                    if (issue?.known == null) {
-                        "First connection to ${host.address}:${host.port}.\n\nKey fingerprint:\n${issue?.presented}\n\nVerify it matches the Host's key before trusting."
-                    } else {
-                        "Compare the new key with what the command prints on the Host first. A changed key can indicate a reinstalled Host or an attack."
-                    }
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmKey = false
-                    scope.command(snackbar, "host.trustNewKey", JSONObject().put("hostId", host.hostId))
-                }) { Text(if (issue?.known == null) "Trust" else "Trust New Key", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirmKey = false }) { Text(if (issue?.known == null) "Don't Trust" else "Cancel") } },
         )
     }
 }

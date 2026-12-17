@@ -78,16 +78,9 @@ extension HeelerBridge {
             if let machine = core.hostStore.machine(containing: host.id) {
                 HostServerDiscoveryStore.shared.markShown(on: machine.id)
             }
-        case "host.trustNewKey":
-            let host = try record(try BridgeWire.decode(HostReference.self, from: data).hostId, core)
-            guard let issue = hostKeyIssue(host, core), let presented = issue.presentedKey else {
-                throw BridgeError(code: "refused", message: "the host presented no new key")
-            }
-            let members = core.hostStore.machine(containing: host.id)?.members.map(\.id) ?? [host.id]
-            for member in members {
-                await core.knownHosts.replaceTrust(ofHost: member, with: [presented])
-            }
-            for member in members { await core.console.retryHost(member) }
+        case "host.setupGuide":
+            let connected = try BridgeWire.decode(SetupGuideRequest.self, from: data).connected
+            return BridgeWire.encode(BridgeSetupGuide.guide(connected: connected))
         default:
             throw BridgeError.unknownCommand(command)
         }
@@ -300,7 +293,7 @@ extension HeelerBridge {
 
     /// The key a Host's connection stopped at: changed since it was pinned,
     /// or never pinned (its pin was lost).
-    private func hostKeyIssue(_ host: Host, _ core: Core) -> (known: String?, presented: String, presentedKey: HostKeyFingerprint?)? {
+    private func hostKeyIssue(_ host: Host, _ core: Core) -> (known: String?, presented: String)? {
         let failure: TransportError?
         switch core.console.hostStatuses[host.id] {
         case .failed(let error): failure = error
@@ -309,12 +302,12 @@ extension HeelerBridge {
         }
         guard let failure else { return nil }
         if case .hostKeyRejected(let presented) = failure {
-            return (nil, presented.displayString, presented)
+            return (nil, presented.displayString)
         }
         guard let replacement = HostKeyReplacement.offered(by: failure, for: host), replacement.jumpHost == nil else {
             return nil
         }
-        return (replacement.known.displayString, replacement.presented.displayString, replacement.presented)
+        return (replacement.known.displayString, replacement.presented.displayString)
     }
 
     func onboardingSnapshot() -> Data {
@@ -377,6 +370,10 @@ extension HeelerBridge {
 
     private struct HostReference: Decodable {
         let hostId: String
+    }
+
+    private struct SetupGuideRequest: Decodable {
+        let connected: Bool
     }
 
     private struct ListVisible: Decodable {

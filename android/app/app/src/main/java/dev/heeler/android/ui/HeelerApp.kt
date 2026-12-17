@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,8 @@ object Routes {
     /** A Host's detail; with [helper], its Host Helper sheet up once the row is there. */
     fun host(hostId: String, helper: Boolean = false) = "host/$hostId" + if (helper) "?helper=true" else ""
     fun editHost(hostId: String) = "editHost/$hostId"
+    /** A Server's own page, under its Host's detail. */
+    fun server(hostId: String) = "server/$hostId"
     fun agent(hostId: String, paneId: String) = "agent/$hostId/${Uri.encode(paneId)}"
     /** New Agent; beside an agent ([besideHost], [besidePane]) it starts in that agent's workspace and folder. */
     fun newAgent(hostId: String? = null, besideHost: String? = null, besidePane: String? = null) =
@@ -85,7 +88,7 @@ private fun NavHostController.leave(entry: NavBackStackEntry) {
 @Composable
 private fun Navigation(nav: NavHostController) {
     NavHost(nav, startDestination = Routes.HOME) {
-        composable(Routes.HOME) { Home(nav) }
+        composable(Routes.HOME) { entry -> Home(nav, entry) }
         composable(Routes.ADD_HOST) { entry -> AddHostScreen(onClose = { nav.leave(entry) }) }
         composable(Routes.DEVICE_KEY) { entry -> DeviceKeyScreen(onBack = { nav.leave(entry) }) }
         overlayScreens(nav) { entry -> nav.leave(entry) }
@@ -97,6 +100,9 @@ private fun Navigation(nav: NavHostController) {
                 entry.arguments?.getString("hostId").orEmpty(), nav, onBack = { nav.leave(entry) },
                 opensHelper = entry.arguments?.getBoolean("helper") == true,
             )
+        }
+        composable("server/{hostId}") { entry ->
+            ServerScreen(entry.arguments?.getString("hostId").orEmpty(), onBack = { nav.leave(entry) })
         }
         composable("editHost/{hostId}") { entry ->
             EditHostScreen(entry.arguments?.getString("hostId").orEmpty(), onClose = { nav.leave(entry) })
@@ -166,9 +172,41 @@ private fun Navigation(nav: NavHostController) {
     }
 }
 
+/** Back to the tabs from a page pushed in one, on [tab], as iOS's tab bar does from a pushed page. */
+fun NavHostController.showTab(tab: HomeTab) {
+    getBackStackEntry(Routes.HOME).savedStateHandle[REQUESTED_TAB] = tab.name
+    popBackStack(Routes.HOME, inclusive = false)
+}
+
+private const val REQUESTED_TAB = "tab"
+
+/** The floating tab bar, on [selected]. */
 @Composable
-private fun Home(nav: NavHostController) {
+fun HomeTabBar(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
+    FloatingTabBar(
+        selected,
+        icons = {
+            when (it) {
+                HomeTab.AGENTS -> Glyphs.Sparkles
+                HomeTab.TERMINALS -> Glyphs.AppleTerminal
+                HomeTab.USAGE -> Glyphs.ChartBarXaxis
+                HomeTab.HOSTS -> Glyphs.ServerRack
+            }
+        },
+        onSelect = onSelect,
+    )
+}
+
+@Composable
+private fun Home(nav: NavHostController, entry: NavBackStackEntry) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.AGENTS) }
+    val requested by entry.savedStateHandle.getStateFlow<String?>(REQUESTED_TAB, null).collectAsState()
+    LaunchedEffect(requested) {
+        requested?.let { name ->
+            tab = HomeTab.valueOf(name)
+            entry.savedStateHandle[REQUESTED_TAB] = null
+        }
+    }
     val ios = LocalIos.current
     Box(Modifier.fillMaxSize().background(if (tab == HomeTab.AGENTS) ios.background else ios.groupedBackground)) {
         when (tab) {
@@ -179,18 +217,7 @@ private fun Home(nav: NavHostController) {
         }
         Column(Modifier.align(Alignment.BottomCenter)) {
             Warnings()
-            FloatingTabBar(
-                tab,
-                icons = {
-                    when (it) {
-                        HomeTab.AGENTS -> Glyphs.Sparkles
-                        HomeTab.TERMINALS -> Glyphs.AppleTerminal
-                        HomeTab.USAGE -> Glyphs.ChartBarXaxis
-                        HomeTab.HOSTS -> Glyphs.ServerRack
-                    }
-                },
-                onSelect = { tab = it },
-            )
+            HomeTabBar(tab) { tab = it }
         }
     }
 }

@@ -58,7 +58,9 @@ GLYPHS = {
     "arrow.up.circle": "circle-arrow-up",
     "arrow.up.forward.app": "square-arrow-up-right",
     "arrow.up.forward.circle": '<circle cx="12" cy="12" r="10"/><path d="m9 15 6-6"/><path d="M10 9h5v5"/>',
+    "arrow.up.right": "arrow-up-right",
     "bell": "bell",
+    "book": "book-open",
     "book.closed": "book",
     # iOS draws Lucide's bot for subagents (the LucideBot asset).
     "bot": "bot",
@@ -114,6 +116,7 @@ GLYPHS = {
     "inset.filled.topthird.rectangle": WIDE + '<rect x="5.5" y="7.5" width="13" height="1.5" rx=".5" fill="currentColor"/>',
     "internaldrive": "hard-drive",
     "key": "key",
+    "key.horizontal": '<circle cx="7" cy="12" r="4.5"/><circle cx="6" cy="12" r="1"/><path d="M11.5 12H22"/><path d="M18 12v3.5"/><path d="M21 12v2.5"/>',
     "keyboard": "keyboard",
     "keyboard.chevron.compact.down": (
         '<rect x="2" y="2.5" width="20" height="13" rx="2"/><path d="M6 6h.01"/><path d="M10 6h.01"/>'
@@ -195,6 +198,7 @@ GLYPHS = {
     "terminal": TERMINAL,
     "text.bubble": "message-square-text",
     "trash": "trash-2",
+    "wifi": "wifi",
     "wifi.slash": "wifi-off",
     "wrench.and.screwdriver": "wrench",
     "xmark": "x",

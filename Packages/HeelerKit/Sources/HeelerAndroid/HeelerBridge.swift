@@ -41,6 +41,12 @@ package final class HeelerBridge {
     var chats: [Int: BridgeChat] = [:]
     let usageView = BridgeUsageView()
     let hostHelpers = BridgeHostHelpers()
+    /// The Host detail page Kotlin opened last (`hostDetail.open`).
+    let hostDetailSlot = Slot<BridgeHostDetail>()
+    var hostDetail: BridgeHostDetail? {
+        get { hostDetailSlot.value }
+        set { hostDetailSlot.value = newValue }
+    }
     private var watches: [any Resendable] = []
     private var nextNumber = 1
     /// Where UserDefaults is kept; nil when the saved file could not be read,
@@ -214,6 +220,9 @@ package final class HeelerBridge {
         }
         if command.hasPrefix("helper.") {
             return try await performHostHelperCommand(command, data, core)
+        }
+        if command.hasPrefix("hostDetail.") {
+            return try await performHostDetailCommand(command, data, core)
         }
         throw BridgeError.unknownCommand(command)
     }
@@ -409,6 +418,8 @@ package final class HeelerBridge {
         watch({ hostStore.hosts }) { [weak self] hosts in
             console.setHosts(hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
             core.agentList.pruneHostFilter(keeping: hosts.filter(\.serverKind.isConfirmed))
+            // What looks found on a Host goes with it, as HostListView drops it.
+            HostServerDiscoveryStore.shared.retain(hostStore.machines.map(\.id))
             self?.saveSettings()
         }
         // Keyboard-interactive (2FA) prompts are declined (BRIDGE.md, Decisions).
@@ -446,6 +457,8 @@ package final class HeelerBridge {
         feed { [weak self] in self?.onboardingSnapshot() ?? Data() }
         feed { [weak self] in self?.overlaysSnapshot(core) ?? Data() }
         feed { [weak self] in self?.hostHelperSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.hostDetailSnapshot(core) ?? Data() }
+        observeHostDetail(core)
         observeUsage(core)
     }
 

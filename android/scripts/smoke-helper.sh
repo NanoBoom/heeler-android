@@ -57,6 +57,17 @@ PY
   return 1
 }
 
+# gone KEY [SECONDS]: waits until KEY is off screen.
+gone() {
+  local deadline=$((SECONDS + ${2:-10}))
+  while [ $SECONDS -lt $deadline ]; do
+    dump
+    find_node "$1" >/dev/null || return 0
+    sleep 0.5
+  done
+  return 1
+}
+
 # close_sheet: Done, and back to the Hosts list once the sheet is gone (Host
 # detail's title is the Host's name, so tapping the name there does nothing).
 close_sheet() {
@@ -67,7 +78,7 @@ close_sheet() {
     sleep 0.5
   done
   back
-  wait_for "Hosts" 10 || fail "Back does not leave Host detail"
+  wait_for "Add Host" 10 || fail "Back does not leave Host detail"
 }
 
 [ -f "$APK" ] || fail "no APK at $APK; run build-app.sh release"
@@ -129,7 +140,7 @@ tap helper.done
 wait_for "0.5.25" 10 || fail "the row does not show the version"
 shot 08-row-running
 back
-wait_for "Hosts" 10 || fail "Back does not leave Host detail"
+gone helper.row 10 || fail "Back does not leave Host detail"
 
 log "Usage reads through the Helper"
 tap "Usage"

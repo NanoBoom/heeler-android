@@ -134,11 +134,27 @@ object Glyphs {
         }
     }
 
+    /** `arrow.up.right`: Lucide `arrow-up-right`. */
+    val ArrowUpRight: ImageVector by lazy {
+        icon("ArrowUpRight") {
+            draw("M7 7h10v10")
+            draw("M7 17L17 7")
+        }
+    }
+
     /** `bell`: Lucide `bell`. */
     val Bell: ImageVector by lazy {
         icon("Bell") {
             draw("M10.268 21a2 2 0 0 0 3.464 0")
             draw("M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 0.74 -1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499 -1.411 5.956 -2.738 7.326")
+        }
+    }
+
+    /** `book`: Lucide `book-open`. */
+    val Book: ImageVector by lazy {
+        icon("Book") {
+            draw("M12 5v16")
+            draw("M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0 -1.999 -2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0 -4 -2H4a2 2 0 0 0 -2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2a5 5 0 0 1 4 -2z")
         }
     }
 
@@ -574,6 +590,17 @@ object Glyphs {
             draw("m2 21l9.6 -9.6")
             draw("m7.5 15.5l2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1 -1.4 0L4 19")
             draw("M10 7.5a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0z")
+        }
+    }
+
+    /** `key.horizontal`: drawn in Lucide's style. */
+    val KeyHorizontal: ImageVector by lazy {
+        icon("KeyHorizontal") {
+            draw("M2.5 12a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0z")
+            draw("M5 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z")
+            draw("M11.5 12H22")
+            draw("M18 12v3.5")
+            draw("M21 12v2.5")
         }
     }
 
@@ -1094,6 +1121,16 @@ object Glyphs {
         }
     }
 
+    /** `wifi`: Lucide `wifi`. */
+    val Wifi: ImageVector by lazy {
+        icon("Wifi") {
+            draw("M12 20h0.01")
+            draw("M2 8.82a15 15 0 0 1 20 0")
+            draw("M5 12.859a10 10 0 0 1 14 0")
+            draw("M8.5 16.429a5 5 0 0 1 7 0")
+        }
+    }
+
     /** `wifi.slash`: Lucide `wifi-off`. */
     val WifiSlash: ImageVector by lazy {
         icon("WifiSlash") {
@@ -1156,7 +1193,9 @@ fun glyph(symbol: String): ImageVector? = when (symbol) {
     "arrow.up.circle" -> Glyphs.ArrowUpCircle
     "arrow.up.forward.app" -> Glyphs.ArrowUpForwardApp
     "arrow.up.forward.circle" -> Glyphs.ArrowUpForwardCircle
+    "arrow.up.right" -> Glyphs.ArrowUpRight
     "bell" -> Glyphs.Bell
+    "book" -> Glyphs.Book
     "book.closed" -> Glyphs.BookClosed
     "bot" -> Glyphs.Bot
     "brain" -> Glyphs.Brain
@@ -1205,6 +1244,7 @@ fun glyph(symbol: String): ImageVector? = when (symbol) {
     "inset.filled.topthird.rectangle" -> Glyphs.InsetFilledTopthirdRectangle
     "internaldrive" -> Glyphs.Internaldrive
     "key" -> Glyphs.Key
+    "key.horizontal" -> Glyphs.KeyHorizontal
     "keyboard" -> Glyphs.Keyboard
     "keyboard.chevron.compact.down" -> Glyphs.KeyboardChevronCompactDown
     "laptopcomputer" -> Glyphs.Laptopcomputer
@@ -1257,6 +1297,7 @@ fun glyph(symbol: String): ImageVector? = when (symbol) {
     "terminal" -> Glyphs.Terminal
     "text.bubble" -> Glyphs.TextBubble
     "trash" -> Glyphs.Trash
+    "wifi" -> Glyphs.Wifi
     "wifi.slash" -> Glyphs.WifiSlash
     "wrench.and.screwdriver" -> Glyphs.WrenchAndScrewdriver
     "xmark" -> Glyphs.Xmark
