@@ -35,7 +35,7 @@ APK 从 GitHub 的 Releases 页下载最新的 `android-v*` 版本：<https://gi
 3. 点 **Connect**。第一次连接时会显示电脑的主机密钥指纹（**Trust this Host?**），确认无误后点 **Trust and Continue**。
 4. App 会列出电脑上找到的后端（tmux、Herdr 等），保存即可。
 
-主机和信任过的指纹会保存在手机上，App 被系统杀掉后重新打开也还在（已实测）。以后如果电脑的主机密钥变了，App 会要求你重新确认（**Trust New Key**）。
+主机和信任过的指纹会保存在手机上，App 被系统杀掉后重新打开也还在（已实测）。以后如果电脑的主机密钥变了，主机详情页会提示密钥变了，核对无误后点 **Trust New Host Key**。
 
 ## 4. 内置 Tailscale
 
