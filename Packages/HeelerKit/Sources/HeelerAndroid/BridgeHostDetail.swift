@@ -155,12 +155,16 @@ extension HeelerBridge {
         return done()
     }
 
-    /// What iOS's Host detail and Server pages dial and report through.
+    /// What iOS's Host detail and Server pages dial and report through, and
+    /// the plugin and Helper readings they pass on to Updates.
     func hostOnboardingDependencies(_ core: Core) -> HostOnboardingDependencies {
         let hostStore = core.hostStore, console = core.console
         return HostOnboardingDependencies(
             knownHosts: core.knownHosts,
             credentials: core.credentials,
+            hostHelperDidChange: { [weak self] machine, reading in
+                self?.hostUpdates?.helperDidChange(on: machine, reading: reading)
+            },
             harnessEdits: console.harnessEdits,
             noteWindowsCore: { [weak console] in console?.noteWindowsCore(on: $0) },
             retryFailedHost: { [weak console] id in
@@ -169,6 +173,10 @@ extension HeelerBridge {
             },
             coreKernel: { [weak console] in console?.hostCoreKernels[$0] },
             noteTmuxPaths: { [weak hostStore] id, paths in try? hostStore?.noteTmuxPaths(paths, for: id) },
+            notePlugin: { [weak self, weak console] id, status in
+                console?.invalidateHostIntegrationCaches(for: id)
+                self?.hostUpdates?.notePlugin(status, for: id)
+            },
             noteRexSocket: { [weak hostStore] id, socket in try? hostStore?.noteRexSocket(socket, for: id) },
             borrowHostHelperConnection: { [weak console] host in
                 await console?.liveHostHelperConnection(for: HostMachine.Connection(host), preferring: host.id)
@@ -274,14 +282,7 @@ extension HeelerBridge {
         if let machine = page.machine(in: core.hostStore) {
             snapshot.page = self.page(page, machine, core)
         }
-        if let candidate = page.scanner.pendingFingerprint {
-            snapshot.trust = .init(
-                title: String(localized: "Trust this Host?"),
-                message: String(
-                    localized:
-                        "First connection to \(candidate.host):\(String(candidate.port)).\n\nKey fingerprint:\n\(candidate.fingerprint.displayString)\n\nVerify it matches the Host's key before trusting."),
-                trust: String(localized: "Trust"), decline: String(localized: "Don't Trust"))
-        }
+        snapshot.trust = page.scanner.pendingFingerprint.map(BridgeTrustPrompt.init)
         if let alert = page.alert {
             snapshot.alert = .init(title: alert.title, message: alert.message, button: String(localized: "OK"))
         }
@@ -297,7 +298,8 @@ extension HeelerBridge {
             servers: servers(page, machine, core),
             savedMachines: savedMachines(page, machine, core),
             routes: routes(page, machine, core),
-            keyReplacement: page.scanner.pendingHostKeyReplacement.map(Self.keyReplacement),
+            keyReplacement: page.scanner.pendingHostKeyReplacement.map(BridgeKeyReplacement.init),
+            updates: updates(machine, core),
             account: account(machine, core),
             remove: .init(
                 title: String(localized: "Remove Host"),
@@ -466,16 +468,15 @@ extension HeelerBridge {
             footer: footer)
     }
 
-    private static func keyReplacement(_ replacement: HostKeyReplacement) -> HostDetailSnapshot.KeyReplacement {
-        .init(
-            newKey: String(localized: "New key"), key: replacement.presented.displayString,
-            checkPrompt: replacement.checkPrompt, command: replacement.fingerprintCommand,
-            copy: String(localized: "Copy Command"), copied: String(localized: "Copied"),
-            trust: replacement.trustActionTitle, footer: replacement.verificationNote,
-            confirmation: .init(
-                title: replacement.confirmationTitle, message: replacement.confirmationMessage,
-                button: String(localized: "Trust New Key"),
-                cancel: String(localized: "Cancel")))
+    /// What Heeler installed on the Host (`HostUpdatesSection`): each Herdr
+    /// TUI Server's plugin, and the Helper once.
+    private func updates(_ machine: HostMachine, _ core: Core) -> HostDetailSnapshot.Updates? {
+        guard let group = hostUpdates?.snapshot.group(machine.id) else { return nil }
+        return .init(
+            header: String(localized: "Plugin & Helper"),
+            updateAll: group.items.filter(\.state.isReady).count > 1 ? String(localized: "Update All") : nil,
+            rows: group.items.map { updateRow($0, linked: true, core) },
+            footer: String(localized: "What Heeler installed on \(machine.name). Newer versions arrive with updates to the app."))
     }
 
     /// Account: who signs in and how. The SSH certificate rows and the saved
@@ -529,7 +530,7 @@ extension HeelerBridge {
     private struct HostDetailSnapshot: Encodable {
         var hostId: String?
         var page: Page?
-        var trust: Trust?
+        var trust: BridgeTrustPrompt?
         var alert: Alert?
 
         struct Page: Encodable {
@@ -539,7 +540,8 @@ extension HeelerBridge {
             let servers: Servers
             let savedMachines: SavedMachines?
             let routes: Routes
-            let keyReplacement: KeyReplacement?
+            let keyReplacement: BridgeKeyReplacement?
+            let updates: Updates?
             let account: Account
             let remove: Remove
             let addByName: AddByName
@@ -649,23 +651,11 @@ extension HeelerBridge {
             let problem: Bool
         }
 
-        struct KeyReplacement: Encodable {
-            let newKey: String
-            let key: String
-            let checkPrompt: String
-            let command: String
-            let copy: String
-            let copied: String
-            let trust: String
+        struct Updates: Encodable {
+            let header: String
+            let updateAll: String?
+            let rows: [BridgeUpdateRow]
             let footer: String
-            let confirmation: Confirmation
-        }
-
-        struct Confirmation: Encodable {
-            let title: String
-            let message: String
-            let button: String
-            let cancel: String
         }
 
         struct Account: Encodable {
@@ -687,7 +677,7 @@ extension HeelerBridge {
 
         struct Remove: Encodable {
             let title: String
-            let confirmation: Confirmation
+            let confirmation: BridgeConfirmation
         }
 
         struct AddByName: Encodable {
@@ -705,18 +695,66 @@ extension HeelerBridge {
             }
         }
 
-        struct Trust: Encodable {
-            let title: String
-            let message: String
-            let trust: String
-            let decline: String
-        }
-
         struct Alert: Encodable {
             let title: String
             let message: String
             let button: String
         }
+    }
+}
+
+/// A key never trusted before, met by a look or the checks: iOS's
+/// "Trust this Host?" alert.
+struct BridgeTrustPrompt: Encodable {
+    let title: String
+    let message: String
+    let trust: String
+    let decline: String
+
+    init(_ candidate: HostKeyCandidate) {
+        title = String(localized: "Trust this Host?")
+        message = String(
+            localized:
+                "First connection to \(candidate.host):\(String(candidate.port)).\n\nKey fingerprint:\n\(candidate.fingerprint.displayString)\n\nVerify it matches the Host's key before trusting.")
+        trust = String(localized: "Trust")
+        decline = String(localized: "Don't Trust")
+    }
+}
+
+/// An alert's question before an action: its title and message, the button
+/// that acts and Cancel.
+struct BridgeConfirmation: Encodable {
+    let title: String
+    let message: String
+    let button: String
+    let cancel: String
+}
+
+/// A changed host key to check and trust (`HostKeyReplacementSection`), as
+/// Host detail and the Server page show it.
+struct BridgeKeyReplacement: Encodable {
+    let newKey: String
+    let key: String
+    let checkPrompt: String
+    let command: String
+    let copy: String
+    let copied: String
+    let trust: String
+    let footer: String
+    let confirmation: BridgeConfirmation
+
+    init(_ replacement: HostKeyReplacement) {
+        newKey = String(localized: "New key")
+        key = replacement.presented.displayString
+        checkPrompt = replacement.checkPrompt
+        command = replacement.fingerprintCommand
+        copy = String(localized: "Copy Command")
+        copied = String(localized: "Copied")
+        trust = replacement.trustActionTitle
+        footer = replacement.verificationNote
+        confirmation = BridgeConfirmation(
+            title: replacement.confirmationTitle, message: replacement.confirmationMessage,
+            button: String(localized: "Trust New Key"), cancel: String(localized: "Cancel"))
     }
 }
 

@@ -45,7 +45,6 @@ import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.HostDetailPage
 import dev.heeler.android.core.HostDetailState
 import dev.heeler.android.core.HostDetails
-import dev.heeler.android.core.HostHelpers
 import dev.heeler.android.core.HostRouteRow
 import dev.heeler.android.core.HostServerRow
 import dev.heeler.android.core.KeyReplacement
@@ -58,7 +57,7 @@ import org.json.JSONObject
 // then how it is reached and who signs in, every word from Swift.
 
 @Composable
-fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit, opensHelper: Boolean = false) {
+fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit) {
     val latest by HostDetails.state.collectAsState()
     // Each time the page shows it looks at the Host, as iOS's does; a
     // pushed page closes it and stops the look, and the page comes back as
@@ -82,6 +81,7 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit,
     var addingByName by remember { mutableStateOf(false) }
     var confirmingRemoval by remember { mutableStateOf(false) }
     var confirmingKey by remember { mutableStateOf(false) }
+    var updatesItem by remember { mutableStateOf<String?>(null) }
     IosFormScreen(
         page.title, onBack,
         trailing = { GlassTextButton(page.edit, tag = "host.edit") { nav.navigate(Routes.editHost(page.recordId)) } },
@@ -94,16 +94,20 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit,
             }
         }
         RoutesSection(page)
-        page.keyReplacement?.let { KeyReplacementSection(it) { confirmingKey = true } }
-        // Where iOS lists what it installed on the Host (Updates), until the Server page takes the row.
-        val helper by HostHelpers.state.collectAsState()
-        val helperShows = helper.hostId == page.recordId && helper.row != null
-        Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = if (helperShows) 18.dp else 0.dp)) { HostHelperSection(page.recordId, opensHelper) }
+        page.keyReplacement?.let { KeyReplacementSection(it, "host") { confirmingKey = true } }
+        page.updates?.let { updates ->
+            PluginHelperSection(
+                updates, page.recordId,
+                onServer = { id, helper -> nav.navigate(Routes.server(id, helper)) },
+                onOpen = { updatesItem = it },
+            )
+        }
         AccountSection(page)
         IosSection { destructiveRow(page.remove, tag = "host.remove") { confirmingRemoval = true } }
     }
     guide?.let { link -> SetupGuideSheet(connected = true, backend = link.backend, platform = link.platform) { guide = null } }
     if (addingByName) AddByNameSheetView(page.addByName) { addingByName = false }
+    updatesItem?.let { item -> HostUpdatesSheet(opening = item) { updatesItem = null } }
     shown.trust?.let { trust ->
         IosAlert(
             trust.title, trust.message,
@@ -140,14 +144,6 @@ fun HostDetailScreen(hostId: String, nav: NavHostController, onBack: () -> Unit,
             onDismiss = { confirmingKey = false },
         )
     }
-}
-
-/** A Server's own page (HostOnboardingView), which has yet to be built: its title only. */
-@Composable
-fun ServerScreen(hostId: String, onBack: () -> Unit) {
-    val machines by AppState.machines.collectAsState()
-    val server = machines.firstNotNullOfOrNull { machine -> machine.servers.firstOrNull { it.hostId == hostId } }
-    IosFormScreen(server?.label.orEmpty(), onBack) {}
 }
 
 @Composable
@@ -334,20 +330,20 @@ private fun RouteTag(text: String, tint: Color, modifier: Modifier = Modifier) {
     )
 }
 
-/** A changed host key, right under the status it left failed: the key, the command that prints it, the trust. */
+/** A changed host key, right under the status it left failed: the key, the command that prints it, the trust; [tags] prefixes its test tags. */
 @Composable
-private fun KeyReplacementSection(replacement: KeyReplacement, onTrust: () -> Unit) {
+internal fun KeyReplacementSection(replacement: KeyReplacement, tags: String, onTrust: () -> Unit) {
     val ios = LocalIos.current
     val context = LocalContext.current
     var copied by remember(replacement.key) { mutableStateOf(false) }
     IosSection(footer = replacement.footer) {
         row { KeyLine(replacement.newKey, replacement.key) }
         row { KeyLine(replacement.checkPrompt, replacement.command) }
-        buttonRow(if (copied) replacement.copied else replacement.copy, icon = if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, tag = "host.copyKeyCommand") {
+        buttonRow(if (copied) replacement.copied else replacement.copy, icon = if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, tag = "$tags.copyKeyCommand") {
             copyText(context, "Heeler", replacement.command)
             copied = true
         }
-        buttonRow(replacement.trust, icon = Glyphs.KeyHorizontal, tint = ios.red, tag = "host.trustNewKey", onClick = onTrust)
+        buttonRow(replacement.trust, icon = Glyphs.KeyHorizontal, tint = ios.red, tag = "$tags.trustNewKey", onClick = onTrust)
     }
 }
 

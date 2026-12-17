@@ -55,6 +55,15 @@ object Glyphs {
         }
     }
 
+    /** `arrow.down.circle`: Lucide `circle-arrow-down`. */
+    val ArrowDownCircle: ImageVector by lazy {
+        icon("ArrowDownCircle") {
+            draw("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z")
+            draw("M12 8v8")
+            draw("m8 12l4 4l4 -4")
+        }
+    }
+
     /** `arrow.left`: Lucide `arrow-left`. */
     val ArrowLeft: ImageVector by lazy {
         icon("ArrowLeft") {
@@ -78,6 +87,16 @@ object Glyphs {
             draw("M8 3H3v5")
             draw("M12 22v-8.3a4 4 0 0 0 -1.172 -2.872L3 3")
             draw("m15 9l6 -6")
+        }
+    }
+
+    /** `arrow.trianglehead.2.clockwise`: Lucide `refresh-cw`. */
+    val ArrowTrianglehead2Clockwise: ImageVector by lazy {
+        icon("ArrowTrianglehead2Clockwise") {
+            draw("M3 12a9 9 0 0 1 9 -9a9.75 9.75 0 0 1 6.74 2.74L21 8")
+            draw("M21 3v5h-5")
+            draw("M21 12a9 9 0 0 1 -9 9a9.75 9.75 0 0 1 -6.74 -2.74L3 16")
+            draw("M8 16H3v5")
         }
     }
 
@@ -113,6 +132,16 @@ object Glyphs {
             draw("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z")
             draw("m16 12l-4 -4l-4 4")
             draw("M12 16V8")
+        }
+    }
+
+    /** `arrow.up.circle.fill`: Lucide `circle-arrow-up`, filled, its marks cut out. */
+    val ArrowUpCircleFill: ImageVector by lazy {
+        icon("ArrowUpCircleFill") {
+            cut("M-1 -1H25V25H-1ZM16.619 11.381L12.619 7.381A0.875 0.875 0 0 0 11.381 7.381A0.875 0.875 0 0 0 11.381 8.619L15.381 12.619A0.875 0.875 0 0 0 16.619 12.619A0.875 0.875 0 0 0 16.619 11.381Z")
+            cut("M-1 -1H25V25H-1ZM11.381 7.381L7.381 11.381A0.875 0.875 0 0 0 7.381 12.619A0.875 0.875 0 0 0 8.619 12.619L12.619 8.619A0.875 0.875 0 0 0 12.619 7.381A0.875 0.875 0 0 0 11.381 7.381Z")
+            cut("M-1 -1H25V25H-1ZM12.875 16L12.875 8A0.875 0.875 0 0 0 12 7.125A0.875 0.875 0 0 0 11.125 8L11.125 16A0.875 0.875 0 0 0 12 16.875A0.875 0.875 0 0 0 12.875 16Z")
+            draw("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z", fill = true)
         }
     }
 
@@ -311,6 +340,20 @@ object Glyphs {
     val Circle: ImageVector by lazy {
         icon("Circle") {
             draw("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z")
+        }
+    }
+
+    /** `circle.dotted`: Lucide `circle-dashed`. */
+    val CircleDotted: ImageVector by lazy {
+        icon("CircleDotted") {
+            draw("M10.1 2.182a10 10 0 0 1 3.8 0")
+            draw("M13.9 21.818a10 10 0 0 1 -3.8 0")
+            draw("M17.609 3.721a10 10 0 0 1 2.69 2.7")
+            draw("M2.182 13.9a10 10 0 0 1 0 -3.8")
+            draw("M20.279 17.609a10 10 0 0 1 -2.7 2.69")
+            draw("M21.818 10.1a10 10 0 0 1 0 3.8")
+            draw("M3.721 6.391a10 10 0 0 1 2.7 -2.69")
+            draw("M6.391 20.279a10 10 0 0 1 -2.69 -2.7")
         }
     }
 
@@ -956,6 +999,14 @@ object Glyphs {
         }
     }
 
+    /** `power`: Lucide `power`. */
+    val Power: ImageVector by lazy {
+        icon("Power") {
+            draw("M12 2v10")
+            draw("M18.4 6.6a9 9 0 1 1 -12.77 0.04")
+        }
+    }
+
     /** `puzzlepiece.extension`: Lucide `puzzle`. */
     val PuzzlepieceExtension: ImageVector by lazy {
         icon("PuzzlepieceExtension") {
@@ -1184,13 +1235,16 @@ fun glyph(symbol: String): ImageVector? = when (symbol) {
     "arrow.clockwise" -> Glyphs.ArrowClockwise
     "arrow.down" -> Glyphs.ArrowDown
     "arrow.down.and.line.horizontal.and.arrow.up" -> Glyphs.ArrowDownAndLineHorizontalAndArrowUp
+    "arrow.down.circle" -> Glyphs.ArrowDownCircle
     "arrow.left" -> Glyphs.ArrowLeft
     "arrow.right" -> Glyphs.ArrowRight
     "arrow.triangle.branch" -> Glyphs.ArrowTriangleBranch
+    "arrow.trianglehead.2.clockwise" -> Glyphs.ArrowTrianglehead2Clockwise
     "arrow.turn.down.right" -> Glyphs.ArrowTurnDownRight
     "arrow.up" -> Glyphs.ArrowUp
     "arrow.up.arrow.down" -> Glyphs.ArrowUpArrowDown
     "arrow.up.circle" -> Glyphs.ArrowUpCircle
+    "arrow.up.circle.fill" -> Glyphs.ArrowUpCircleFill
     "arrow.up.forward.app" -> Glyphs.ArrowUpForwardApp
     "arrow.up.forward.circle" -> Glyphs.ArrowUpForwardCircle
     "arrow.up.right" -> Glyphs.ArrowUpRight
@@ -1214,6 +1268,7 @@ fun glyph(symbol: String): ImageVector? = when (symbol) {
     "chevron.up" -> Glyphs.ChevronUp
     "chevron.up.chevron.down" -> Glyphs.ChevronUpChevronDown
     "circle" -> Glyphs.Circle
+    "circle.dotted" -> Glyphs.CircleDotted
     "clock" -> Glyphs.Clock
     "clock.arrow.circlepath" -> Glyphs.ClockArrowCirclepath
     "cloud" -> Glyphs.Cloud
@@ -1279,6 +1334,7 @@ fun glyph(symbol: String): ImageVector? = when (symbol) {
     "plus.rectangle" -> Glyphs.PlusRectangle
     "point.3.connected.trianglepath.dotted" -> Glyphs.Point3ConnectedTrianglepathDotted
     "point.3.filled.connected.trianglepath.dotted" -> Glyphs.Point3FilledConnectedTrianglepathDotted
+    "power" -> Glyphs.Power
     "puzzlepiece.extension" -> Glyphs.PuzzlepieceExtension
     "questionmark.bubble" -> Glyphs.QuestionmarkBubble
     "questionmark.circle" -> Glyphs.QuestionmarkCircle

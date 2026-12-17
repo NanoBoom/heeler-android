@@ -879,13 +879,13 @@ address or name. `hosts` entries carry `overlayNetworkId` and `networkName`
 Host detail is iOS's `HostMachineDetailView`, section by section in its
 words: the Host's Servers (each on or off, the kinds a look did not find,
 Add by Name), the machines saved in herdr there, Routes, a changed host key,
-Account, and Remove Host. Each time the page shows it looks at the Host for
-its Servers, as iOS's page does.
+Plugin & Helper (see "Updates"), Account, and Remove Host. Each time the page
+shows it looks at the Host for its Servers, as iOS's page does.
 
 | Piece | Where |
 | --- | --- |
 | Swift | `HeelerAndroid/BridgeHostDetail.swift`, `HeelerAndroid/BridgeSetupGuide.swift` |
-| Kotlin | `core/HostDetailModel.kt`, `ui/HostDetail.kt`, `ui/SetupGuide.kt`, on the shared list kit `ui/IosForm.kt` |
+| Kotlin | `core/HostDetailModel.kt`, `ui/HostDetail.kt`, `ui/SetupGuide.kt`, Plugin & Helper in `ui/HostUpdates.kt`, on the shared list kit `ui/IosForm.kt` |
 
 ### Commands
 
@@ -925,6 +925,11 @@ Every command but `hostDetail.open` answers `refused` while no page is open.
              "subtitle": "Direct", "problem": false, "tag": {"text": "In Use", "tint": "green"}}],
    "footer": null},
   "keyReplacement": null,
+  "updates": {"header": "Plugin & Helper", "updateAll": null,
+   "rows": [{"id": "helper.<record>", "component": "helper", "title": "Host Helper", "subtitle": "Tmux",
+             "warning": false, "wraps": false, "trailing": {"kind": "value", "text": "Node.js Missing", "attention": true},
+             "opens": false, "server": {"hostId": "...", "helper": true}}],
+   "footer": "What Heeler installed on tmux. Newer versions arrive with updates to the app."},
   "account": {"header": "Account", "rows": [{"title": "User", "value": "heeler"}, {"title": "Authentication", "value": "Password"}]},
   "remove": {"title": "Remove Host", "confirmation": {"title": "Remove tmux?", "message": "...", "button": "Remove Host", "cancel": "Cancel"}},
   "addByName": {"title": "Add by Name", "cancel": "Cancel", "turnOn": "Turn On", "kind": "Kind",
@@ -959,6 +964,12 @@ Every command but `hostDetail.open` answers `refused` while no page is open.
 - `keyReplacement`: after a look met a changed host key: the new key, the
   command that prints it on the Host (`copy`, then `copied`), the red trust
   row, the footer, and the `confirmation` to ask first.
+- `updates`: Plugin & Helper (`HostUpdatesSection`), once Updates read the
+  Host's plugin or Helper; null before. `updateAll` is the header's button
+  (`updates.updateAll` with this page's `recordId`) when more than one is
+  ready. Each row is an Updates row (see `hostUpdates`); one with `server`
+  opens that record's Server page, with the Host Helper sheet up when
+  `helper`.
 - `account`: `rows` of title and value, and `copyDeviceKey` (`title`,
   `copied`, `key`) for a Device Key login.
 - `trust`: a look met a key never trusted: an alert with `title`, `message`,
@@ -990,10 +1001,11 @@ under the green `connected` line when `connected` was asked for. Without
 
 On a Herdr Core, Tmux or Rex Host, Usage reads through the Host Helper, a
 background service Heeler installs on the Host (a systemd user service on
-Linux, a LaunchAgent on macOS; `docs/guides/herdr-core.md#host-helper`). Host
-detail shows it as the iOS Server page does: a Host Helper row that opens the
-install sheet (`HostHelperSheet`), which lists what an install writes, then
-installs, updates, repairs, turns linger on, or removes it. The store is iOS's
+Linux, a LaunchAgent on macOS; `docs/guides/herdr-core.md#host-helper`). The
+Server page of a Herdr Core, Tmux or Rex Server shows it as iOS's does: a Host
+Helper row that opens the install sheet (`HostHelperSheet`), which lists what
+an install writes, then installs, updates, repairs, turns linger on, or
+removes it. A Helper update from Updates runs in this store too. The store is iOS's
 `HostHelperStore`, one per Host, reading through the Console's connection
 while there is one and dialing its own otherwise (pinned keys only).
 
@@ -1006,14 +1018,14 @@ while there is one and dialing its own otherwise (pinned keys only).
 
 | `cmd` | Arguments | Result |
 | --- | --- | --- |
-| `helper.open` | `hostId` (any record of the Host) | `{}`. Host detail shows: `hostHelper` snapshots now follow this Host, and Swift reads its Helper again (each open reads, as each visit to iOS's Server page does). `notFound` for an unknown record. |
-| `helper.close` | `hostId` (optional) | `{}`. Host detail went away; ignored when `hostId` is not the one open. |
+| `helper.open` | `hostId` (any record of the Host) | `{}`. The Server page shows: `hostHelper` snapshots now follow this Host, and Swift reads its Helper again (each open reads, as each visit to iOS's Server page does). `notFound` for an unknown record. |
+| `helper.close` | `hostId` (optional) | `{}`. The Server page went away; ignored when `hostId` is not the one open. |
 | `helper.install` | `hostId` | `{}` once the sheet's `install` action (Install, Update or Repair, whatever its `title` says) finished; how it went is in the snapshot (`failure`). `refused` when the sheet offers none, or while an action runs. |
 | `helper.linger` | `hostId` | `{}` once Turn On Linger finished. `refused` when not offered. |
 | `helper.remove` | `hostId` | `{}` once Remove finished. Ask first with `remove`'s `title`, `message`, `confirm` and `cancel`. `refused` when not offered. |
 
-After an action, the Console reads by the Helper's new state and, once the
-Usage tab was opened, reads that Host's Usage again.
+After a reading, Updates and the Console go by the Helper's new state and,
+once the Usage tab was opened, Usage reads that Host again.
 
 ### `hostHelper`
 
@@ -1051,7 +1063,164 @@ Usage tab was opened, reads that Host's Usage again.
 Usage leads here: a `usage` snapshot's `message` and a Hosts card row carry
 `hostHelper` (a record's ID) when that Host's Usage waits on what this sheet
 does (install, update or repair the Helper, or why it could not report).
-Open that Host's detail with the sheet up.
+Open that record's Server page over its Host's detail, with the sheet up, as
+iOS does.
+
+## Server page
+
+A Server's page is iOS's `HostOnboardingView`, opened from an on Server's row
+in Host detail: what Heeler installed for the Server (the Heeler Plugin row
+on Herdr TUI, the Host Helper row from `hostHelper` otherwise), Preflight,
+Rex's features, Start for a core or tmux that is not running, the core's
+leaked variables, Claude Code hooks on a connected tmux Server, Usage,
+herdr's sessions and an Overlay Network's sign-in. The store is iOS's
+`HostOnboardingStore`: the checks run as the page opens, and the page dials
+the Console again after checks that pass, checks again when the Console
+reads the server stopped or back, and adopts its record once edited, as the
+iOS page does.
+
+| Piece | Where |
+| --- | --- |
+| Swift | `HeelerAndroid/BridgeServerPage.swift`; Usage's section in `HeelerAndroid/BridgeUsage.swift` (`serverUsage`) |
+| Kotlin | `core/ServerPageModel.kt`, `ui/ServerPage.kt`, the Host Helper row and sheet in `ui/HostHelper.kt` |
+
+### Commands
+
+Every command but `server.open` answers `refused` while no page is open.
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `server.open` | `hostId` (the Server's record) | `{}`. `serverPage` snapshots follow this record and its checks start. `notFound` for an unknown record, `refused` for one with no Server. |
+| `server.close` | none | `{}`. The page went away: checks still running stop. |
+| `server.runChecks` | none | `{}` once Run Checks Again's checks ended. |
+| `server.cancelChecks` | none | `{}`. Cancel Checks: the checks stop, a trust prompt they put up is declined. |
+| `server.trust` | `accept` (bool) | `{}`. Answers `trust`. `refused` when no key waits. |
+| `server.trustNewKey` | none | `{}` once the key in `keyReplacement` is trusted for every record of the Host and the checks ran again. Ask first with its `confirmation`. |
+| `server.start` | none | `{}` once Start Herdr Core or Start Tmux ran and the checks after it ended; how it went is the section's `note`. Ask first with the button's `confirmation`. `refused` when nothing can start. |
+| `server.selectSession` | `name` | `{}`. A session of `sessions`: the record moves to it and the page checks it. A save that fails comes as `alert`. |
+| `server.pluginAction` | none | `{}` once the plugin notice's `action` ran; a failure is in the action's `failure`. |
+| `server.dismissAlert` | none | `{}`. The alert's button. |
+| `server.hooks.load` | none | `{}`. Claude Code hooks' Try Again. |
+| `server.hooks.review` | `root`, `adding` (bool) | `{}` once the change that adds (or removes) the hooks under that root is read for review. |
+| `server.hooks.accept` | `root` | `{}` once the reviewed change is written. |
+| `server.hooks.dismiss` | `root` | `{}`. Cancel on a review, or OK on a refusal or failure. |
+
+### `serverPage`
+
+```json
+{"type": "serverPage", "hostId": "...",
+ "page": {"title": "Tmux", "syncIssue": null, "keyReplacement": null,
+  "integration": {"rows": [], "plugin": null, "hostHelper": true},
+  "preflight": {"header": "Preflight", "running": false,
+   "action": {"title": "Run Checks Again", "cancels": false, "enabled": true},
+   "rows": [{"title": "SSH connection", "status": "passed", "hint": null}], "footer": "Tmux 3.5a"},
+  "rex": null,
+  "start": [{"id": "tmux", "button": {"title": "Start Tmux", "running": false,
+    "confirmation": {"title": "Start Tmux?", "message": "...", "button": "Start", "cancel": "Cancel"}},
+    "explanation": null, "command": null, "note": null}],
+  "environment": null,
+  "hooks": {"header": "Claude Code Hooks", "footer": "...", "loading": false, "failure": null, "tryAgain": "Try Again",
+   "roots": [{"id": "/home/heeler/.claude", "title": "Default", "path": "/home/heeler/.claude", "state": "read",
+              "status": "Off", "add": "Add Hooks"}], "accountsUnreadable": null},
+  "usage": {"header": "Usage", "summary": null,
+   "message": {"text": "Usage needs the Host Helper. See this Host's details.", "loading": false},
+   "limit": null, "open": "Open in Usage"},
+  "sessions": null, "signIn": null},
+ "trust": null, "alert": null}
+```
+
+- `hostId` is the record `server.open` named, null after `server.close`.
+  `page` is null once the record is gone: leave the page.
+- `syncIssue`: why a connected Server's Agents could not be synced (orange
+  arrows). `keyReplacement`: as in `hostDetail`, for `server.trustNewKey`.
+- `integration`: where a paired herdr lives (`rows`), the Heeler Plugin row
+  (`plugin`: `mark` `progress`, `update`, `warning` or `info` when there is
+  something to do, and its `notice` sheet: `message`, `commands`, `notes`,
+  the `action` Heeler can run with its `failure`, and `runChecks`), and
+  whether the Host Helper row shows (`hostHelper`; the row is the
+  `hostHelper` snapshot's). Null for a Server with none of them.
+- `preflight`: each check's `status` (`passed`, `failed` with its `hint`,
+  `blocked`, or `pending` while it runs); the header's action is Cancel
+  Checks while `running`, Run Checks Again (disabled unless `enabled`)
+  otherwise; `footer` is the version the checks read.
+- `rex`: on a Rex Server, value rows (`text` and `value`) and lines
+  (`secondary` in gray).
+- `start`: a section per server that is not running (`id` `core` or
+  `tmux`): its Start `button` (busy while `running`), or the `command` to
+  run on the Host with its `explanation`; `note` says how the last Start went.
+- `environment`: the core's (or tmux's) leaked variables, each `name` over
+  what it `breaks`, the fix as `footer`.
+- `hooks`: a connected tmux Server's Claude Code hooks. Each root's `state`:
+  `busy` (a spinner), `read` (`status`, and `add` / `remove` for
+  `server.hooks.review`), `review` (the `change` lines, red `-` or green `+`
+  with `noNewline`, and the `folder` of files it adds, then `apply` and
+  `cancel`), or `message` with `ok`.
+- `usage`: the Host's 30 days (`summary`: `cost` and `tokens`, or redacted
+  placeholders while they are null; `days` is each day's cost on the
+  calendar's ramp, 0 to 4, oldest first, the last one today, outlined), or a
+  `message` (a spinner when `loading`); the tightest Usage Limits window
+  (`limit`); `open` shows this Host on the Usage tab (`usage.scope`).
+- `sessions`: herdr's sessions on a Herdr TUI Server, the `selected` one
+  checked; a row that is not `enabled` is dimmed.
+- `signIn`: an Overlay Network waits on a browser sign-in at `url`.
+- `trust` and `alert` as in `hostDetail`.
+
+## Updates
+
+Every Host's Heeler Plugin and Host Helper is iOS's `HostUpdatesStore`
+(ADR 0048), fed as `HeelerAppModel` feeds it: each Host is read as it
+connects, and every reading of a plugin or Helper made elsewhere (a Server
+page's checks, the Host Helper sheet) goes to it. Host detail lists its Host's
+in Plugin & Helper; a failed row opens Updates (`HostUpdatesView`) on that
+item's page (`HostUpdateDetailView`). A Helper update runs in the Host's
+Helper store (see "Host Helper"), which reads the Helper's files from
+`resourcesDir`. The prompt iOS opens after an app update, and the card and
+badge on the Hosts list, are not on Android yet.
+
+| Piece | Where |
+| --- | --- |
+| Swift | `HeelerAndroid/BridgeHostUpdates.swift` |
+| Kotlin | `core/HostUpdatesModel.kt`, `ui/HostUpdates.kt` |
+
+### Commands
+
+| `cmd` | Arguments | Result |
+| --- | --- | --- |
+| `updates.open` | none | `{}`. Updates shows: what updated stays marked while it does. |
+| `updates.close` | none | `{}`. Updates went away. |
+| `updates.update` | `item` (a row's `id`) | `{}`. Starts that row's Update, Retry or Repair; how it goes is in the snapshots. `notFound` for an unknown `item`. |
+| `updates.updateAll` | `hostId` (optional, any record of the Host) | `{}`. Starts every update, retry and repair that can start, on that Host only with `hostId`. |
+
+### `hostUpdates`
+
+```json
+{"type": "hostUpdates", "title": "Updates", "done": "Done", "removed": "Host removed",
+ "sections": [{"header": "Helper Box", "rows": [{"id": "helper.<record>", "component": "helper", "title": "Host Helper",
+   "subtitle": "Tmux · 0.5.20 → 0.5.25", "warning": false, "wraps": false, "trailing": {"kind": "pill", "text": "Update"},
+   "opens": false, "server": null}], "notes": [], "guide": null}],
+ "upToDate": {"header": "Up to Date", "rows": [{"title": "herdr-tui", "subtitle": "Heeler Plugin · Herdr TUI", "value": "0.14.0"}]},
+ "bar": {"progress": null, "action": "Update All"},
+ "details": [{"id": "helper.<record>", "title": "Host Helper", "header": "Helper Box · Tmux",
+   "rows": [{"title": "Installed", "value": "0.5.20"}, {"title": "In This App", "value": "0.5.25"}],
+   "footer": null, "standing": {"kind": "update", "title": "Update"},
+   "retry": null, "copy": null, "copied": null, "details": null}]}
+```
+
+- A row (`HostUpdateRow`): `title` over `subtitle` (orange when `warning`,
+  wrapping when `wraps`), and its `trailing`: `pill` (Update, Retry or Repair:
+  `updates.update`), `waiting`, `progress`, `updated` (the version, a green
+  check) or `value` (what the Host holds, the warning glyph when
+  `attention`). `opens`: the row's label opens its page in `details`.
+  Commands name a row by its `id` as `item`.
+- `sections`: the Hosts with something to do, their `notes` and a `guide`
+  link (How to Update Manually) after a failure. `upToDate`: the rest.
+- `bar`: the page's one button: a run's `progress`, or the `action` that
+  starts every update (`updates.updateAll`); null for none.
+- `details`: every item's page: the versions, the `footer` under a failed
+  one, its `standing` (`failure` with `message`, `detail` and `guide`;
+  `updating`; `upToDate`; `update`), and for a failure the bar's `retry`
+  (`updates.update`) and Copy Details (`copy`, `copied`, what it copies in
+  `details`). An item no longer listed shows `removed`.
 
 ## Platform services
 
@@ -1178,7 +1347,7 @@ the app does.
 
     BACKENDS=systemd android/scripts/test-bridge.sh
 
-runs only `BridgeHostHelperEndToEndTests` on the `systemd` host: Host detail
+runs only `BridgeHostHelperEndToEndTests` on the `systemd` host: the Server page
 reads the Helper as not installed and Usage leads there, the sheet lists the
 files and installs it, linger goes on, Usage reads its figures through the
 Helper, and Remove takes it away.

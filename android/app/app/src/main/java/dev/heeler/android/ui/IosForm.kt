@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -145,7 +147,9 @@ fun GlassTextButton(title: String, enabled: Boolean = true, bold: Boolean = fals
 /**
  * A sheet: its toolbar buttons and title, then grouped content whose cards
  * take the sheet's colors. [half] opens it at the medium detent, which iOS 26
- * floats inset from the edges in glass, with a grabber.
+ * floats inset from the edges in glass, with a grabber. [bottomBar] stays
+ * under the content, as a `safeAreaInset` bar; [overlay] draws over the
+ * sheet in its own window.
  */
 @Composable
 fun IosSheet(
@@ -154,15 +158,18 @@ fun IosSheet(
     half: Boolean = false,
     leading: @Composable RowScope.() -> Unit = {},
     trailing: @Composable RowScope.() -> Unit = {},
+    bottomBar: (@Composable () -> Unit)? = null,
+    overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ios = LocalIos.current
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val panel = if (half) {
         Modifier.padding(top = (LocalConfiguration.current.screenHeightDp * 0.47f).dp, start = 8.dp, end = 8.dp, bottom = navigationBar + 8.dp)
             .fillMaxSize().clip(RoundedCornerShape(40.dp)).background(ios.halfSheetBackground)
     } else {
-        Modifier.padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp)
+        Modifier.padding(top = statusBar + 10.dp)
             .fillMaxSize().clip(RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)).background(ios.sheetBackground)
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -176,12 +183,21 @@ fun IosSheet(
                 IosNavigationBar(title, Modifier.padding(top = if (half) 6.dp else 18.dp), leading, trailing)
                 CompositionLocalProvider(LocalFormCard provides if (half) ios.halfSheetCard else ios.sheetCard) {
                     Column(
-                        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
-                            .padding(top = if (half) 24.dp else 10.dp, bottom = if (half) 24.dp else navigationBar + 24.dp),
+                        Modifier.weight(1f).fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+                            .padding(top = if (half) 24.dp else 10.dp, bottom = if (half || bottomBar != null) 24.dp else navigationBar + 24.dp),
                         content = content,
                     )
                 }
+                if (bottomBar != null) {
+                    // The dialog's window sits a status bar lower than the screen, so its
+                    // bottom is that far past the screen's, under the navigation bar.
+                    Column(Modifier.fillMaxWidth().background(ios.glass).padding(bottom = if (half) 0.dp else navigationBar + statusBar)) {
+                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(ios.separator))
+                        bottomBar()
+                    }
+                }
             }
+            overlay()
         }
     }
 }
@@ -197,7 +213,7 @@ private fun DimBehind() {
 class IosSectionScope internal constructor() {
     internal val rows = mutableListOf<Pair<Dp, @Composable () -> Unit>>()
 
-    /** A row; the hairline above the next one starts [separatorStart] into the card. */
+    /** A row; the hairline under it, above the next one, starts [separatorStart] into the card, as a cell's own separator does. */
     fun row(separatorStart: Dp = 20.dp, content: @Composable () -> Unit) {
         rows += separatorStart to content
     }
@@ -212,17 +228,21 @@ fun IosSection(
     header: String? = null,
     footer: String? = null,
     footerColor: Color? = null,
+    monospacedFooter: Boolean = false,
     modifier: Modifier = Modifier,
     accessory: (@Composable RowScope.() -> Unit)? = null,
+    footerContent: (@Composable ColumnScope.() -> Unit)? = null,
     content: IosSectionScope.() -> Unit,
 ) {
     val ios = LocalIos.current
     val rows = IosSectionScope().apply(content).rows
+    val hasFooter = footer != null || footerContent != null
     // A section without a header keeps further from the one above, as iOS's do.
-    Column(modifier.fillMaxWidth().padding(top = if (header == null) 17.dp else 0.dp, bottom = if (footer == null) 18.dp else 4.dp)) {
+    Column(modifier.fillMaxWidth().padding(top = if (header == null) 17.dp else 0.dp, bottom = if (hasFooter) 4.dp else 18.dp)) {
         if (header != null) {
+            // The header keeps its height with a button in it, as iOS's does.
             Row(
-                Modifier.fillMaxWidth().padding(start = 36.dp, end = if (accessory == null) 36.dp else 20.dp, top = 9.dp, bottom = 9.dp),
+                Modifier.fillMaxWidth().padding(start = 36.dp, end = if (accessory == null) 36.dp else 20.dp).height(40.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(header, style = IosType.headline, color = ios.secondaryLabel)
@@ -233,7 +253,7 @@ fun IosSection(
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(26.dp)).background(LocalFormCard.current ?: ios.formCard)) {
                 rows.forEachIndexed { index, (_, row) ->
                     if (index > 0) {
-                        Box(Modifier.fillMaxWidth().padding(start = rows[index - 1].first.coerceAtLeast(rows[index].first), end = 20.dp).height(0.5.dp).background(ios.separator))
+                        Box(Modifier.fillMaxWidth().padding(start = rows[index - 1].first, end = 20.dp).height(0.5.dp).background(ios.separator))
                     }
                     row()
                 }
@@ -242,21 +262,44 @@ fun IosSection(
         if (footer != null) {
             Text(
                 footer, style = IosType.footnote, color = footerColor ?: ios.secondaryLabel,
+                fontFamily = if (monospacedFooter) FontFamily.Monospace else null,
                 modifier = Modifier.padding(start = 36.dp, end = 36.dp, top = 7.dp, bottom = 6.dp),
             )
+        }
+        if (footerContent != null) {
+            Column(Modifier.padding(start = 36.dp, end = 36.dp, top = if (footer == null) 7.dp else 0.dp, bottom = 6.dp), content = footerContent)
         }
     }
 }
 
 /** A header's trailing button, in the tint at subheadline size. */
 @Composable
-fun RowScope.IosHeaderButton(title: String, tag: String? = null, onClick: () -> Unit) {
+fun RowScope.IosHeaderButton(title: String, enabled: Boolean = true, tag: String? = null, onClick: () -> Unit) {
+    val ios = LocalIos.current
     Spacer(Modifier.weight(1f))
     Box(
-        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)
+        Modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick)
             .let { if (tag != null) it.testTag(tag) else it }.padding(horizontal = 4.dp),
         contentAlignment = Alignment.CenterEnd,
-    ) { Text(title, style = IosType.subheadline, color = LocalIos.current.accent) }
+    ) { Text(title, style = IosType.subheadline, color = if (enabled) ios.accent else ios.tertiaryLabel) }
+}
+
+/** A prominent capsule button at large control size: white words on the tint, a spinner after them while [busy]. */
+@Composable
+fun IosProminentButton(title: String, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false, tag: String? = null, onClick: () -> Unit) {
+    val ios = LocalIos.current
+    Row(
+        modifier.fillMaxWidth().height(50.dp).clip(CircleShape).background(if (enabled) ios.accent else ios.tertiaryFill)
+            .clickable(enabled = enabled, onClick = onClick).let { if (tag != null) it.testTag(tag) else it },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = IosType.headline, color = if (enabled) Color.White else ios.tertiaryLabel)
+        if (busy) {
+            Spacer(Modifier.width(8.dp))
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = if (enabled) Color.White else ios.secondaryLabel)
+        }
+    }
 }
 
 /** The small spinner iOS puts beside a header's title while it works. */

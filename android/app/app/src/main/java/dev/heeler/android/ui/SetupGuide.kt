@@ -135,7 +135,7 @@ private fun StepRow(step: SetupGuideStep, open: (String) -> Unit) {
 
 /** CommandBlock: a command in monospace on a tinted block, with a copy button. */
 @Composable
-private fun CommandBlock(command: String) {
+internal fun CommandBlock(command: String) {
     val ios = LocalIos.current
     val (copied, copy) = rememberCopyAction(command)
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ios.tertiaryFill), verticalAlignment = Alignment.CenterVertically) {

@@ -44,11 +44,10 @@ object Routes {
     const val HOME = "home"
     const val ADD_HOST = "addHost"
     const val DEVICE_KEY = "deviceKey"
-    /** A Host's detail; with [helper], its Host Helper sheet up once the row is there. */
-    fun host(hostId: String, helper: Boolean = false) = "host/$hostId" + if (helper) "?helper=true" else ""
+    fun host(hostId: String) = "host/$hostId"
     fun editHost(hostId: String) = "editHost/$hostId"
-    /** A Server's own page, under its Host's detail. */
-    fun server(hostId: String) = "server/$hostId"
+    /** A Server's own page, under its Host's detail; with [helper], its Host Helper sheet up once the row is there. */
+    fun server(hostId: String, helper: Boolean = false) = "server/$hostId" + if (helper) "?helper=true" else ""
     fun agent(hostId: String, paneId: String) = "agent/$hostId/${Uri.encode(paneId)}"
     /** New Agent; beside an agent ([besideHost], [besidePane]) it starts in that agent's workspace and folder. */
     fun newAgent(hostId: String? = null, besideHost: String? = null, besidePane: String? = null) =
@@ -92,17 +91,17 @@ private fun Navigation(nav: NavHostController) {
         composable(Routes.ADD_HOST) { entry -> AddHostScreen(onClose = { nav.leave(entry) }) }
         composable(Routes.DEVICE_KEY) { entry -> DeviceKeyScreen(onBack = { nav.leave(entry) }) }
         overlayScreens(nav) { entry -> nav.leave(entry) }
+        composable("host/{hostId}") { entry ->
+            HostDetailScreen(entry.arguments?.getString("hostId").orEmpty(), nav, onBack = { nav.leave(entry) })
+        }
         composable(
-            "host/{hostId}?helper={helper}",
+            "server/{hostId}?helper={helper}",
             arguments = listOf(navArgument("helper") { type = NavType.BoolType; defaultValue = false }),
         ) { entry ->
-            HostDetailScreen(
+            ServerScreen(
                 entry.arguments?.getString("hostId").orEmpty(), nav, onBack = { nav.leave(entry) },
                 opensHelper = entry.arguments?.getBoolean("helper") == true,
             )
-        }
-        composable("server/{hostId}") { entry ->
-            ServerScreen(entry.arguments?.getString("hostId").orEmpty(), onBack = { nav.leave(entry) })
         }
         composable("editHost/{hostId}") { entry ->
             EditHostScreen(entry.arguments?.getString("hostId").orEmpty(), onClose = { nav.leave(entry) })

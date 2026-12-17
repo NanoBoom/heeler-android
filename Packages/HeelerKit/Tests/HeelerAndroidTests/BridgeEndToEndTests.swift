@@ -30,6 +30,7 @@ struct BridgeEndToEndTests {
         let hostID = try await addHost(bridge, host)
         try await theHostsListReadsTheHostsLoadAndAsksBeforeRemoving(bridge, hostID: hostID)
         try await hostDetailReadsTheHostAsIOSDoes(bridge, host, hostID: hostID)
+        try await serverPageChecksTheServerAsIOSDoes(bridge, host, hostID: hostID)
         try await aNewListenerGetsTheState(bridge, hostID: hostID)
         try await usageReadsTheHost(bridge, host, hostID: hostID)
         let agentPane = try await consoleListsTheAgent(bridge, host, hostID: hostID)
@@ -192,6 +193,79 @@ struct BridgeEndToEndTests {
         try await bridge.call("hostDetail.close")
         _ = try await bridge.latest("hostDetail") { $0["hostId"] == nil }
         #expect(try await bridge.reply("hostDetail.scan")[path: "error", "code"] as? String == "refused")
+    }
+
+    /// What Heeler installed on the Host (Plugin & Helper) and its Server's
+    /// page, section by section in iOS's words: the plugin or the Host Helper,
+    /// the checks with the version they read, Usage, herdr's sessions; Run
+    /// Checks Again; nothing to start on a running server; Updates.
+    private func serverPageChecksTheServerAsIOSDoes(_ bridge: BridgeHarness, _ host: TestHost, hostID: String) async throws {
+        let usesHelper = host.backend != .herdr
+        try await bridge.call("hostDetail.open", ["hostId": hostID])
+        let detail = try await bridge.latest("hostDetail", timeout: .seconds(90)) { $0[path: "page", "updates"] != nil }
+        let updates = try #require(detail[path: "page", "updates"] as? JSON)
+        #expect(updates["header"] as? String == "Plugin & Helper")
+        #expect(updates["footer"] as? String
+            == "What Heeler installed on \(host.username)@\(host.address). Newer versions arrive with updates to the app.")
+        let item = try #require(updates.objects("rows").first)
+        #expect(item["title"] as? String == (usesHelper ? "Host Helper" : "Heeler Plugin"))
+        #expect(item[path: "server", "hostId"] as? String == hostID)
+        #expect(item[path: "server", "helper"] as? Bool == usesHelper)
+        try await bridge.call("hostDetail.close")
+
+        #expect(try await bridge.reply("server.open", ["hostId": UUID().uuidString])[path: "error", "code"] as? String == "notFound")
+        try await bridge.call("server.open", ["hostId": hostID])
+        let passed = try await bridge.latest("serverPage", timeout: .seconds(90)) { snapshot in
+            snapshot["hostId"] as? String == hostID && snapshot[path: "page", "preflight", "running"] as? Bool == false
+                && (snapshot[path: "page", "preflight"] as? JSON)?.objects("rows").allSatisfy { $0["status"] as? String == "passed" } == true
+        }
+        let page = try #require(passed["page"] as? JSON)
+        let preflight = try #require(page["preflight"] as? JSON)
+        #expect(preflight["header"] as? String == "Preflight")
+        #expect(preflight[path: "action", "title"] as? String == "Run Checks Again")
+        let checks = preflight.objects("rows").compactMap { $0["title"] as? String }
+        switch host.backend {
+        case .tmux:
+            #expect(page["title"] as? String == "Tmux")
+            #expect(checks == ["SSH connection", "remote environment", "Tmux installed", "Tmux server running"])
+            #expect((preflight["footer"] as? String)?.hasPrefix("Tmux ") == true)
+        case .herdr:
+            #expect(page["title"] as? String == "Herdr TUI")
+            #expect(checks == ["SSH connection", "remote environment", "Herdr installed", "Herdr server running", "protocol compatible"])
+            #expect((preflight["footer"] as? String)?.hasPrefix("Herdr ") == true)
+            #expect((preflight["footer"] as? String)?.contains(" · protocol ") == true)
+            #expect(page[path: "integration", "plugin", "title"] as? String == "Heeler Plugin")
+            let sessions = try #require(page["sessions"] as? JSON)
+            #expect(sessions["header"] as? String == "Available Sessions")
+            #expect(sessions.objects("rows").contains { $0["name"] as? String == "default" && $0["selected"] as? Bool == true })
+        case .core:
+            #expect(page["title"] as? String == "Herdr Core")
+            #expect(checks == ["SSH connection", "remote environment", "Herdr Core installed", "Herdr Core running", "protocol compatible"])
+            #expect((preflight["footer"] as? String)?.hasPrefix("Herdr Core ") == true)
+        }
+        #expect(page[path: "integration", "hostHelper"] as? Bool == usesHelper)
+        #expect(page[path: "usage", "header"] as? String == "Usage")
+        #expect(page[path: "usage", "open"] as? String == "Open in Usage")
+        #expect((page["start"] as? [JSON])?.isEmpty == true)
+        #expect(try await bridge.reply("server.start")[path: "error", "code"] as? String == "refused")
+
+        // Run Checks Again answers once the checks are over, and they pass again.
+        try await bridge.call("server.runChecks")
+        let again = try await bridge.latest("serverPage")
+        #expect((again[path: "page", "preflight"] as? JSON)?.objects("rows").allSatisfy { $0["status"] as? String == "passed" } == true)
+
+        try await bridge.call("server.close")
+        _ = try await bridge.latest("serverPage") { $0["hostId"] == nil }
+        #expect(try await bridge.reply("server.runChecks")[path: "error", "code"] as? String == "refused")
+
+        // Updates lists nothing to do on a Host that holds nothing older.
+        let list = try await bridge.latest("hostUpdates")
+        #expect(list["title"] as? String == "Updates")
+        #expect((list["sections"] as? [JSON])?.isEmpty == true)
+        #expect(list["bar"] == nil)
+        try await bridge.call("updates.open")
+        #expect(try await bridge.reply("updates.update", ["item": "helper.nothing"])[path: "error", "code"] as? String == "notFound")
+        try await bridge.call("updates.close")
     }
 
     /// The device key replaces the password: its line goes into

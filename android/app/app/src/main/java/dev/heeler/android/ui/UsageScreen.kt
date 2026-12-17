@@ -139,7 +139,7 @@ fun UsageTab(nav: NavHostController, modifier: Modifier) {
                             .padding(bottom = TabBarClearance + 24.dp).testTag("usage.page"),
                     ) {
                         // Usage's rows that wait on a Host Helper lead to that Host's sheet.
-                        CompositionLocalProvider(LocalOpenHostHelper provides { nav.navigate(Routes.host(it, helper = true)) }) {
+                        CompositionLocalProvider(LocalOpenHostHelper provides { nav.navigate(Routes.host(it)); nav.navigate(Routes.server(it, helper = true)) }) {
                             Dashboard(state, held, onHold = { held = it }, onSheet = { sheet = it })
                         }
                     }
@@ -420,16 +420,7 @@ private fun LimitChip(chip: UsageLimitChip, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(36.dp)) {
-                val stroke = 3.5.dp.toPx()
-                val arcSize = Size(size.width - stroke, size.height - stroke)
-                val topLeft = Offset(stroke / 2, stroke / 2)
-                drawArc(ios.tertiaryFill, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
-                chip.percent?.let { percent ->
-                    val sweep = (percent / 100).coerceIn(0.0, 1.0).toFloat() * 360f
-                    drawArc(ring, -90f, sweep, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-                }
-            }
+            UsageRing(chip.percent, ring, Modifier.size(36.dp))
             when {
                 chip.percentText != null -> Text(chip.percentText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ios.label, style = Figures)
                 chip.loading -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = ios.secondaryLabel)
@@ -450,6 +441,22 @@ private fun LimitChip(chip: UsageLimitChip, onClick: () -> Unit) {
     }
 }
 
+/** A Usage Limits ring: the track, and [percent] of it in [tint] from the top. */
+@Composable
+internal fun UsageRing(percent: Double?, tint: Color, modifier: Modifier) {
+    val track = LocalIos.current.tertiaryFill
+    Canvas(modifier) {
+        val stroke = 3.5.dp.toPx()
+        val arcSize = Size(size.width - stroke, size.height - stroke)
+        val topLeft = Offset(stroke / 2, stroke / 2)
+        drawArc(track, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+        percent?.let {
+            val sweep = (it / 100).coerceIn(0.0, 1.0).toFloat() * 360f
+            drawArc(tint, -90f, sweep, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+    }
+}
+
 @Composable
 private fun ChipPlaceholder() {
     val ios = LocalIos.current
@@ -457,10 +464,7 @@ private fun ChipPlaceholder() {
         Modifier.height(56.dp).clip(RoundedCornerShape(18.dp)).background(ios.card).padding(start = 10.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(Modifier.size(36.dp)) {
-            val stroke = 3.5.dp.toPx()
-            drawArc(ios.tertiaryFill, 0f, 360f, false, Offset(stroke / 2, stroke / 2), Size(size.width - stroke, size.height - stroke), style = Stroke(stroke))
-        }
+        UsageRing(null, ios.tertiaryFill, Modifier.size(36.dp))
         Spacer(Modifier.width(9.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Placeholder(Modifier.width(70.dp).height(10.dp))

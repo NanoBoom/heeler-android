@@ -106,6 +106,9 @@ data class KeyReplacement(
     val confirmation: Confirmation,
 )
 
+/** Plugin & Helper (HostUpdatesSection): what Heeler installed on the Host; [updateAll] when more than one is ready. */
+data class UpdatesSection(val header: String, val updateAll: String?, val rows: List<UpdateRow>, val footer: String)
+
 data class AccountSection(
     val header: String,
     val rows: List<Pair<String, String>>,
@@ -127,6 +130,7 @@ data class HostDetailPage(
     val savedMachines: SavedMachinesSection?,
     val routes: HostRoutesSection,
     val keyReplacement: KeyReplacement?,
+    val updates: UpdatesSection?,
     val account: AccountSection,
     val remove: String,
     val removeConfirmation: Confirmation,
@@ -153,8 +157,8 @@ object HostDetails {
         _state.value = HostDetailState(
             hostId = event.str("hostId"),
             page = event.obj("page")?.let(::page),
-            trust = event.obj("trust")?.let { HostTrustPrompt(it.optString("title"), it.optString("message"), it.optString("trust"), it.optString("decline")) },
-            alert = event.obj("alert")?.let { HostDetailAlert(it.optString("title"), it.optString("message"), it.optString("button")) },
+            trust = trust(event.obj("trust")),
+            alert = alert(event.obj("alert")),
         )
     }
 
@@ -175,12 +179,9 @@ object HostDetails {
                 )
             },
             routes = routes(o.obj("routes") ?: JSONObject()),
-            keyReplacement = o.obj("keyReplacement")?.let { k ->
-                KeyReplacement(
-                    k.optString("newKey"), k.optString("key"), k.optString("checkPrompt"), k.optString("command"),
-                    k.optString("copy"), k.optString("copied"), k.optString("trust"), k.optString("footer"),
-                    confirmation(k.obj("confirmation")),
-                )
+            keyReplacement = o.obj("keyReplacement")?.let(::keyReplacement),
+            updates = o.obj("updates")?.let { u ->
+                UpdatesSection(u.optString("header"), u.str("updateAll"), u.optJSONArray("rows").items(HostUpdates::row), u.optString("footer"))
             },
             account = (o.obj("account") ?: JSONObject()).let { a ->
                 val key = a.obj("copyDeviceKey")
@@ -260,7 +261,17 @@ object HostDetails {
         )
     }
 
-    private fun confirmation(o: JSONObject?) = Confirmation(
+    fun keyReplacement(k: JSONObject) = KeyReplacement(
+        k.optString("newKey"), k.optString("key"), k.optString("checkPrompt"), k.optString("command"),
+        k.optString("copy"), k.optString("copied"), k.optString("trust"), k.optString("footer"),
+        confirmation(k.obj("confirmation")),
+    )
+
+    fun trust(o: JSONObject?) = o?.let { HostTrustPrompt(it.optString("title"), it.optString("message"), it.optString("trust"), it.optString("decline")) }
+
+    fun alert(o: JSONObject?) = o?.let { HostDetailAlert(it.optString("title"), it.optString("message"), it.optString("button")) }
+
+    fun confirmation(o: JSONObject?) = Confirmation(
         o?.optString("title").orEmpty(), o?.optString("message").orEmpty(), o?.optString("button").orEmpty(), o?.optString("cancel").orEmpty(),
     )
 }

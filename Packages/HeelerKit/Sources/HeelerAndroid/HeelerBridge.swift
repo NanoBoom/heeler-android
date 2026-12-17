@@ -47,6 +47,14 @@ package final class HeelerBridge {
         get { hostDetailSlot.value }
         set { hostDetailSlot.value = newValue }
     }
+    /// The Server page Kotlin opened last (`server.open`).
+    let serverPageSlot = Slot<BridgeServerPage>()
+    var serverPage: BridgeServerPage? {
+        get { serverPageSlot.value }
+        set { serverPageSlot.value = newValue }
+    }
+    /// Every Host's Plugin and Helper, once the stores started.
+    var hostUpdates: HostUpdatesStore?
     private var watches: [any Resendable] = []
     private var nextNumber = 1
     /// Where UserDefaults is kept; nil when the saved file could not be read,
@@ -223,6 +231,12 @@ package final class HeelerBridge {
         }
         if command.hasPrefix("hostDetail.") {
             return try await performHostDetailCommand(command, data, core)
+        }
+        if command.hasPrefix("server.") {
+            return try await performServerPageCommand(command, data, core)
+        }
+        if command.hasPrefix("updates.") {
+            return try await performHostUpdatesCommand(command, data, core)
         }
         throw BridgeError.unknownCommand(command)
     }
@@ -457,8 +471,12 @@ package final class HeelerBridge {
         feed { [weak self] in self?.onboardingSnapshot() ?? Data() }
         feed { [weak self] in self?.overlaysSnapshot(core) ?? Data() }
         feed { [weak self] in self?.hostHelperSnapshot(core) ?? Data() }
+        observeHostUpdates(core)
         feed { [weak self] in self?.hostDetailSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.serverPageSnapshot(core) ?? Data() }
+        feed { [weak self] in self?.hostUpdatesSnapshot(core) ?? Data() }
         observeHostDetail(core)
+        observeServerPage(core)
         observeUsage(core)
     }
 

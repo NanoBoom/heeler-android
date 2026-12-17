@@ -202,6 +202,8 @@ object AppState : HeelerListener {
             "overlays" -> Overlays.onSnapshot(event)
             "hostHelper" -> HostHelpers.onSnapshot(event)
             "hostDetail" -> HostDetails.onSnapshot(event)
+            "serverPage" -> ServerPages.onSnapshot(event)
+            "hostUpdates" -> HostUpdates.onSnapshot(event)
             "usage" -> _usage.value = ParseUsage.state(event)
             "warning" -> {
                 val code = event.optString("code")
