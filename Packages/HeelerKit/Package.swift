@@ -166,6 +166,13 @@ let package = Package(
             swiftSettings: heelerSwiftSettings
         ),
         .testTarget(
+            name: "HeelerPlatformCompatTests",
+            dependencies: ["HeelerPlatformCompat"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
             name: "HeelerCoreTests",
             dependencies: nonAppleShims + [
                 "HeelerExtensionCore", "HeelerCore", "HeelerCoreTestSupport",
