@@ -32,9 +32,12 @@ enum BridgeAuthentication {
     }
 
     /// The alert a refused RSA Key replacement shows.
-    static let replacementFailed = (
-        title: String(localized: "Could not replace the RSA Key"),
-        message: String(localized: "The replacement could not be saved to the Keychain."))
+    static var replacementFailed: (title: String, message: String) {
+        (
+            title: String(localized: "Could not replace the RSA Key"),
+            message: String(localized: "The replacement could not be saved to the Keychain.")
+        )
+    }
 
     struct Snapshot: Encodable {
         let header: String

@@ -74,16 +74,27 @@ final class BridgeHarness {
     private var nextID = 1
 
     /// A bridge over `directory` (files and cache under it) and a fixed key.
-    init(directory: URL, protocolVersion: Int = 1) {
+    init(
+        directory: URL,
+        protocolVersion: Int = 1,
+        resourcesDir: String? = nil,
+        locale: String? = nil,
+        secretKey: String? = nil
+    ) {
         var configuration: JSON = [
             "protocol": protocolVersion,
             "filesDir": directory.appendingPathComponent("files").path,
             "cacheDir": directory.appendingPathComponent("cache").path,
-            "secretKey": Data(repeating: 7, count: 32).base64EncodedString(),
+            "secretKey": secretKey ?? Data(repeating: 7, count: 32).base64EncodedString(),
         ]
         // helper.zlib, as the app copies it (test-bridge.sh packs it).
-        if let resources = ProcessInfo.processInfo.environment["HEELER_ANDROID_TEST_RESOURCES"] {
+        if let resourcesDir {
+            configuration["resourcesDir"] = resourcesDir
+        } else if let resources = ProcessInfo.processInfo.environment["HEELER_ANDROID_TEST_RESOURCES"] {
             configuration["resourcesDir"] = resources
+        }
+        if let locale {
+            configuration["locale"] = locale
         }
         let text = String(decoding: try! JSONSerialization.data(withJSONObject: configuration), as: UTF8.self)
         bridge = HeelerBridge(configurationJSON: text) { [weak self] output in self?.record(output) }

@@ -8,7 +8,7 @@ source "$(dirname "$0")/common.sh"
 reset_stale_module_cache "$WORK/build-smoke-musl"
 HEELER_ANDROID_PKGS="$WORK/pkgs-musl" "$TC/swift" build --build-system native \
   --package-path "$ANDROID_DIR/smoke" --scratch-path "$WORK/build-smoke-musl" \
-  --swift-sdk "$MUSL_SDK_NAME" --triple "$MUSL_TRIPLE" >"$WORK/logs/smoke-musl.log" 2>&1
+  "${SWIFT_SDK_PATH_ARGS[@]+"${SWIFT_SDK_PATH_ARGS[@]}"}" --swift-sdk "$MUSL_SDK_NAME" --triple "$MUSL_TRIPLE" >"$WORK/logs/smoke-musl.log" 2>&1
 BIN="$WORK/build-smoke-musl/$MUSL_TRIPLE/debug"
 trap '"$ANDROID_DIR/scripts/sshd-container.sh" stop' EXIT
 "$ANDROID_DIR/scripts/sshd-container.sh" start

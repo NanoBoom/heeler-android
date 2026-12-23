@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerPlatformCompat
 import HeelerExtensionCore
 import HeelerCore
 import HeelerChatCore
@@ -122,6 +123,11 @@ package final class HeelerBridge {
                     code: "badConfig",
                     message: "protocol \(configuration.protocolVersion), this library speaks \(BridgeWire.protocolVersion)")
             }
+            // Configure localization before makeCore and any store construction.
+            HeelerLocalization.configure(
+                resourcesDir: configuration.resourcesDir,
+                language: configuration.locale ?? "en"
+            )
             // Before any store reads UserDefaults.
             let settings = SettingsFile(
                 directory: URL(fileURLWithPath: configuration.filesDir).appendingPathComponent("config", isDirectory: true))
@@ -136,10 +142,10 @@ package final class HeelerBridge {
                 do {
                     try settings.check()
                 } catch {
-                    warnSettingsNotPersisted("settings are not saved to \(settings.url.path): \(error)")
+                    warnSettingsNotPersisted(String(localized: "settings are not saved to \(settings.url.path): \(error)"))
                 }
             case .failure(let error):
-                warnSettingsNotPersisted("\(settings.url.path) could not be read, so this run saves nothing: \(error)")
+                warnSettingsNotPersisted(String(localized: "\(settings.url.path) could not be read, so this run saves nothing: \(error)"))
             }
             observe(core)
         } catch {
@@ -208,6 +214,11 @@ package final class HeelerBridge {
             core.activity.didEnterBackground()
             isForeground = false
             followHostList(core)
+            return done()
+        case "app.locale":
+            let arguments = try BridgeWire.decode(LocaleArguments.self, from: data)
+            HeelerLocalization.setLanguage(arguments.locale)
+            Task { for watch in watches { watch.resend() } }
             return done()
         case "network.path":
             try reportNetworkPath(try BridgeWire.decode(NetworkPath.self, from: data))
@@ -308,7 +319,7 @@ package final class HeelerBridge {
             try settings.save()
             settingsWarned = false
         } catch {
-            warnSettingsNotPersisted("settings are not saved to \(settings.url.path): \(error)")
+            warnSettingsNotPersisted(String(localized: "settings are not saved to \(settings.url.path): \(error)"))
         }
     }
 
@@ -377,8 +388,16 @@ package final class HeelerBridge {
         #if !canImport(Security)
         KeychainSecretStore.backend = { service, accessGroup in vault.store(service: service, accessGroup: accessGroup) }
         SharedAppGroupContainer.sharedURL = files
+        let overlaySecrets: any SecretStore = KeychainSecretStore(service: TailscaleNetwork.secretService)
+        let credentials = HostCredentialsProvider()
         #else
-        _ = vault
+        let overlaySecrets: any SecretStore = vault.store(service: TailscaleNetwork.secretService, accessGroup: nil)
+        let sshSecrets = vault.store(service: "dev.bybee.heeler.ssh", accessGroup: nil)
+        let credentials = HostCredentialsProvider(
+            deviceKeys: DeviceKeyStore(secrets: sshSecrets),
+            deviceCertificates: DeviceKeyCertificateStore(secrets: sshSecrets),
+            rsaKeys: RSAKeyStore(secrets: sshSecrets),
+            secrets: sshSecrets)
         #endif
 
         // Before any store that dials: they take the route resolver when made.
@@ -388,13 +407,12 @@ package final class HeelerBridge {
         let tailscale: any TailscaleNative = UnavailableTailscaleNative()
         #endif
         let overlays = TailscaleNetworks(
-            defaults: .standard, secrets: KeychainSecretStore(service: TailscaleNetwork.secretService),
+            defaults: .standard, secrets: overlaySecrets,
             runtime: TailscaleRuntime(
                 stateRoot: files.appendingPathComponent("overlay/tailscale", isDirectory: true), native: tailscale))
         OverlayRouteDefaults.register(overlays.runtime)
 
         let helperBundle = BridgeHostHelpers.bundle(in: configuration.resourcesDir)
-        let credentials = HostCredentialsProvider()
         let devicePublicKey = try credentials.deviceKey().authorizedKeysLine(comment: "heeler")
         let knownHosts = UserDefaultsKnownHostsStore.shared
         let hostStore = HostStore()
@@ -523,12 +541,18 @@ package final class HeelerBridge {
         let filesDir: String
         let cacheDir: String
         let secretKey: String
-        /// Where the app put `helper.zlib` (BRIDGE.md, "Host Helper").
+        /// Where the app put `helper.zlib` and `i18n/<lang>.json` (BRIDGE.md).
         let resourcesDir: String?
+        /// Initial BCP-47 language tag (defaults to `"en"`).
+        let locale: String?
 
         private enum CodingKeys: String, CodingKey {
-            case protocolVersion = "protocol", filesDir, cacheDir, secretKey, resourcesDir
+            case protocolVersion = "protocol", filesDir, cacheDir, secretKey, resourcesDir, locale
         }
+    }
+
+    private struct LocaleArguments: Decodable {
+        let locale: String
     }
 
     private struct Ready: Encodable {

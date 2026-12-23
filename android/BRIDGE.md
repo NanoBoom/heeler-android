@@ -59,7 +59,8 @@ snapshot. Pass the same configuration each time.
 {"protocol": 1, "filesDir": "/data/user/0/dev.heeler.android/files",
  "cacheDir": "/data/user/0/dev.heeler.android/cache",
  "secretKey": "<base64 of 32 random bytes>",
- "resourcesDir": "/data/user/0/dev.heeler.android/no_backup/resources"}
+ "resourcesDir": "/data/user/0/dev.heeler.android/no_backup/resources",
+ "locale": "zh-Hans"}
 ```
 
 - `filesDir` is `Context.filesDir`. Swift keeps its settings, the Host catalog
@@ -76,8 +77,8 @@ snapshot. Pass the same configuration each time.
   zone from its abbreviation (`CST` read as US Central time), and Usage
   counts its days in that zone. Foundation's `Locale.current` is `en_001` on
   Android whatever the environment says (measured on the emulator), so the
-  Usage page reads `LANG` itself to write dates and figures as the device
-  does; other screens still format in `en_001`. CoreFoundation reads them once, when the library loads, so Swift's
+  Usage page reads `HeelerLocalization.currentLocale` once configured (falling back to `LANG`
+  before configuration) to write dates and figures as the device does; other screens still format in `en_001`. CoreFoundation reads them once, when the library loads, so Swift's
   own `setenv` in `start` comes too late for it (measured on Linux corelibs
   Foundation). UserDefaults does not depend on them: CoreFoundation never
   saves it on Android, so Swift keeps it in its own file (Platform services).
@@ -85,8 +86,14 @@ snapshot. Pass the same configuration each time.
   once, keep it encrypted by an Android Keystore key, and pass the same key on
   every start. With another key, Swift cannot read the secrets written before.
 - `resourcesDir` (optional) holds `helper.zlib`, the Host Helper's files
-  (Host Helper, below). Without it the Helper cannot be installed: the sheet
-  says this build does not carry it.
+  (Host Helper, below), and `i18n/<lang>.json` translation dictionaries. Without
+  `helper.zlib` the Helper cannot be installed: the sheet says this build does
+  not carry it.
+- `locale` (optional) is a BCP-47 language tag such as `"en"` or `"zh-Hans"`
+  (defaults to `"en"`). Before creating the stores, Swift configures
+  `HeelerLocalization` with `resourcesDir` and `locale` (loading
+  `resourcesDir/i18n/<locale>.json` when non-English and updating
+  `currentLocale`).
 
 `start` returns 0 when the main-queue hook is in place and the listener is
 kept. A negative value means Swift will send nothing: -1 to -3 the Looper hook
@@ -168,6 +175,7 @@ ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
 | --- | --- | --- |
 | `app.foreground` | none | `{}`. Call from `onStart` of the visible activity. |
 | `app.background` | none | `{}`. Call from `onStop`. Connections stay up 15 s, then close until the next `app.foreground`. |
+| `app.locale` | `locale` (BCP-47 tag string, e.g. `"en"`, `"zh-Hans"`) | `{}`. Updates `HeelerLocalization`'s language, dictionary and `currentLocale`, then resends every current snapshot. |
 | `network.path` | `satisfied` (bool), `interfaces` (array of names), `gateways` (array), `defaultInterface` (string or null) | `{}`. Send from a `ConnectivityManager` callback on every change. |
 | `state.resync` | none | `{}`, then every current snapshot again. |
 | `device.publicKey` | none | `{"publicKey": "ssh-ed25519 ... heeler"}`, the line for `~/.ssh/authorized_keys` |

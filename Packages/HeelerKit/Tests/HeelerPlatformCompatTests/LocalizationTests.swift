@@ -39,6 +39,7 @@ struct LocalizationTests {
         HeelerLocalization.resetForTesting()
         defer { HeelerLocalization.resetForTesting() }
 
+        #expect(HeelerLocalization.isConfigured == false)
         #expect(HeelerLocalization.currentLanguage == "en")
         #expect(HeelerLocalization.currentLocale == Locale(identifier: "en_US"))
         #expect(HeelerLocalization.translate(key: "Settings", fallback: "Settings") == "Settings")
@@ -339,11 +340,13 @@ struct LocalizationTests {
         try writeDictionary(["Settings": "设置"], language: "zh-Hans", in: dir)
 
         HeelerLocalization.configure(resourcesDir: dir.path, language: "zh-Hans")
+        #expect(HeelerLocalization.isConfigured == true)
         #expect(HeelerLocalization.currentLanguage == "zh-Hans")
         #expect(HeelerLocalization.currentLocale == Locale(identifier: "zh_CN"))
         #expect(HeelerLocalization.translate(key: "Settings", fallback: "Settings") == "设置")
 
         HeelerLocalization.setLanguage("en")
+        #expect(HeelerLocalization.isConfigured == true)
         #expect(HeelerLocalization.currentLanguage == "en")
         #expect(HeelerLocalization.currentLocale == Locale(identifier: "en_US"))
         #expect(HeelerLocalization.translate(key: "Settings", fallback: "Settings") == "Settings")
@@ -360,6 +363,11 @@ struct LocalizationTests {
         HeelerLocalization.setLanguage("   ")
         #expect(HeelerLocalization.currentLanguage == "en")
         #expect(HeelerLocalization.currentLocale == Locale(identifier: "en_US"))
+
+        HeelerLocalization.resetForTesting()
+        #expect(HeelerLocalization.isConfigured == false)
+        HeelerLocalization.setLanguage("zh-Hans")
+        #expect(HeelerLocalization.isConfigured == true)
     }
 
     @Test func missingCorruptAndTraversalDictionariesFallBackCleanly() throws {

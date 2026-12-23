@@ -51,7 +51,7 @@ extension HeelerBridge {
                 let workspaceID = arguments.workspaceId ?? panes.first?.workspaceID,
                 let cwd = arguments.cwd ?? panes.first(where: { $0.workspaceID == workspaceID })?.cwd
             else {
-                throw BridgeError(code: "refused", message: "the host has no tmux session to open a window in")
+                throw BridgeError(code: "refused", message: String(localized: "the host has no tmux session to open a window in"))
             }
             let identity: ShellTerminalIdentity
             do {
@@ -69,7 +69,7 @@ extension HeelerBridge {
             let arguments = try BridgeWire.decode(PaneReference.self, from: data)
             let host = try record(arguments.hostId, core)
             guard core.console.capabilities(for: host.id).closeTab else {
-                throw BridgeError(code: "refused", message: "this Host cannot close terminals")
+                throw BridgeError(code: "refused", message: String(localized: "this Host cannot close terminals"))
             }
             do {
                 try await core.console.closePane(arguments.paneId, on: host.id, keepingTo: core.console.corePin(on: host.id))
@@ -81,7 +81,7 @@ extension HeelerBridge {
             // workspace or the pane, as the row's `close` says.
             let terminal = try consoleTerminal(try BridgeWire.decode(PaneReference.self, from: data), core)
             guard core.console.capabilities(for: terminal.hostID).closeTab else {
-                throw BridgeError(code: "refused", message: "this Host cannot close terminals")
+                throw BridgeError(code: "refused", message: String(localized: "this Host cannot close terminals"))
             }
             do {
                 try await core.console.closeTerminal(terminal)
@@ -93,7 +93,7 @@ extension HeelerBridge {
             let terminal = try consoleTerminal(PaneReference(hostId: rename.hostId, paneId: rename.paneId), core)
             let console = core.console, hostID = terminal.hostID
             guard console.capabilities(for: hostID).renamesExistingTabs else {
-                throw BridgeError(code: "refused", message: "this Host cannot rename the tab")
+                throw BridgeError(code: "refused", message: String(localized: "this Host cannot rename the tab"))
             }
             let instance = console.hostCores[hostID]
             let store = RenameStore(subject: .tab, currentValue: terminal.tabLabel ?? "") { label in
@@ -101,7 +101,7 @@ extension HeelerBridge {
             }
             store.input = rename.name
             guard store.canSubmit else {
-                throw BridgeError(code: "refused", message: store.validationMessage ?? "Enter a name.")
+                throw BridgeError(code: "refused", message: store.validationMessage ?? String(localized: "Enter a name."))
             }
             await store.submit()
             if case .failed(let message) = store.state { throw BridgeError(code: "failed", message: message) }

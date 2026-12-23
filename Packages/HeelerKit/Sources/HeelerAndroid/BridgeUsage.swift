@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import HeelerPlatformCompat
 import HeelerExtensionCore
 import HeelerCore
 import HeelerDomain
@@ -728,7 +729,9 @@ struct UsagePage {
     let calendar: Calendar
     let now: Date
 
-    static let costNote = String(localized: "Estimated API cost is based on recorded Token Usage, not your subscription bill.")
+    static var costNote: String {
+        String(localized: "Estimated API cost is based on recorded Token Usage, not your subscription bill.")
+    }
 
     var subtitle: String? {
         if scope.isInitialLoading { return String(localized: "Loading Usage…") }
@@ -973,13 +976,15 @@ struct UsagePage {
 
     // MARK: Days
 
-    private static let tokenTypes: [(id: String, title: String, keyPath: KeyPath<AgentUsageReport.Tokens, Int64>,
-        color: BridgeColor)] = [
-        ("input", String(localized: "Input"), \.input, BridgeColor(white: 0.42, 0.63)),
-        ("cacheRead", String(localized: "Cache read"), \.cacheRead, BridgeColor(white: 0.71, 0.36)),
-        ("cacheWrite", String(localized: "Cache write"), \.cacheWrite, BridgeColor(white: 0.28, 0.79)),
-        ("output", String(localized: "Output"), \.output, BridgeColor(white: 0.12, 0.95)),
-    ]
+    private static var tokenTypes: [(id: String, title: String, keyPath: KeyPath<AgentUsageReport.Tokens, Int64>,
+        color: BridgeColor)] {
+        [
+            ("input", String(localized: "Input"), \.input, BridgeColor(white: 0.42, 0.63)),
+            ("cacheRead", String(localized: "Cache read"), \.cacheRead, BridgeColor(white: 0.71, 0.36)),
+            ("cacheWrite", String(localized: "Cache write"), \.cacheWrite, BridgeColor(white: 0.28, 0.79)),
+            ("output", String(localized: "Output"), \.output, BridgeColor(white: 0.12, 0.95)),
+        ]
+    }
 
     /// The calendar's 30 days and the chart's, each as the chart's readout,
     /// the held hero and the calendar's day sheet show it.
@@ -1464,6 +1469,9 @@ enum UsageDays {
     /// `Locale.current` is always `en_001` (Android's settings never reach it),
     /// so the page reads the `LANG` the app sets from them (BRIDGE.md, "Start").
     static var deviceLocale: Locale {
+        if HeelerLocalization.isConfigured {
+            return HeelerLocalization.currentLocale
+        }
         #if canImport(Darwin)
         return .current
         #else

@@ -102,6 +102,7 @@ public struct LocalizationFormatBuilder: ExpressibleByStringInterpolation, Senda
 /// called, keeping unit tests that do not configure it in English.
 public enum HeelerLocalization {
     private struct State {
+        var isConfigured: Bool = false
         var resourcesDir: String?
         var language: String = "en"
         var locale: Locale = Locale(identifier: "en_US")
@@ -122,6 +123,10 @@ public enum HeelerLocalization {
 
     private static let storage = LockedStorage()
 
+    public static var isConfigured: Bool {
+        storage.withLock { $0.isConfigured }
+    }
+
     public static var currentLocale: Locale {
         storage.withLock { $0.locale }
     }
@@ -141,6 +146,7 @@ public enum HeelerLocalization {
         let loaded = loadTranslations(resourcesDir: resourcesDir, language: normalized)
         storage.withLock { state in
             guard state.generation == myGeneration else { return }
+            state.isConfigured = true
             state.language = normalized
             state.locale = locale
             state.translations = loaded
@@ -157,6 +163,7 @@ public enum HeelerLocalization {
         let loaded = loadTranslations(resourcesDir: resourcesDir, language: normalized)
         storage.withLock { state in
             guard state.generation == myGeneration else { return }
+            state.isConfigured = true
             state.language = normalized
             state.locale = locale
             state.translations = loaded

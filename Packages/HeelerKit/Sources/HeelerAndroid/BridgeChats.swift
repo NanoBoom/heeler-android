@@ -61,7 +61,7 @@ extension HeelerBridge {
             case .generic(let excerpt) where excerpt.numbered[arguments.ordinal] != nil:
                 await chat.store.blocked.press(number: arguments.ordinal)
             default:
-                throw BridgeError(code: "refused", message: "the agent shows no dialog with that option")
+                throw BridgeError(code: "refused", message: String(localized: "the agent shows no dialog with that option"))
             }
         case "chat.dismiss":
             let chat = try chat(try BridgeWire.decode(ChatReference.self, from: data).chat)
@@ -91,7 +91,7 @@ extension HeelerBridge {
         }
         guard let program = console.chatProgram(for: agent), let store = console.chatStore(for: agent, program: program)
         else {
-            throw BridgeError(code: "refused", message: "Chat is not available for this agent")
+            throw BridgeError(code: "refused", message: String(localized: "Chat is not available for this agent"))
         }
         let composer = console.composerSession(for: agent).composer
         let chat = BridgeChat(
@@ -136,7 +136,7 @@ extension HeelerBridge {
         let composer = chat.composer
         composer.replaceDraft(with: text)
         guard composer.canSend else {
-            throw BridgeError(code: "refused", message: "the message cannot be sent now")
+            throw BridgeError(code: "refused", message: String(localized: "the message cannot be sent now"))
         }
         switch await composer.send(policy: sendPolicy(chat, core)) {
         case .refused(let refusal):
@@ -147,9 +147,9 @@ extension HeelerBridge {
                 if case .failed(let reason) = message.state { return reason }
                 return nil
             }
-            throw BridgeError(code: "failed", message: message ?? "the message was not delivered")
+            throw BridgeError(code: "failed", message: message ?? String(localized: "the message was not delivered"))
         case .ignored:
-            throw BridgeError(code: "refused", message: "the message cannot be sent now")
+            throw BridgeError(code: "refused", message: String(localized: "the message cannot be sent now"))
         case .outcomeUnknown:
             return "unknown"
         case .deliveredViaPrompt, .deliveredViaAttach, .pressedKey, .submittedViaAttach:

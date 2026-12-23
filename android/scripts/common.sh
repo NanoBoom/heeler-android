@@ -4,10 +4,14 @@ ANDROID_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO="$(cd "$ANDROID_DIR/.." && pwd)"
 WORK="${HEELER_ANDROID_WORK:-$ANDROID_DIR/.work}"
 SWIFT_VERSION=6.4.3
-TC="$HOME/Library/Developer/Toolchains/swift-$SWIFT_VERSION-RELEASE.xctoolchain/usr/bin"
+TC="${HEELER_SWIFT_TC:-$HOME/Library/Developer/Toolchains/swift-$SWIFT_VERSION-RELEASE.xctoolchain/usr/bin}"
 ANDROID_SDK_NAME="swift-$SWIFT_VERSION-RELEASE_android"
 MUSL_SDK_NAME="swift-$SWIFT_VERSION-RELEASE_static-linux-0.1.0"
-SWIFT_SDKS="$HOME/Library/org.swift.swiftpm/swift-sdks"
+SWIFT_SDKS="${HEELER_SWIFT_SDKS:-$HOME/Library/org.swift.swiftpm/swift-sdks}"
+SWIFT_SDK_PATH_ARGS=()
+if [ "$SWIFT_SDKS" != "$HOME/Library/org.swift.swiftpm/swift-sdks" ]; then
+  SWIFT_SDK_PATH_ARGS=(--swift-sdks-path "$SWIFT_SDKS")
+fi
 ANDROID_RESOURCES="$SWIFT_SDKS/$ANDROID_SDK_NAME.artifactbundle/swift-android/swift-resources/usr/lib"
 MUSL_SYSROOT="$SWIFT_SDKS/$MUSL_SDK_NAME.artifactbundle/$MUSL_SDK_NAME/swift-linux-musl/musl-1.2.5.sdk/aarch64"
 ANDROID_TRIPLE=aarch64-unknown-linux-android28
@@ -36,7 +40,7 @@ test_host_container() {
 # defined in both". Each build directory remembers the paths it was built
 # with and drops its module caches when they change.
 reset_stale_module_cache() { # build directory
-  local stamp="$1/.heeler-paths" want="$WORK|$ANDROID_NDK_HOME|$TC"
+  local stamp="$1/.heeler-paths" want="$WORK|$ANDROID_NDK_HOME|$TC|$SWIFT_SDKS"
   if [ -d "$1" ] && [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
     find "$1" -type d -name ModuleCache -prune -exec rm -rf {} +
   fi
