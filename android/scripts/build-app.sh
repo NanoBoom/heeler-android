@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Android app in android/app: the Swift core first (build-jni.sh,
-# into .work/jniLibs), the Host Helper's archive (pack-helper.py, into
-# .work/assets), then Gradle.
+# into .work/jniLibs), the Host Helper's archive (pack-helper.py) and i18n
+# dictionaries (pack-i18n.py) into .work/assets, then Gradle.
 # usage: build-app.sh [debug|release]     SKIP_JNI=1 reuses the last Swift build
 # Output: android/app/app/build/outputs/apk/<variant>/
 set -euo pipefail

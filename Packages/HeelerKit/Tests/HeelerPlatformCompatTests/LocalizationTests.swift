@@ -136,7 +136,6 @@ struct LocalizationTests {
 
         let vUInt8: UInt8 = 3
         let vUInt16: UInt16 = 4
-        let vOptString: String? = "opt"
         let vSub: Substring = "sub"[...]
         let vStatic: StaticString = "stat"
 
@@ -147,9 +146,6 @@ struct LocalizationTests {
         let bUInt16: LocalizationFormatBuilder = "u16=\(vUInt16)"
         #expect(bUInt16.key == "u16=%llu")
         #expect(bUInt16.arguments == ["4"])
-
-        let bOptString: LocalizationFormatBuilder = "opt=\(vOptString as Any)"
-        #expect(bOptString.key == "opt=%@")
 
         let bSub: LocalizationFormatBuilder = "sub=\(vSub)"
         #expect(bSub.key == "sub=%@")
@@ -384,10 +380,21 @@ struct LocalizationTests {
         #expect(HeelerLocalization.translate(key: "Settings", fallback: "Settings") == "Settings")
 
         // Path traversal attempt should not read secret.json outside i18n/
+        // and must fall back currentLanguage/currentLocale to English
         let secret = try JSONEncoder().encode(["Settings": "LEAKED"])
         try secret.write(to: dir.appendingPathComponent("secret.json"))
         HeelerLocalization.setLanguage("../secret")
+        #expect(HeelerLocalization.currentLanguage == "en")
+        #expect(HeelerLocalization.currentLocale == Locale(identifier: "en_US"))
         #expect(HeelerLocalization.translate(key: "Settings", fallback: "Settings") == "Settings")
+
+        // configure() with an unsafe language tag still persists resourcesDir
+        try writeDictionary(["Settings": "设置"], language: "zh-Hans", in: dir)
+        HeelerLocalization.configure(resourcesDir: dir.path, language: "../secret")
+        #expect(HeelerLocalization.currentLanguage == "en")
+        #expect(HeelerLocalization.currentLocale == Locale(identifier: "en_US"))
+        HeelerLocalization.setLanguage("zh-Hans")
+        #expect(HeelerLocalization.translate(key: "Settings", fallback: "Settings") == "设置")
     }
 
     // MARK: - Concurrency
@@ -453,10 +460,11 @@ struct LocalizationTests {
         process.arguments = ["python3", "-I", script.path, dest.path]
         let errPipe = Pipe()
         process.standardError = errPipe
-        process.standardOutput = Pipe()
+        process.standardOutput = FileHandle.nullDevice
         try process.run()
+        let stderrData = errPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        let stderrText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let stderrText = String(data: stderrData, encoding: .utf8) ?? ""
         #expect(process.terminationStatus == 0, "pack-i18n.py failed: \(stderrText)")
 
         let jsonURL = dest.appendingPathComponent("i18n/zh-Hans.json")

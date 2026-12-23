@@ -134,13 +134,13 @@ public enum HeelerLocalization {
         let normalized = normalizeLanguage(language)
         let locale = locale(for: normalized)
         let myGeneration = storage.withLock { state -> UInt64 in
+            state.resourcesDir = resourcesDir
             state.generation &+= 1
             return state.generation
         }
         let loaded = loadTranslations(resourcesDir: resourcesDir, language: normalized)
         storage.withLock { state in
             guard state.generation == myGeneration else { return }
-            state.resourcesDir = resourcesDir
             state.language = normalized
             state.locale = locale
             state.translations = loaded
@@ -294,7 +294,14 @@ public enum HeelerLocalization {
 
     private static func normalizeLanguage(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "en" : trimmed
+        guard !trimmed.isEmpty else {
+            return "en"
+        }
+        guard isSafeLanguageTag(trimmed) else {
+            logError("Rejected unsafe language tag: \(trimmed)")
+            return "en"
+        }
+        return trimmed
     }
 
     private static func locale(for language: String) -> Locale {

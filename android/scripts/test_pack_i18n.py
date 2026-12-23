@@ -276,6 +276,15 @@ class PackI18nTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
 
+    def test_rejects_dest_with_check(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), str(self.root / "out"), "--check", "--root", str(REPO)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("cannot be combined with --check", result.stderr)
+
     def test_source_text_expands_substitutions_and_skips_target_substitutions(self):
         catalog_path = self.root / "Localizable.xcstrings"
         write_catalog(catalog_path, {

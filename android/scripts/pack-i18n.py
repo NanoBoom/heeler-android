@@ -88,7 +88,7 @@ def parse_specifiers(
             pos = int(pos_group)
             if pos < 1:
                 return None
-        if match.lastindex == 3:
+        if pattern.groups == 3:
             kind = (match.group(2) or "") + match.group(3)
         else:
             kind = match.group(2)
@@ -345,6 +345,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(str(exc))
 
     if args.check:
+        if args.dest is not None:
+            parser.error("DEST cannot be combined with --check")
         errors = check_all(root, langs, catalog_path, out=sys.stdout)
         for err in errors:
             print(f"error: {err}", file=sys.stderr)
