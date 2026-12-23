@@ -37,6 +37,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import dev.heeler.android.core.AppState
+import dev.heeler.android.core.AppWarning
+import dev.heeler.android.core.AppWarningCode
+import dev.heeler.android.core.CoreFatalReason
 import dev.heeler.android.core.CoreState
 
 /** Where each screen lives. Pane IDs (`%3`) are encoded, as `%` is special in routes; Navigation decodes them. */
@@ -72,7 +75,7 @@ private fun Root() {
         CoreState.Starting -> Box(Modifier.fillMaxSize().background(LocalIos.current.background), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
-        is CoreState.Fatal -> EmptyState("Heeler Could Not Start", core.message)
+        is CoreState.Fatal -> EmptyState("Heeler Could Not Start", formatFatalMessage(core.reason))
         is CoreState.Ready -> Navigation(rememberNavController())
     }
 }
@@ -87,6 +90,7 @@ private fun Navigation(nav: NavHostController) {
     NavHost(nav, startDestination = Routes.HOME) {
         composable(Routes.HOME) { entry -> Home(nav, entry) }
         composable(Routes.DEVICE_KEY) { entry -> DeviceKeyScreen(onBack = { nav.leave(entry) }) }
+        settingsScreens(nav) { entry -> nav.leave(entry) }
         overlayScreens(nav) { entry -> nav.leave(entry) }
         composable("host/{hostId}") { entry ->
             HostDetailScreen(entry.arguments?.getString("hostId").orEmpty(), nav, onBack = { nav.leave(entry) })
@@ -217,18 +221,37 @@ private fun Home(nav: NavHostController, entry: NavBackStackEntry) {
     }
 }
 
+internal fun formatFatalMessage(reason: CoreFatalReason): String = when (reason) {
+    is CoreFatalReason.SecretKeyRead -> reason.detail?.takeIf { it.isNotBlank() }
+        ?.let { "Heeler could not read its secret key: $it" }
+        ?: "Heeler could not read its secret key."
+    is CoreFatalReason.CoreLoad -> reason.detail?.takeIf { it.isNotBlank() }
+        ?.let { "Heeler's core did not load: $it" }
+        ?: "Heeler's core did not load."
+    is CoreFatalReason.CoreStart -> "Heeler's core did not start (code ${reason.code})."
+    is CoreFatalReason.BridgeMessage -> reason.message
+}
+
+internal fun formatWarningMessage(warning: AppWarning): String =
+    warning.bridgeMessage?.takeIf { it.isNotBlank() } ?: when (val code = warning.code) {
+        AppWarningCode.SettingsNotPersisted ->
+            "Heeler could not save its settings. Hosts added now may be gone after a restart."
+        is AppWarningCode.Unknown ->
+            "Heeler reported a problem (${code.rawCode})."
+    }
+
 /** The core's `warning` events, as banners that do not block anything. */
 @Composable
 private fun Warnings() {
     val warnings by AppState.warnings.collectAsState()
     val ios = LocalIos.current
-    warnings.forEach { (code, message) ->
+    warnings.forEach { (code, warning) ->
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 21.dp, vertical = 4.dp).clip(RoundedCornerShape(20.dp))
                 .background(ios.card).border(1.dp, ios.glassRim, RoundedCornerShape(20.dp)).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(message, style = IosType.footnote, color = ios.errorInk, modifier = Modifier.weight(1f))
+            Text(formatWarningMessage(warning), style = IosType.footnote, color = ios.errorInk, modifier = Modifier.weight(1f))
             TextButton(onClick = { AppState.dismissWarning(code) }) { Text("OK") }
         }
     }
