@@ -13,11 +13,35 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
+sealed interface CoreFatalReason {
+    data class SecretKeyRead(val detail: String?) : CoreFatalReason
+    data class CoreLoad(val detail: String?) : CoreFatalReason
+    data class CoreStart(val code: Int) : CoreFatalReason
+    data class BridgeMessage(val message: String) : CoreFatalReason
+}
+
 sealed interface CoreState {
     data object Starting : CoreState
     data class Ready(val devicePublicKey: String) : CoreState
-    data class Fatal(val message: String) : CoreState
+    data class Fatal(val reason: CoreFatalReason) : CoreState
 }
+
+sealed interface AppWarningCode {
+    data object SettingsNotPersisted : AppWarningCode
+    data class Unknown(val rawCode: String) : AppWarningCode
+
+    companion object {
+        fun fromRaw(code: String): AppWarningCode = when (code) {
+            "settingsNotPersisted" -> SettingsNotPersisted
+            else -> Unknown(code)
+        }
+    }
+}
+
+data class AppWarning(
+    val code: AppWarningCode,
+    val bridgeMessage: String? = null,
+)
 
 /** A reply with `ok: false` (BRIDGE.md, "Wire format"). */
 class BridgeException(val code: String, override val message: String) : Exception(message)
@@ -67,8 +91,8 @@ object AppState : HeelerListener {
     /** The Usage tab, as the core writes it (BRIDGE.md, "Usage"). */
     val usage: StateFlow<UsageState?> = _usage.asStateFlow()
     /** `warning` events not yet dismissed, one per code. */
-    private val _warnings = MutableStateFlow<Map<String, String>>(emptyMap())
-    val warnings: StateFlow<Map<String, String>> = _warnings.asStateFlow()
+    private val _warnings = MutableStateFlow<Map<String, AppWarning>>(emptyMap())
+    val warnings: StateFlow<Map<String, AppWarning>> = _warnings.asStateFlow()
 
     private val nextId = AtomicInteger(1)
     private val pending = mutableMapOf<Int, CompletableDeferred<JSONObject>>()
@@ -112,18 +136,18 @@ object AppState : HeelerListener {
                     .onFailure { Log.e(TAG, "helper.zlib", it) }.getOrNull() ?: JSONObject.NULL)
         } catch (error: Exception) {
             Log.e(TAG, "secret key", error)
-            _core.value = CoreState.Fatal("Heeler could not read its secret key: ${error.message}")
+            _core.value = CoreState.Fatal(CoreFatalReason.SecretKeyRead(error.message))
             return
         }
         val code = try {
             HeelerCore.start(config.toString(), this)
         } catch (error: Throwable) {
             Log.e(TAG, "start", error)
-            _core.value = CoreState.Fatal("Heeler's core did not load: ${error.message}")
+            _core.value = CoreState.Fatal(CoreFatalReason.CoreLoad(error.message))
             return
         }
         if (code != 0) {
-            _core.value = CoreState.Fatal("Heeler's core did not start (code $code).")
+            _core.value = CoreState.Fatal(CoreFatalReason.CoreStart(code))
             return
         }
         NetworkMonitor(context) { send("network.path", it) }.start()
@@ -174,7 +198,7 @@ object AppState : HeelerListener {
         when (event.optString("type")) {
             "reply" -> synchronized(pending) { pending.remove(event.optInt("id")) }?.complete(event)
             "ready" -> _core.value = CoreState.Ready(event.optString("devicePublicKey"))
-            "fatal" -> _core.value = CoreState.Fatal(event.optString("message"))
+            "fatal" -> _core.value = CoreState.Fatal(CoreFatalReason.BridgeMessage(event.optString("message")))
             "hosts" -> {
                 val records = event.optJSONArray("hosts").items(Parse::host)
                 val byId = records.associateBy { it.hostId }
@@ -211,18 +235,14 @@ object AppState : HeelerListener {
             "usage" -> _usage.value = ParseUsage.state(event)
             "warning" -> {
                 val code = event.optString("code")
-                _warnings.update { it + (code to (event.str("message") ?: warningText(code))) }
+                val message = event.str("message")?.takeIf { it.isNotBlank() }
+                _warnings.update { it + (code to AppWarning(AppWarningCode.fromRaw(code), message)) }
             }
             else -> Log.i(TAG, "ignored event ${event.optString("type")}")
         }
     }
 
     fun dismissWarning(code: String) = _warnings.update { it - code }
-
-    private fun warningText(code: String) = when (code) {
-        "settingsNotPersisted" -> "Heeler could not save its settings. Hosts added now may be gone after a restart."
-        else -> "Heeler reported a problem ($code)."
-    }
 
     /** Forgets a chat's last snapshot once its screen closed it. */
     fun forgetChat(chat: Int) = _chats.update { it - chat }

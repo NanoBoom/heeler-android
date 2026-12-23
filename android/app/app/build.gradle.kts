@@ -52,6 +52,10 @@ android {
         compose = true
         buildConfig = true
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -66,4 +70,6 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation(project(":terminal-view"))
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

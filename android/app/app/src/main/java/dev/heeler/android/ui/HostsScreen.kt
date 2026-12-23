@@ -120,7 +120,7 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
                 GlassButton(Glyphs.Key, "Device Key") { nav.navigate(Routes.DEVICE_KEY) }
                 GlassButton(Glyphs.Plus, "Add Host") { openAddHost() }
             }
-            GlassCircle(Glyphs.Gearshape, "Settings") { nav.navigate(OverlayRoutes.SETTINGS) }
+            GlassCircle(Glyphs.Gearshape, "Settings") { nav.navigate(SettingsRoutes.ROOT) }
         }
         if (machines.isEmpty()) {
             LargeTitle("Hosts")
