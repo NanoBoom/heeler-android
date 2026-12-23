@@ -22,6 +22,7 @@ printf 'sdk.dir=%s\n' "$WORK/android-sdk" >"$ANDROID_DIR/app/local.properties"
   { echo "no $WORK/jniLibs/arm64-v8a/libheelerandroid.so; run build-jni.sh" >&2; exit 1; }
 # The Host Helper's files, packed as the iOS app packs them.
 python3 -I "$ANDROID_DIR/scripts/pack-helper.py" "$WORK/assets" >/dev/null
+python3 -I "$ANDROID_DIR/scripts/pack-i18n.py" "$WORK/assets" >/dev/null
 (cd "$ANDROID_DIR/app" && ./gradlew --no-daemon -q "-PheelerJniLibs=$WORK/jniLibs" "-PheelerAssets=$WORK/assets" "$TASK") >"$WORK/logs/gradle-$TASK.log" 2>&1 || {
   grep -E '^e: |What went wrong|error:' -A3 "$WORK/logs/gradle-$TASK.log" | head -30
   echo "gradle $TASK failed; log: $WORK/logs/gradle-$TASK.log" >&2
@@ -34,5 +35,6 @@ for apk in "$ANDROID_DIR"/app/app/build/outputs/apk/"$VARIANT_DIR"/*.apk; do
   unzip -Z1 "$apk" lib/arm64-v8a/libheelerandroid.so >/dev/null 2>&1 ||
     { echo "$apk has no libheelerandroid.so" >&2; exit 1; }
   unzip -Z1 "$apk" assets/helper.zlib >/dev/null 2>&1 || { echo "$apk has no assets/helper.zlib" >&2; exit 1; }
+  unzip -Z1 "$apk" assets/i18n/zh-Hans.json >/dev/null 2>&1 || { echo "$apk has no assets/i18n/zh-Hans.json" >&2; exit 1; }
 done
 ls -l "$ANDROID_DIR"/app/app/build/outputs/apk/*/*.apk
