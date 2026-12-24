@@ -100,6 +100,24 @@ object AppState : HeelerListener {
     /** Output that came before its view was bound, kept until it is. */
     private val early = mutableMapOf<Int, MutableList<ByteArray>>()
     private var started = false
+    /** Effective locale last synced to the core; null until [HeelerCore.start] succeeds. */
+    @Volatile
+    private var lastSyncedLocale: String? = null
+    private val localeSwitchInFlight = AtomicInteger(0)
+
+    internal fun buildStartConfigJson(
+        filesDir: String,
+        cacheDir: String,
+        secretKey: String,
+        resourcesDir: String?,
+        locale: String,
+    ): JSONObject = JSONObject()
+        .put("protocol", 1)
+        .put("filesDir", filesDir)
+        .put("cacheDir", cacheDir)
+        .put("secretKey", secretKey)
+        .put("resourcesDir", resourcesDir ?: JSONObject.NULL)
+        .put("locale", locale)
 
     /** Starts the core. Main thread, once per process. */
     fun start(context: Context) {
@@ -123,17 +141,19 @@ object AppState : HeelerListener {
         // which Swift does not read: without these it guesses a zone from
         // the abbreviation ("CST") and formats in en_001.
         Os.setenv("TZ", java.util.TimeZone.getDefault().id, true)
-        val locale = java.util.Locale.getDefault()
-        Os.setenv("LANG", locale.language + (locale.country.takeIf { it.isNotEmpty() }?.let { "_$it" } ?: "") + ".UTF-8", true)
+        val effectiveLocale = AppLocale.effectiveLanguageTag(context)
+        Os.setenv("LANG", AppLocale.toPosixLangEnv(effectiveLocale), true)
         val config = try {
-            JSONObject()
-                .put("protocol", 1)
-                .put("filesDir", context.filesDir.absolutePath)
-                .put("cacheDir", context.cacheDir.absolutePath)
-                .put("secretKey", SecretKeyFile.load(context.filesDir))
-                // The Host Helper's files (BRIDGE.md, "Host Helper"); without them it cannot install.
-                .put("resourcesDir", runCatching { HostHelpers.extractResources(context) }
-                    .onFailure { Log.e(TAG, "helper.zlib", it) }.getOrNull() ?: JSONObject.NULL)
+            val resourcesDir = runCatching { AppResources.extractResources(context) }
+                .onFailure { Log.e(TAG, "resources", it) }
+                .getOrNull()
+            buildStartConfigJson(
+                filesDir = context.filesDir.absolutePath,
+                cacheDir = context.cacheDir.absolutePath,
+                secretKey = SecretKeyFile.load(context.filesDir),
+                resourcesDir = resourcesDir,
+                locale = effectiveLocale,
+            )
         } catch (error: Exception) {
             Log.e(TAG, "secret key", error)
             _core.value = CoreState.Fatal(CoreFatalReason.SecretKeyRead(error.message))
@@ -150,8 +170,57 @@ object AppState : HeelerListener {
             _core.value = CoreState.Fatal(CoreFatalReason.CoreStart(code))
             return
         }
+        lastSyncedLocale = effectiveLocale
         NetworkMonitor(context) { send("network.path", it) }.start()
         Bonjour.install(context)
+    }
+
+    /** Sends `app.locale` when the effective locale changed since the last sync. */
+    fun syncLocaleIfNeeded(context: Context) {
+        if (lastSyncedLocale == null) return
+        val effective = AppLocale.effectiveLanguageTag(context)
+        syncLocaleIfNeeded(effective) { locale ->
+            send("app.locale", JSONObject().put("locale", locale))
+        }
+    }
+
+    internal fun syncLocaleIfNeeded(effectiveLocale: String, dispatch: (String) -> Unit): Boolean {
+        val synced = lastSyncedLocale ?: return false
+        if (localeSwitchInFlight.get() > 0 || effectiveLocale == synced) return false
+        lastSyncedLocale = effectiveLocale
+        dispatch(effectiveLocale)
+        return true
+    }
+
+    /** Requests a live locale switch in Swift without tearing down SSH/terminal sessions. */
+    suspend fun setLocale(localeTag: String) {
+        setLocale(localeTag, ::request)
+    }
+
+    internal suspend fun setLocale(
+        localeTag: String,
+        requester: suspend (String, JSONObject) -> JSONObject,
+    ) {
+        val previous = lastSyncedLocale ?: return
+        localeSwitchInFlight.incrementAndGet()
+        lastSyncedLocale = localeTag
+        try {
+            requester("app.locale", JSONObject().put("locale", localeTag))
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            // Once dispatched, Swift may already have processed app.locale;
+            // keep lastSyncedLocale so a later syncLocaleIfNeeded reconciles it.
+            throw error
+        } catch (error: Throwable) {
+            lastSyncedLocale = previous
+            throw error
+        } finally {
+            localeSwitchInFlight.decrementAndGet()
+        }
+    }
+
+    internal fun setSyncedLocaleForTest(locale: String?) {
+        lastSyncedLocale = locale
+        localeSwitchInFlight.set(0)
     }
 
     /** Sends a command and waits for its reply's `result`; throws [BridgeException] on `ok: false`. */

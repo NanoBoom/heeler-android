@@ -1,11 +1,9 @@
 package dev.heeler.android.core
 
-import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
-import java.io.File
 
 /** The Server page's Host Helper row (BRIDGE.md, `hostHelper`). */
 data class HostHelperRow(val title: String, val value: String, /** progress, update or warning */ val mark: String?)
@@ -95,18 +93,4 @@ object HostHelpers {
         o.optString("name"), o.optString("displayPath"), o.optString("count"),
         o.optJSONArray("folders").items(::folder), o.optJSONArray("files").strings(),
     )
-
-    /**
-     * Copies the APK's `helper.zlib` (the Host Helper's files) to where Swift
-     * reads it, `resourcesDir` in the start config, and returns that folder.
-     * Each start writes it again, through a rename, so an updated app never
-     * installs the files of the build before it.
-     */
-    fun extractResources(context: Context): String {
-        val directory = File(context.noBackupFilesDir, "resources").apply { mkdirs() }
-        val part = File(directory, "helper.zlib.part")
-        context.assets.open("helper.zlib").use { input -> part.outputStream().use { input.copyTo(it) } }
-        check(part.renameTo(File(directory, "helper.zlib"))) { "could not write ${directory.path}/helper.zlib" }
-        return directory.absolutePath
-    }
 }

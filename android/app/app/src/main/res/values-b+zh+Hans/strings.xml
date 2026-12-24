@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">设置</string>
+    <string name="settings_section_general">通用</string>
+    <string name="settings_language">语言</string>
+    <string name="settings_section_connections">连接</string>
+    <string name="settings_overlay_networks">叠加网络</string>
+    <string name="settings_ssh_identity">SSH 身份</string>
+    <string name="language_follow_system">跟随系统</string>
+</resources>

@@ -2,6 +2,11 @@ package dev.heeler.android.core
 
 import dev.heeler.android.ui.formatFatalMessage
 import dev.heeler.android.ui.formatWarningMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,8 +17,9 @@ import org.junit.Test
 class AppStateStatusTest {
     @Before
     @After
-    fun clearWarnings() {
+    fun clearState() {
         AppState.warnings.value.keys.toList().forEach(AppState::dismissWarning)
+        AppState.setSyncedLocaleForTest(null)
     }
     @Test
     fun fatalReasonFormatsLocalizedFallbackMessages() {
@@ -123,5 +129,107 @@ class AppStateStatusTest {
         assertFalse("settingsNotPersisted" in AppState.warnings.value)
         assertTrue("customCode" in AppState.warnings.value)
         assertEquals("keep", AppState.warnings.value["customCode"]?.bridgeMessage)
+    }
+
+    @Test
+    fun buildStartConfigJsonIncludesLocaleAndNullableResourcesDir() {
+        val withResources = AppState.buildStartConfigJson(
+            filesDir = "/data/files",
+            cacheDir = "/data/cache",
+            secretKey = "secret",
+            resourcesDir = "/data/no_backup/resources",
+            locale = "zh-Hans",
+        )
+        assertEquals(1, withResources.getInt("protocol"))
+        assertEquals("/data/files", withResources.getString("filesDir"))
+        assertEquals("/data/cache", withResources.getString("cacheDir"))
+        assertEquals("secret", withResources.getString("secretKey"))
+        assertEquals("/data/no_backup/resources", withResources.getString("resourcesDir"))
+        assertEquals("zh-Hans", withResources.getString("locale"))
+
+        val withoutResources = AppState.buildStartConfigJson(
+            filesDir = "/data/files",
+            cacheDir = "/data/cache",
+            secretKey = "secret",
+            resourcesDir = null,
+            locale = "en",
+        )
+        assertTrue(withoutResources.isNull("resourcesDir"))
+        assertEquals("en", withoutResources.getString("locale"))
+    }
+
+    @Test
+    fun syncLocaleIfNeededDispatchesOnlyAfterStartAndOnChange() {
+        val sent = mutableListOf<String>()
+        assertFalse(AppState.syncLocaleIfNeeded("zh-Hans") { sent += it })
+        assertTrue(sent.isEmpty())
+
+        AppState.setSyncedLocaleForTest("en")
+        assertFalse(AppState.syncLocaleIfNeeded("en") { sent += it })
+        assertTrue(sent.isEmpty())
+
+        assertTrue(AppState.syncLocaleIfNeeded("zh-Hans") { sent += it })
+        assertEquals(listOf("zh-Hans"), sent)
+
+        assertFalse(AppState.syncLocaleIfNeeded("zh-Hans") { sent += it })
+        assertEquals(listOf("zh-Hans"), sent)
+    }
+
+    @Test
+    fun setLocaleUpdatesSyncedLocaleAndRollsBackOnFailure() = runBlocking {
+        AppState.setSyncedLocaleForTest("en")
+        val requests = mutableListOf<Pair<String, String>>()
+
+        AppState.setLocale("zh-Hans") { cmd, args ->
+            requests += cmd to args.getString("locale")
+            JSONObject()
+        }
+        assertEquals(listOf("app.locale" to "zh-Hans"), requests)
+        val dispatches = mutableListOf<String>()
+        assertFalse(AppState.syncLocaleIfNeeded("zh-Hans") { dispatches += it })
+        assertTrue(dispatches.isEmpty())
+
+        var threw = false
+        try {
+            AppState.setLocale("en") { _, _ -> throw BridgeException("failed", "boom") }
+        } catch (_: BridgeException) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertTrue(AppState.syncLocaleIfNeeded("en") { dispatches += it })
+        assertEquals(listOf("en"), dispatches)
+    }
+
+    @Test
+    fun setLocaleKeepsTargetOnCancellationAndBlocksCompetingSyncWhileInFlight() = runBlocking {
+        AppState.setSyncedLocaleForTest("en")
+        val entered = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<JSONObject>()
+        val inFlight = async {
+            AppState.setLocale("zh-Hans") { _, _ ->
+                entered.complete(Unit)
+                gate.await()
+            }
+        }
+        entered.await()
+        val competing = mutableListOf<String>()
+        assertFalse(AppState.syncLocaleIfNeeded("en") { competing += it })
+        assertTrue(competing.isEmpty())
+
+        gate.complete(JSONObject())
+        inFlight.await()
+
+        // Cancellation after dispatch must NOT roll back lastSyncedLocale.
+        var cancelled = false
+        try {
+            AppState.setLocale("en") { _, _ -> throw CancellationException("left screen") }
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+        assertTrue(cancelled)
+        // Reconciling back to the actual Android locale ("zh-Hans") must dispatch.
+        val reconciled = mutableListOf<String>()
+        assertTrue(AppState.syncLocaleIfNeeded("zh-Hans") { reconciled += it })
+        assertEquals(listOf("zh-Hans"), reconciled)
     }
 }

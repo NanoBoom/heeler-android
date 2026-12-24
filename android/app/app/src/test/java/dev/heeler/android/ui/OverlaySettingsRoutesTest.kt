@@ -7,6 +7,7 @@ class OverlaySettingsRoutesTest {
     @Test
     fun settingsRouteIsDecoupledRoot() {
         assertEquals("settings", SettingsRoutes.ROOT)
+        assertEquals("settings/language", SettingsRoutes.LANGUAGE)
     }
 
     @Test
