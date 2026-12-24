@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -84,7 +86,7 @@ internal fun UsageDailyChart(chart: UsageChart, days: Map<String, UsageDay>, hel
                     }
                 }
             }
-            Text("Hold to read a day", style = IosType.footnote, color = ios.secondaryLabel, maxLines = 1)
+            Text(stringResource(R.string.usage_chart_hold_to_read), style = IosType.footnote, color = ios.secondaryLabel, maxLines = 1)
         }
         Plot(chart, days, held, onHold)
     }
@@ -230,8 +232,8 @@ private fun DayReadout(day: UsageDay, modifier: Modifier) {
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(day.title, style = IosType.footnote, fontWeight = FontWeight.SemiBold, color = ios.label, modifier = Modifier.weight(1f), maxLines = 1)
-            Text("Est. cost", style = IosType.caption2, color = ios.secondaryLabel, textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 52.dp))
-            Text("Tokens", style = IosType.caption2, color = ios.secondaryLabel, textAlign = TextAlign.End, modifier = Modifier.width(50.dp))
+            Text(stringResource(R.string.usage_chart_est_cost), style = IosType.caption2, color = ios.secondaryLabel, textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 52.dp))
+            Text(stringResource(R.string.usage_chart_tokens), style = IosType.caption2, color = ios.secondaryLabel, textAlign = TextAlign.End, modifier = Modifier.width(50.dp))
         }
         day.programs.forEach { ReadoutRow(it) { Box(Modifier.size(7.dp).clip(CircleShape).background(it.color?.color() ?: ios.secondaryLabel)) } }
         if (day.hosts.isNotEmpty()) {
@@ -348,16 +350,16 @@ private fun Legend(showsUncovered: Boolean) {
     val ios = LocalIos.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val style = IosType.caption2
-        Text("Less", style = style, color = ios.secondaryLabel)
+        Text(stringResource(R.string.usage_chart_less), style = style, color = ios.secondaryLabel)
         (0..4).forEach { Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.5.dp)).background(ramp(it))) }
-        Text("More", style = style, color = ios.secondaryLabel)
+        Text(stringResource(R.string.usage_chart_more), style = style, color = ios.secondaryLabel)
         Spacer(Modifier.weight(1f))
         Box(Modifier.size(10.dp).border(1.5.dp, ios.accent, RoundedCornerShape(2.5.dp)))
-        Text("Today", style = style, color = ios.secondaryLabel)
+        Text(stringResource(R.string.usage_chart_today), style = style, color = ios.secondaryLabel)
         if (showsUncovered) {
             val hatchColor = ios.secondaryLabel.copy(alpha = 0.45f)
             Box(Modifier.padding(start = 6.dp).size(10.dp).clip(RoundedCornerShape(2.5.dp)).drawBehind { hatch(hatchColor) })
-            Text("Not recorded", style = style, color = ios.secondaryLabel, maxLines = 1)
+            Text(stringResource(R.string.usage_chart_not_recorded), style = style, color = ios.secondaryLabel, maxLines = 1)
         }
     }
 }

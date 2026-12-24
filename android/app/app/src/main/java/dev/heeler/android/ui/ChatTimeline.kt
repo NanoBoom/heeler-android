@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -284,7 +286,7 @@ private fun UserMessage(message: Message) {
     if (user?.shellCommand != null) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             CommandBubble("!", user.shellCommand)
-            StatusLabel(Glyphs.Clock, "Queued", ios.secondaryLabel)
+            StatusLabel(Glyphs.Clock, stringResource(R.string.chat_queued), ios.secondaryLabel)
         }
         return
     }
@@ -307,8 +309,10 @@ private fun UserMessage(message: Message) {
             if (user != null) {
                 val chips = listOfNotNull(
                     user.sender,
-                    user.imageCount.takeIf { it > 0 }?.let { if (it == 1) "1 image" else "$it images" },
-                ) + user.attachments + listOfNotNull("Queued".takeIf { user.queued })
+                    user.imageCount.takeIf { it > 0 }?.let {
+                        if (it == 1) stringResource(R.string.chat_one_image) else stringResource(R.string.chat_images_count, it)
+                    },
+                ) + user.attachments + listOfNotNull(stringResource(R.string.chat_queued).takeIf { user.queued })
                 if (chips.isNotEmpty()) {
                     Text(chips.joinToString(" · "), style = IosType.caption, color = ios.secondaryLabel)
                 }
@@ -329,15 +333,20 @@ private fun PendingBubble(echo: PendingEcho) {
             Bubble(alpha) { Text(echo.text, style = IosType.body, color = ios.label) }
         }
         val status: Triple<ImageVector, String, Color>? = when (echo.state) {
-            "sending" -> Triple(Glyphs.ArrowUpCircle, "Sending…", ios.secondaryLabel)
-            "queued" -> Triple(Glyphs.Clock, "Queued", ios.secondaryLabel)
-            "unconfirmed" -> Triple(Glyphs.Clock, "Sent. It hasn't appeared in the conversation yet.", ios.secondaryLabel)
-            "outcomeUnknown" -> Triple(Glyphs.ExclamationmarkTriangle, "May or may not have reached the Agent. Check the terminal.", ios.orange)
-            "failed" -> Triple(Glyphs.ExclamationmarkTriangle, "Not sent. ${echo.detail.orEmpty()}".trim(), ios.errorInk)
-            "notDelivered" -> Triple(Glyphs.ExclamationmarkTriangle, "Not delivered. The text is still in the Agent's input box.", ios.orange)
-            "discarded" -> Triple(Glyphs.ExclamationmarkTriangle, "Not delivered. It's no longer in the Agent's input box.", ios.orange)
+            "sending" -> Triple(Glyphs.ArrowUpCircle, stringResource(R.string.chat_pending_sending), ios.secondaryLabel)
+            "queued" -> Triple(Glyphs.Clock, stringResource(R.string.chat_queued), ios.secondaryLabel)
+            "unconfirmed" -> Triple(Glyphs.Clock, stringResource(R.string.chat_pending_unconfirmed), ios.secondaryLabel)
+            "outcomeUnknown" -> Triple(Glyphs.ExclamationmarkTriangle, stringResource(R.string.chat_pending_outcome_unknown), ios.orange)
+            "failed" -> Triple(
+                Glyphs.ExclamationmarkTriangle,
+                echo.detail?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_pending_not_sent_detail, it) }
+                    ?: stringResource(R.string.chat_pending_not_sent),
+                ios.errorInk,
+            )
+            "notDelivered" -> Triple(Glyphs.ExclamationmarkTriangle, stringResource(R.string.chat_pending_not_delivered), ios.orange)
+            "discarded" -> Triple(Glyphs.ExclamationmarkTriangle, stringResource(R.string.chat_pending_discarded), ios.orange)
             "refused" -> Triple(Glyphs.InfoCircle, echo.detail.orEmpty(), ios.secondaryLabel)
-            "misdirected" -> Triple(Glyphs.ExclamationmarkTriangle, "Sent, but the Agent recorded it in another session.", ios.orange)
+            "misdirected" -> Triple(Glyphs.ExclamationmarkTriangle, stringResource(R.string.chat_pending_misdirected), ios.orange)
             else -> null
         }
         status?.let { (icon, text, color) -> StatusLabel(icon, text, color, TextAlign.End) }
@@ -370,7 +379,7 @@ private fun TurnHeaderRow(turn: TurnHeader, open: Boolean, toggle: () -> Unit) {
             }
             Box(Modifier.fillMaxWidth().heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
                 Text(
-                    "Working for ${clock((now - (turn.since ?: now)) / 1_000)}",
+                    stringResource(R.string.chat_working_for, clock((now - (turn.since ?: now)) / 1_000)),
                     style = IosType.subheadline.copy(fontFeatureSettings = "tnum"), color = ios.secondaryLabel,
                 )
             }
@@ -379,7 +388,7 @@ private fun TurnHeaderRow(turn: TurnHeader, open: Boolean, toggle: () -> Unit) {
                 Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(onClick = toggle).testTag("turn-header"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(turn.duration?.let { "Worked for ${duration(it)}" } ?: "Details", style = IosType.subheadline, color = ios.secondaryLabel)
+                Text(turn.duration?.let { stringResource(R.string.chat_worked_for, duration(it)) } ?: stringResource(R.string.common_details), style = IosType.subheadline, color = ios.secondaryLabel)
                 Chevron(open, ios.tertiaryLabel)
             }
         }
@@ -423,7 +432,7 @@ private fun GroupRow(group: ToolGroup, open: Boolean, toggle: () -> Unit) {
         Text(group.summary, style = IosType.subheadline, color = ios.secondaryLabel, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (group.added != null && group.removed != null) DiffBadge(group.added, group.removed)
         if (group.running) Spinner()
-        else if (group.failed > 0) StatusLabel(Glyphs.XmarkCircle, "${group.failed} failed", ios.errorInk)
+        else if (group.failed > 0) StatusLabel(Glyphs.XmarkCircle, stringResource(R.string.chat_tool_group_failed, group.failed), ios.errorInk)
         Chevron(open, ios.secondaryLabel)
         Spacer(Modifier.weight(0.001f))
     }
@@ -477,7 +486,7 @@ private fun toolIcon(kind: String): ImageVector = when (kind) {
 @Composable
 private fun ReasoningRow(message: Message, open: Boolean, toggle: () -> Unit) {
     val ios = LocalIos.current
-    val title = message.durationMs?.takeIf { it >= 1_000 }?.let { "Thought for ${duration(it / 1_000.0).replace(Regex("^0s$"), "1s")}" } ?: "Reasoning"
+    val title = message.durationMs?.takeIf { it >= 1_000 }?.let { stringResource(R.string.chat_thought_for, duration(it / 1_000.0).replace(Regex("^0s$"), "1s")) } ?: stringResource(R.string.chat_reasoning)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 36.dp).rowTap(enabled = message.text.isNotEmpty(), onClick = toggle),
@@ -548,27 +557,35 @@ private fun ToolDetails(chat: ChatState, tool: Tool) {
         when {
             tool.showsDiffAsOutput -> tool.files.forEach { file ->
                 if (tool.files.size > 1) FileLabel(file)
-                if (file.lines.isNotEmpty()) InlineDiff(file) else Text("No lines changed.", style = IosType.caption, color = ios.secondaryLabel)
+                if (file.lines.isNotEmpty()) InlineDiff(file) else Text(stringResource(R.string.chat_no_lines_changed), style = IosType.caption, color = ios.secondaryLabel)
             }
             output != null -> {
                 if (output.isNotEmpty()) OutputText(output)
-                if (tool.imageCount > 0) StatusLabel(Glyphs.Photo, if (tool.imageCount == 1) "1 image" else "${tool.imageCount} images", ios.secondaryLabel)
+                if (tool.imageCount > 0) StatusLabel(
+                    Glyphs.Photo,
+                    if (tool.imageCount == 1) stringResource(R.string.chat_one_image) else stringResource(R.string.chat_images_count, tool.imageCount),
+                    ios.secondaryLabel,
+                )
                 val continuation = when (tool.outputRead) {
-                    "loading" -> "Loading the full output…"
+                    "loading" -> stringResource(R.string.chat_loading_full_output)
                     "failed", "unavailable" -> tool.outputReadMessage
-                    else -> if (tool.outputTruncated) "Output continues in the terminal." else null
+                    else -> if (tool.outputTruncated) stringResource(R.string.chat_output_continues_in_terminal) else null
                 }
                 continuation?.let { Text(it, style = IosType.caption, color = ios.secondaryLabel) }
             }
             tool.outputRead != null -> when (tool.outputRead) {
-                "loading" -> "Loading output…"
-                "read" -> if (tool.ran) "No output." else null
+                "loading" -> stringResource(R.string.chat_loading_output)
+                "read" -> if (tool.ran) stringResource(R.string.chat_no_output) else null
                 else -> tool.outputReadMessage
             }?.let { Text(it, style = IosType.caption, color = ios.secondaryLabel) }
             !tool.ran -> Unit
             tool.readsOutput -> Text(chat.missingOutputText, style = IosType.caption, color = ios.secondaryLabel)
             tool.questions.isEmpty() && tool.note == null -> Text(
-                if (tool.status != "running") "No output." else if (tool.notUpdating) "No output when last seen." else "Running…",
+                when {
+                    tool.status != "running" -> stringResource(R.string.chat_no_output)
+                    tool.notUpdating -> stringResource(R.string.chat_no_output_when_last_seen)
+                    else -> stringResource(R.string.chat_running)
+                },
                 style = IosType.caption, color = ios.secondaryLabel,
             )
         }
@@ -592,21 +609,21 @@ private fun OutputText(text: String) {
 private fun StatusBadge(status: String, exitCode: Int?, cardAnswer: String?, notUpdating: Boolean) {
     val ios = LocalIos.current
     when {
-        status == "running" && notUpdating -> StatusLabel(Glyphs.Clock, "Running when last seen", ios.secondaryLabel)
+        status == "running" && notUpdating -> StatusLabel(Glyphs.Clock, stringResource(R.string.chat_running_when_last_seen), ios.secondaryLabel)
         status == "running" -> Spinner()
-        status == "succeeded" && cardAnswer != "allowed" -> Icon(Glyphs.Checkmark, "Done", Modifier.size(13.dp), tint = ios.secondaryLabel)
-        cardAnswer == "stopped" -> StatusLabel(Glyphs.StopCircle, "Stopped", ios.secondaryLabel)
+        status == "succeeded" && cardAnswer != "allowed" -> Icon(Glyphs.Checkmark, stringResource(R.string.common_done), Modifier.size(13.dp), tint = ios.secondaryLabel)
+        cardAnswer == "stopped" -> StatusLabel(Glyphs.StopCircle, stringResource(R.string.chat_tool_stopped), ios.secondaryLabel)
         else -> {
             val (icon, label, color) = when (status) {
-                "awaitingApproval" -> Triple(Glyphs.HandRaised, "Waiting", ios.orange)
-                "succeeded" -> Triple(Glyphs.Checkmark, "Allowed", ios.secondaryLabel)
-                "failed" -> Triple(Glyphs.XmarkCircle, exitCode?.let { "Exit $it" } ?: "Failed", ios.errorInk)
-                "declined" -> Triple(Glyphs.Nosign, "Declined", ios.orange)
-                "interrupted" -> Triple(Glyphs.StopCircle, "Interrupted", ios.secondaryLabel)
-                "notCompleted" -> Triple(Glyphs.MinusCircle, "Not completed", ios.secondaryLabel)
-                "noResult" -> Triple(Glyphs.MinusCircle, "No result", ios.secondaryLabel)
-                "started" -> Triple(Glyphs.ArrowUpForwardCircle, "Started", ios.secondaryLabel)
-                "chatInstead" -> Triple(Glyphs.BubbleLeftAndBubbleRight, "Chat Instead", ios.secondaryLabel)
+                "awaitingApproval" -> Triple(Glyphs.HandRaised, stringResource(R.string.chat_tool_waiting), ios.orange)
+                "succeeded" -> Triple(Glyphs.Checkmark, stringResource(R.string.chat_tool_allowed), ios.secondaryLabel)
+                "failed" -> Triple(Glyphs.XmarkCircle, exitCode?.let { stringResource(R.string.chat_tool_exit_code, it) } ?: stringResource(R.string.chat_tool_failed), ios.errorInk)
+                "declined" -> Triple(Glyphs.Nosign, stringResource(R.string.chat_tool_declined), ios.orange)
+                "interrupted" -> Triple(Glyphs.StopCircle, stringResource(R.string.chat_tool_interrupted), ios.secondaryLabel)
+                "notCompleted" -> Triple(Glyphs.MinusCircle, stringResource(R.string.chat_tool_not_completed), ios.secondaryLabel)
+                "noResult" -> Triple(Glyphs.MinusCircle, stringResource(R.string.chat_tool_no_result), ios.secondaryLabel)
+                "started" -> Triple(Glyphs.ArrowUpForwardCircle, stringResource(R.string.chat_tool_started), ios.secondaryLabel)
+                "chatInstead" -> Triple(Glyphs.BubbleLeftAndBubbleRight, stringResource(R.string.chat_tool_chat_instead), ios.secondaryLabel)
                 else -> Triple(Glyphs.InfoCircle, status, ios.secondaryLabel)
             }
             StatusLabel(icon, label, color)
@@ -655,7 +672,7 @@ private fun InlineDiff(file: ChangedFile) {
     ) {
         file.lines.forEach { line ->
             if (line.kind == "gap") {
-                Text("⋯ ${line.count} unchanged lines", style = IosType.caption2, color = ios.secondaryLabel, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                Text(stringResource(R.string.chat_diff_unchanged_lines, line.count), style = IosType.caption2, color = ios.secondaryLabel, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
             } else {
                 val (mark, fill) = when (line.kind) {
                     "added" -> "+" to ios.green.copy(alpha = 0.16f)
@@ -670,7 +687,7 @@ private fun InlineDiff(file: ChangedFile) {
             }
         }
         if (file.hiddenLines > 0) {
-            Text("${file.hiddenLines} more lines", style = IosType.caption2, color = ios.secondaryLabel, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+            Text(stringResource(R.string.chat_diff_more_lines, file.hiddenLines), style = IosType.caption2, color = ios.secondaryLabel, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
         }
     }
 }
@@ -712,7 +729,7 @@ private fun PlanRow(message: Message) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Glyphs.ListBulletClipboard, null, Modifier.size(16.dp), tint = ios.secondaryLabel)
-            Text("Plan", style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.chat_plan), style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel, modifier = Modifier.weight(1f))
             plan?.let { StatusBadge(it.status, null, it.cardAnswer, false) }
         }
         SelectionContainer { MarkdownView(message.blocks) }
@@ -733,9 +750,9 @@ private fun QuestionsView(questions: List<Question>) {
                     question.answer != null -> StatusLabel(Glyphs.ArrowTurnDownRight, question.answer, ios.label, style = IosType.subheadline.copy(fontWeight = FontWeight.Medium))
                     question.queuedAnswer != null -> {
                         StatusLabel(Glyphs.Clock, question.queuedAnswer, ios.label, style = IosType.subheadline.copy(fontWeight = FontWeight.Medium))
-                        Text("Queued. Codex sends it after its next tool call.", style = IosType.caption, color = ios.secondaryLabel)
+                        Text(stringResource(R.string.chat_question_queued_codex), style = IosType.caption, color = ios.secondaryLabel)
                     }
-                    question.skipped -> StatusLabel(Glyphs.ArrowTurnDownRight, "Skipped", ios.secondaryLabel, style = IosType.subheadline)
+                    question.skipped -> StatusLabel(Glyphs.ArrowTurnDownRight, stringResource(R.string.chat_question_skipped), ios.secondaryLabel, style = IosType.subheadline)
                 }
             }
         }
@@ -801,7 +818,7 @@ private fun NoticeRow(notice: NoticeInfo, open: Boolean, toggle: () -> Unit) {
                 ) {
                     text()
                     if (collapsible) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (open) "Collapse" else "Expand", style = IosType.caption2, fontWeight = FontWeight.Medium, color = ios.secondaryLabel)
+                        Text(stringResource(if (open) R.string.common_collapse else R.string.common_expand), style = IosType.caption2, fontWeight = FontWeight.Medium, color = ios.secondaryLabel)
                         Icon(Glyphs.ChevronDown, null, Modifier.size(12.dp).rotate(if (open) 180f else 0f), tint = ios.secondaryLabel)
                     }
                 }
@@ -826,7 +843,7 @@ private fun NoticeRow(notice: NoticeInfo, open: Boolean, toggle: () -> Unit) {
 private fun DividerRow(message: Message) {
     val ios = LocalIos.current
     val divider = message.divider
-    val title = if (divider?.kind == "historyUnavailable") "Earlier messages couldn't be read" else "Context compacted"
+    val title = stringResource(if (divider?.kind == "historyUnavailable") R.string.chat_history_unavailable else R.string.chat_context_compacted)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.weight(1f).height(0.5.dp).background(ios.separator))
@@ -850,12 +867,12 @@ private fun OlderRow(chat: ChatState, row: TimelineRow) {
             "failed" -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(row.older.message.orEmpty(), style = IosType.footnote, color = ios.secondaryLabel, textAlign = TextAlign.Center)
                 Text(
-                    "Retry", style = IosType.footnote, color = ios.accent,
+                    stringResource(R.string.common_retry), style = IosType.footnote, color = ios.accent,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(ios.tertiaryFill).clickable { loadOlder() }.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
             else -> Text(
-                "Load Earlier Messages", style = IosType.footnote, color = ios.accent,
+                stringResource(R.string.chat_load_earlier), style = IosType.footnote, color = ios.accent,
                 modifier = Modifier.clickable { loadOlder() }.padding(horizontal = 8.dp, vertical = 12.dp).testTag("load-earlier"),
             )
         }

@@ -1,5 +1,6 @@
 package dev.heeler.android.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.heeler.android.R
 import dev.heeler.android.core.AgentMark
 import dev.heeler.android.core.AgentStatus
 import dev.heeler.android.core.Tone
@@ -181,7 +184,12 @@ fun SectionHeader(
     }
 }
 
-enum class HomeTab(val title: String) { AGENTS("Agents"), TERMINALS("Terminals"), USAGE("Usage"), HOSTS("Hosts") }
+enum class HomeTab(@StringRes val titleRes: Int) {
+    AGENTS(R.string.tab_agents),
+    TERMINALS(R.string.tab_terminals),
+    USAGE(R.string.tab_usage),
+    HOSTS(R.string.tab_hosts),
+}
 
 /** How far a tab's content keeps clear of the floating tab bar. */
 val TabBarClearance = 61.dp + 21.dp + 12.dp
@@ -199,16 +207,17 @@ fun FloatingTabBar(selected: HomeTab, icons: (HomeTab) -> ImageVector, onSelect:
         HomeTab.entries.forEach { tab ->
             val isSelected = tab == selected
             val tint = if (isSelected) ios.accent else ios.label
+            val title = stringResource(tab.titleRes)
             Column(
                 Modifier.weight(1f).height(55.dp).clip(CircleShape)
                     .background(if (isSelected) ios.glassSelected else Color.Transparent)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(tab) }
-                    .semantics { contentDescription = tab.title },
+                    .semantics { contentDescription = title },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Icon(icons(tab), null, Modifier.size(24.dp), tint = tint)
-                Text(tab.title, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = tint, maxLines = 1)
+                Text(title, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = tint, maxLines = 1)
             }
         }
     }

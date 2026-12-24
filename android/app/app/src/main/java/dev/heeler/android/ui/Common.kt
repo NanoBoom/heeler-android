@@ -3,6 +3,7 @@ package dev.heeler.android.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.heeler.android.R
 import dev.heeler.android.core.AgentStatus
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.BridgeException
@@ -38,23 +40,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** iOS's server names (HostServerKind). */
-fun serverLabel(kind: String) = when (kind) {
-    "tmux" -> "Tmux"
-    "herdrTUI" -> "Herdr TUI"
-    "herdrCore" -> "Herdr Core"
-    "rex" -> "Rex"
-    "unconfirmed" -> "No servers on"
-    else -> kind
-}
-
 /** iOS's status wording (ConsoleAgent); unknown shows nothing. */
-fun AgentStatus.label(): String? = when (this) {
-    AgentStatus.IDLE -> "Idle"
-    AgentStatus.WORKING -> "Working"
-    AgentStatus.BLOCKED -> "Blocked"
-    AgentStatus.DONE -> "Done"
-    AgentStatus.ERROR -> "Error"
+@StringRes
+fun AgentStatus.labelRes(): Int? = when (this) {
+    AgentStatus.IDLE -> R.string.agent_status_idle
+    AgentStatus.WORKING -> R.string.agent_status_working
+    AgentStatus.BLOCKED -> R.string.agent_status_blocked
+    AgentStatus.DONE -> R.string.agent_status_done
+    AgentStatus.ERROR -> R.string.agent_status_error
     AgentStatus.UNKNOWN -> null
 }
 

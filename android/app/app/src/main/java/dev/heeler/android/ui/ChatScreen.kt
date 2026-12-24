@@ -18,6 +18,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,6 +74,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.heeler.android.R
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.Block
 import dev.heeler.android.core.Blocked
@@ -146,21 +148,21 @@ fun ChatSurface(
     Column(Modifier.fillMaxSize().background(ios.background)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                openError != null -> EmptyState("Chat Is Unavailable", openError) {
-                    OutlinedButton(onClick = onShowTerminal) { Text("Show Agent Terminal") }
+                openError != null -> EmptyState(stringResource(R.string.chat_unavailable), openError) {
+                    OutlinedButton(onClick = onShowTerminal) { Text(stringResource(R.string.agent_show_terminal)) }
                 }
                 chat == null || (chat.phase == ChatPhase.LOCATING && chat.rows.isEmpty()) -> Column(
                     Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     CircularProgressIndicator(Modifier.size(24.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
                     Spacer(Modifier.height(12.dp))
-                    Text("Looking for the conversation…", style = IosType.subheadline, color = ios.secondaryLabel)
+                    Text(stringResource(R.string.chat_locating), style = IosType.subheadline, color = ios.secondaryLabel)
                 }
-                chat.phase == ChatPhase.UNAVAILABLE && chat.rows.isEmpty() -> EmptyState(chat.reason ?: "Chat Is Unavailable", null) {
-                    OutlinedButton(onClick = onShowTerminal) { Text("Show Agent Terminal") }
+                chat.phase == ChatPhase.UNAVAILABLE && chat.rows.isEmpty() -> EmptyState(chat.reason ?: stringResource(R.string.chat_unavailable), null) {
+                    OutlinedButton(onClick = onShowTerminal) { Text(stringResource(R.string.agent_show_terminal)) }
                 }
                 chat.rows.isEmpty() && chat.sending.isEmpty() ->
-                    EmptyState("No Messages Yet", "Messages you and the Agent send show here.")
+                    EmptyState(stringResource(R.string.chat_no_messages_title), stringResource(R.string.chat_no_messages_message))
                 else -> Timeline(chat)
             }
         }
@@ -206,7 +208,10 @@ private fun Composer(chat: Int, ready: Boolean, chrome: CardChrome, focus: Focus
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
                 Icon(Glyphs.ExclamationmarkTriangle, null, Modifier.size(14.dp), tint = ios.errorInk)
                 Spacer(Modifier.width(6.dp))
-                Text(it, style = IosType.footnote, color = ios.errorInk)
+                val text = it.takeIf { msg -> msg.isNotBlank() }
+                    ?.let { msg -> stringResource(R.string.chat_pending_not_sent_detail, msg) }
+                    ?: stringResource(R.string.chat_pending_not_sent)
+                Text(text, style = IosType.footnote, color = ios.errorInk)
             }
         }
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
@@ -219,7 +224,7 @@ private fun Composer(chat: Int, ready: Boolean, chrome: CardChrome, focus: Focus
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("composer"),
                     decorationBox = { field ->
                         Box {
-                            if (draft.isEmpty()) Text("Message Agent", style = IosType.body, color = ios.tertiaryLabel)
+                            if (draft.isEmpty()) Text(stringResource(R.string.chat_composer_placeholder), style = IosType.body, color = ios.tertiaryLabel)
                             field()
                         }
                     },
@@ -236,7 +241,7 @@ private fun Composer(chat: Int, ready: Boolean, chrome: CardChrome, focus: Focus
                         try {
                             AppState.request("chat.send", JSONObject().put("chat", chat).put("text", text))
                         } catch (error: BridgeException) {
-                            failure = "Not sent. ${error.message}"
+                            failure = error.message
                             if (draft.isEmpty()) draft = text
                         } finally {
                             sending = false
@@ -250,7 +255,7 @@ private fun Composer(chat: Int, ready: Boolean, chrome: CardChrome, focus: Focus
                     contentAlignment = Alignment.Center,
                 ) {
                     if (sending) CircularProgressIndicator(Modifier.size(16.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
-                    else Icon(Glyphs.ArrowUp, contentDescription = "Send", Modifier.size(18.dp), tint = if (canSend) ios.background else ios.secondaryLabel)
+                    else Icon(Glyphs.ArrowUp, contentDescription = stringResource(R.string.common_send), Modifier.size(18.dp), tint = if (canSend) ios.background else ios.secondaryLabel)
                 }
             }
         }

@@ -1,5 +1,7 @@
 package dev.heeler.android.core
 
+import androidx.annotation.StringRes
+import dev.heeler.android.R
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,8 +30,11 @@ enum class HostState { CONNECTING, CONNECTED, RECONNECTING, FAILED, SUSPENDED, E
 data class HostKeyIssue(val known: String?, val presented: String)
 
 /** The Hosts list's groups, in the order iOS lists them (HostHealthGroup). */
-enum class HostGroup(val title: String) {
-    CANNOT_CONNECT("Can't Connect"), TRYING("Trying"), CONNECTED("Connected"), NOT_CONNECTED("Not Connected")
+enum class HostGroup(@StringRes val titleRes: Int) {
+    CANNOT_CONNECT(R.string.host_group_cannot_connect),
+    TRYING(R.string.host_group_trying),
+    CONNECTED(R.string.host_group_connected),
+    NOT_CONNECTED(R.string.host_group_not_connected),
 }
 
 /** How a connection reads at a glance (HostConnectionTone). */

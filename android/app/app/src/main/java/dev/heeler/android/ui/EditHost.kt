@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -108,7 +110,7 @@ fun EditHostSheet(hostId: String, onDismiss: () -> Unit) {
             if (onForm) {
                 GlassTextButton(form.cancel, tag = "hostForm.cancel", onClick = onDismiss)
             } else {
-                GlassCircle(Glyphs.ChevronLeft, "Back", Modifier.testTag("route.back"), onClick = ::back)
+                GlassCircle(Glyphs.ChevronLeft, stringResource(R.string.common_back), Modifier.testTag("route.back"), onClick = ::back)
             }
         },
         trailing = {

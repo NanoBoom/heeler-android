@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -29,8 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,29 +38,23 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.heeler.android.R
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.OverlayNetwork
-import dev.heeler.android.core.Overlays
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
@@ -106,7 +97,7 @@ internal fun GroupedScreen(
 
 @Composable
 internal fun BackButton(onBack: () -> Unit) {
-    IconButton(onClick = onBack) { Icon(Glyphs.ChevronLeft, "Back") }
+    IconButton(onClick = onBack) { Icon(Glyphs.ChevronLeft, stringResource(R.string.common_back)) }
 }
 
 /** An inset grouped section: an uppercase-free header, a card, a footer. */
@@ -212,15 +203,15 @@ internal fun ActivityCapsule(title: String, enabled: Boolean, onClick: () -> Uni
 internal fun NetworkControl(network: OverlayNetwork, onSignIn: (() -> Unit)?) {
     val ios = LocalIos.current
     when (network.control) {
-        "signingOut" -> ActivityCapsule("Signing Out", enabled = false)
-        "connecting" -> ActivityCapsule("Cancel", enabled = true) {
+        "signingOut" -> ActivityCapsule(stringResource(R.string.overlay_signing_out), enabled = false)
+        "connecting" -> ActivityCapsule(stringResource(R.string.common_cancel), enabled = true) {
             AppState.send("overlay.cancelConnect", JSONObject().put("networkId", network.networkId))
         }
         "signIn" -> if (onSignIn != null) {
             OutlinedButton(
                 onClick = onSignIn, shape = CircleShape, modifier = Modifier.height(32.dp).testTag("overlay-signin"),
                 contentPadding = PaddingValues(horizontal = 14.dp),
-            ) { Text("Sign In", style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.accent) }
+            ) { Text(stringResource(R.string.overlay_sign_in), style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.accent) }
         }
         else -> Switch(
             checked = network.isOn,
@@ -249,68 +240,4 @@ internal fun openInBrowser(context: Context, url: String): Boolean = try {
     true
 } catch (_: ActivityNotFoundException) {
     false
-}
-
-// MARK: Host route
-
-/**
- * The Host form's Network row (HostRouteFields' Network section): Direct, or
- * one of the Tailscale networks, with iOS's footer.
- */
-@Composable
-fun NetworkPicker(selected: String?, enabled: Boolean, onSelect: (String?) -> Unit) {
-    val ios = LocalIos.current
-    val networks by Overlays.networks.collectAsState()
-    if (networks.isEmpty() && selected == null) return
-    var open by remember { mutableStateOf(false) }
-    val current = networks.firstOrNull { it.networkId == selected }
-    val label = when {
-        selected == null -> "Direct"
-        current == null -> "Unavailable network"
-        else -> "${current.displayName} (Tailscale)"
-    }
-    Column(Modifier.fillMaxWidth()) {
-        Text("Network", style = IosType.footnote, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel)
-        Spacer(Modifier.height(4.dp))
-        Box {
-            Row(
-                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, ios.separator, RoundedCornerShape(12.dp))
-                    .clickable(enabled = enabled) { open = true }.padding(horizontal = 16.dp).testTag("field-network"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(label, style = IosType.body, color = if (current == null && selected != null) ios.errorInk else ios.label, modifier = Modifier.weight(1f))
-                Chevron()
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                DropdownMenuItem(text = { Text("Direct") }, onClick = { open = false; onSelect(null) })
-                networks.forEach { network ->
-                    DropdownMenuItem(
-                        text = { Text("${network.displayName} (Tailscale)") },
-                        onClick = { open = false; onSelect(network.networkId) },
-                        modifier = Modifier.testTag("network-option"),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            when {
-                selected != null && current == null -> "This route's overlay network was removed. Choose another network or Direct."
-                selected != null -> "Heeler reaches this Host through this network without turning on a VPN."
-                else -> "Direct uses this device's own network connection."
-            },
-            style = IosType.footnote, color = if (selected != null && current == null) ios.errorInk else ios.secondaryLabel,
-        )
-    }
-}
-
-/** Opens an Add Host failure's sign-in link ("Open Sign-In Link" on iOS). */
-@Composable
-fun SignInLinkButton(url: String) {
-    val context = LocalContext.current
-    TextButton(onClick = { openInBrowser(context, url) }) {
-        Icon(Glyphs.PersonBadgeKey, null, Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Open Sign-In Link")
-    }
 }

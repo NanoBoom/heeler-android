@@ -1,6 +1,8 @@
 package dev.heeler.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -132,7 +134,7 @@ private fun UpdateTrailingView(update: UpdateRow) {
         "progress" -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ios.secondaryLabel)
         "updated" -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(trailing.text.orEmpty(), style = IosType.body, color = ios.secondaryLabel)
-            Icon(Glyphs.Checkmark, "Updated", Modifier.padding(start = 6.dp).size(17.dp), tint = ios.green)
+            Icon(Glyphs.Checkmark, stringResource(R.string.common_updated), Modifier.padding(start = 6.dp).size(17.dp), tint = ios.green)
         }
         else -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(trailing.text.orEmpty(), style = IosType.body, color = ios.secondaryLabel, modifier = Modifier.weight(1f, fill = false).testTag("host.updates.value"))
@@ -154,7 +156,7 @@ fun HostUpdatesSheet(opening: String, onClose: () -> Unit) {
     val ios = LocalIos.current
     IosSheet(
         if (item == null) state.title else detail?.title.orEmpty(), onClose,
-        leading = { if (item != null) GlassCircle(Glyphs.ChevronLeft, "Back") { item = null } },
+        leading = { if (item != null) GlassCircle(Glyphs.ChevronLeft, stringResource(R.string.common_back)) { item = null } },
         trailing = { if (item == null) GlassTextButton(state.done, tag = "updates.done", onClick = onClose) },
         bottomBar = when {
             item != null -> detail?.retry?.let { { DetailBar(detail) } }

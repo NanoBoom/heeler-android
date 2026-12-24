@@ -1,7 +1,12 @@
 package dev.heeler.android.core
 
-import dev.heeler.android.ui.formatFatalMessage
-import dev.heeler.android.ui.formatWarningMessage
+import dev.heeler.android.R
+import dev.heeler.android.ui.HomeTab
+import dev.heeler.android.ui.UiText
+import dev.heeler.android.ui.fatalMessage
+import dev.heeler.android.ui.labelRes
+import dev.heeler.android.ui.readinessRes
+import dev.heeler.android.ui.warningMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -22,34 +27,38 @@ class AppStateStatusTest {
         AppState.setSyncedLocaleForTest(null)
     }
     @Test
-    fun fatalReasonFormatsLocalizedFallbackMessages() {
+    fun fatalReasonMapsToLocalizedResources() {
         assertEquals(
-            "Heeler could not read its secret key: permission denied",
-            formatFatalMessage(CoreFatalReason.SecretKeyRead("permission denied")),
+            UiText.Resource(R.string.fatal_secret_key_read_detail, listOf("permission denied")),
+            fatalMessage(CoreFatalReason.SecretKeyRead("permission denied")),
         )
         assertEquals(
-            "Heeler could not read its secret key.",
-            formatFatalMessage(CoreFatalReason.SecretKeyRead(null)),
+            UiText.Resource(R.string.fatal_secret_key_read),
+            fatalMessage(CoreFatalReason.SecretKeyRead(null)),
         )
         assertEquals(
-            "Heeler could not read its secret key.",
-            formatFatalMessage(CoreFatalReason.SecretKeyRead("   ")),
+            UiText.Resource(R.string.fatal_secret_key_read),
+            fatalMessage(CoreFatalReason.SecretKeyRead("   ")),
         )
         assertEquals(
-            "Heeler's core did not load: dlopen failed",
-            formatFatalMessage(CoreFatalReason.CoreLoad("dlopen failed")),
+            UiText.Resource(R.string.fatal_core_load_detail, listOf("dlopen failed")),
+            fatalMessage(CoreFatalReason.CoreLoad("dlopen failed")),
         )
         assertEquals(
-            "Heeler's core did not load.",
-            formatFatalMessage(CoreFatalReason.CoreLoad(null)),
+            UiText.Resource(R.string.fatal_core_load),
+            fatalMessage(CoreFatalReason.CoreLoad(null)),
         )
         assertEquals(
-            "Heeler's core did not start (code 42).",
-            formatFatalMessage(CoreFatalReason.CoreStart(42)),
+            UiText.Resource(R.string.fatal_core_load),
+            fatalMessage(CoreFatalReason.CoreLoad("   ")),
         )
         assertEquals(
-            "bridge died",
-            formatFatalMessage(CoreFatalReason.BridgeMessage("bridge died")),
+            UiText.Resource(R.string.fatal_core_start, listOf(42)),
+            fatalMessage(CoreFatalReason.CoreStart(42)),
+        )
+        assertEquals(
+            UiText.Literal("bridge died"),
+            fatalMessage(CoreFatalReason.BridgeMessage("bridge died")),
         )
     }
 
@@ -58,7 +67,7 @@ class AppStateStatusTest {
         AppState.onEvent("""{"type":"fatal","message":"socket init failed"}""")
         val state = AppState.core.value as CoreState.Fatal
         assertEquals(CoreFatalReason.BridgeMessage("socket init failed"), state.reason)
-        assertEquals("socket init failed", formatFatalMessage(state.reason))
+        assertEquals(UiText.Literal("socket init failed"), fatalMessage(state.reason))
     }
 
     @Test
@@ -74,21 +83,21 @@ class AppStateStatusTest {
     }
 
     @Test
-    fun warningEventsStoreStructuredWarningsAndFormatInUi() {
+    fun warningEventsStoreStructuredWarningsAndMapToResources() {
         AppState.onEvent("""{"type":"warning","code":"settingsNotPersisted"}""")
         val settingsWarning = AppState.warnings.value["settingsNotPersisted"]
         assertEquals(AppWarning(AppWarningCode.SettingsNotPersisted, null), settingsWarning)
         assertEquals(
-            "Heeler could not save its settings. Hosts added now may be gone after a restart.",
-            formatWarningMessage(settingsWarning!!),
+            UiText.Resource(R.string.warning_settings_not_persisted),
+            warningMessage(settingsWarning!!),
         )
 
         AppState.onEvent("""{"type":"warning","code":"customCode"}""")
         val customWarning = AppState.warnings.value["customCode"]
         assertEquals(AppWarning(AppWarningCode.Unknown("customCode"), null), customWarning)
         assertEquals(
-            "Heeler reported a problem (customCode).",
-            formatWarningMessage(customWarning!!),
+            UiText.Resource(R.string.warning_unknown_problem, listOf("customCode")),
+            warningMessage(customWarning!!),
         )
     }
 
@@ -97,23 +106,81 @@ class AppStateStatusTest {
         AppState.onEvent("""{"type":"warning","code":"settingsNotPersisted","message":"Custom disk error"}""")
         val withMessage = AppState.warnings.value["settingsNotPersisted"]
         assertEquals(AppWarning(AppWarningCode.SettingsNotPersisted, "Custom disk error"), withMessage)
-        assertEquals("Custom disk error", formatWarningMessage(withMessage!!))
+        assertEquals(UiText.Literal("Custom disk error"), warningMessage(withMessage!!))
 
         AppState.onEvent("""{"type":"warning","code":"settingsNotPersisted","message":""}""")
         val withBlank = AppState.warnings.value["settingsNotPersisted"]
         assertEquals(AppWarning(AppWarningCode.SettingsNotPersisted, null), withBlank)
         assertEquals(
-            "Heeler could not save its settings. Hosts added now may be gone after a restart.",
-            formatWarningMessage(withBlank!!),
+            UiText.Resource(R.string.warning_settings_not_persisted),
+            warningMessage(withBlank!!),
         )
 
         AppState.onEvent("""{"type":"warning","code":"settingsNotPersisted","message":null}""")
         val withNull = AppState.warnings.value["settingsNotPersisted"]
         assertEquals(AppWarning(AppWarningCode.SettingsNotPersisted, null), withNull)
         assertEquals(
-            "Heeler could not save its settings. Hosts added now may be gone after a restart.",
-            formatWarningMessage(withNull!!),
+            UiText.Resource(R.string.warning_settings_not_persisted),
+            warningMessage(withNull!!),
         )
+    }
+
+    @Test
+    fun homeTabAndHostGroupMapToStringResources() {
+        assertEquals(R.string.tab_agents, HomeTab.AGENTS.titleRes)
+        assertEquals(R.string.tab_terminals, HomeTab.TERMINALS.titleRes)
+        assertEquals(R.string.tab_usage, HomeTab.USAGE.titleRes)
+        assertEquals(R.string.tab_hosts, HomeTab.HOSTS.titleRes)
+
+        assertEquals(R.string.host_group_cannot_connect, HostGroup.CANNOT_CONNECT.titleRes)
+        assertEquals(R.string.host_group_trying, HostGroup.TRYING.titleRes)
+        assertEquals(R.string.host_group_connected, HostGroup.CONNECTED.titleRes)
+        assertEquals(R.string.host_group_not_connected, HostGroup.NOT_CONNECTED.titleRes)
+    }
+
+    @Test
+    fun agentStatusAndMachineReadinessMapToStringResources() {
+        assertEquals(R.string.agent_status_idle, AgentStatus.IDLE.labelRes())
+        assertEquals(R.string.agent_status_working, AgentStatus.WORKING.labelRes())
+        assertEquals(R.string.agent_status_blocked, AgentStatus.BLOCKED.labelRes())
+        assertEquals(R.string.agent_status_done, AgentStatus.DONE.labelRes())
+        assertEquals(R.string.agent_status_error, AgentStatus.ERROR.labelRes())
+        assertEquals(null, AgentStatus.UNKNOWN.labelRes())
+
+        fun machine(tone: Tone, keyIssue: HostKeyIssue? = null) = Machine(
+            records = listOf(
+                HostRecord(
+                    hostId = "h1",
+                    machine = "m1",
+                    name = "Host",
+                    displayName = "Host",
+                    kind = "tmux",
+                    sessionName = "main",
+                    status = HostStatus(HostState.IDLE, null, null, keyIssue),
+                ),
+            ),
+            name = "Host",
+            icon = "server",
+            group = HostGroup.CONNECTED,
+            tone = tone,
+            subtitle = null,
+            isProblem = false,
+            trailing = null,
+            servers = emptyList(),
+            chips = emptyList(),
+            metrics = emptyList(),
+        )
+
+        assertEquals(R.string.host_status_connected, machine(Tone.CONNECTED).readinessRes())
+        assertEquals(R.string.host_status_sync_issue, machine(Tone.WARNING).readinessRes())
+        assertEquals(R.string.host_status_connecting, machine(Tone.PENDING).readinessRes())
+        assertEquals(R.string.host_status_reconnecting, machine(Tone.RECONNECTING).readinessRes())
+        assertEquals(R.string.host_status_cannot_connect, machine(Tone.UNAVAILABLE).readinessRes())
+        assertEquals(
+            R.string.host_status_host_key_changed,
+            machine(Tone.UNAVAILABLE, HostKeyIssue("old", "new")).readinessRes(),
+        )
+        assertEquals(R.string.host_status_paused, machine(Tone.PAUSED).readinessRes())
     }
 
     @Test

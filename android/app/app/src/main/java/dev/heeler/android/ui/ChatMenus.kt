@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.heeler.android.R
 
 // Chat's message menus and jump control, as iOS has them
 // (ChatTimelineController's menus, ChatTextSelection, ChatMessageJumpControl).
@@ -84,7 +86,7 @@ fun RowTextMenus(copyText: String?, selectsInPlace: Boolean, content: @Composabl
         selectsInPlace -> {
             val view = LocalView.current
             val context = LocalContext.current
-            val toolbar = remember(view, copyText) { MessageTextToolbar(view) { copyText(context, "Message", copyText) } }
+            val toolbar = remember(view, copyText) { MessageTextToolbar(view) { copyText(context, "Heeler", copyText) } }
             CompositionLocalProvider(LocalTextToolbar provides toolbar) { content() }
         }
         else -> {
@@ -98,8 +100,8 @@ fun RowTextMenus(copyText: String?, selectsInPlace: Boolean, content: @Composabl
                     listOf(
                         MenuSection(
                             listOf(
-                                MenuItem("Copy", Glyphs.DocOnDoc) { copyText(context, "Heeler", copyText) },
-                                MenuItem("Select Text", Glyphs.SelectionPinInOut) { selecting = true },
+                                MenuItem(stringResource(R.string.common_copy), Glyphs.DocOnDoc) { copyText(context, "Heeler", copyText) },
+                                MenuItem(stringResource(R.string.chat_select_text), Glyphs.SelectionPinInOut) { selecting = true },
                             ),
                         ),
                     ),
@@ -123,10 +125,11 @@ private class MessageTextToolbar(private val view: View, private val copyMessage
         rect: Rect, onCopyRequested: (() -> Unit)?, onPasteRequested: (() -> Unit)?,
         onCutRequested: (() -> Unit)?, onSelectAllRequested: (() -> Unit)?,
     ) {
+        val ctx = view.context
         val actions = listOfNotNull(
-            onCopyRequested?.let { "Copy" to it },
-            ("Copy Message" to copyMessage),
-            onSelectAllRequested?.let { "Select All" to it },
+            onCopyRequested?.let { ctx.getString(R.string.common_copy) to it },
+            (ctx.getString(R.string.chat_copy_message) to copyMessage),
+            onSelectAllRequested?.let { ctx.getString(R.string.common_select_all) to it },
         )
         val callback = object : ActionMode.Callback2() {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
@@ -176,9 +179,9 @@ fun SelectTextSheet(text: String, onDone: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.widthIn(min = 64.dp))
-                Text("Select Text", style = IosType.headline, color = ios.label, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.chat_select_text), style = IosType.headline, color = ios.label, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                 Text(
-                    "Done", style = IosType.body, fontWeight = FontWeight.SemiBold, color = ios.accent,
+                    stringResource(R.string.common_done), style = IosType.body, fontWeight = FontWeight.SemiBold, color = ios.accent,
                     modifier = Modifier.widthIn(min = 64.dp).clip(CircleShape).clickable(onClick = onDone).testTag("select-text-done")
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
@@ -209,9 +212,10 @@ fun JumpControl(
     val ios = LocalIos.current
     Row(modifier, verticalAlignment = Alignment.Bottom) {
         if (showsCollapse) {
+            val collapseLabel = stringResource(R.string.chat_collapse_trajectory)
             Box(
                 Modifier.padding(end = 8.dp).size(36.dp).clip(CircleShape).background(ios.glass).border(1.dp, ios.glassRim, CircleShape)
-                    .clickable(onClick = onCollapse).semantics { contentDescription = "Collapse Current Trajectory" },
+                    .clickable(onClick = onCollapse).semantics { contentDescription = collapseLabel },
                 contentAlignment = Alignment.Center,
             ) { Icon(Glyphs.ArrowDownAndLineHorizontalAndArrowUp, null, Modifier.size(18.dp), tint = ios.label) }
         }
@@ -220,9 +224,9 @@ fun JumpControl(
                 Modifier.width(36.dp).clip(RoundedCornerShape(18.dp)).background(ios.glass).border(1.dp, ios.glassRim, RoundedCornerShape(18.dp)),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (showsUp) JumpButton(Glyphs.ChevronUp, "Earlier message", onUp, onTop)
+                if (showsUp) JumpButton(Glyphs.ChevronUp, stringResource(R.string.chat_earlier_message), onUp, onTop)
                 if (showsUp && showsDown) Box(Modifier.width(16.dp).height(1.dp).background(ios.label.copy(alpha = 0.14f)))
-                if (showsDown) JumpButton(Glyphs.ChevronDown, "Newer message", onDown, onLatest)
+                if (showsDown) JumpButton(Glyphs.ChevronDown, stringResource(R.string.chat_newer_message), onDown, onLatest)
             }
         }
     }

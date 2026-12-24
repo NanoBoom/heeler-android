@@ -1,6 +1,8 @@
 package dev.heeler.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -64,7 +66,7 @@ fun IosSectionScope.hostHelperRow(row: HostHelperRow, onClick: () -> Unit) = row
         Text(row.value, style = IosType.body, color = ios.secondaryLabel, maxLines = 1, modifier = Modifier.padding(start = 12.dp).testTag("helper.value"))
         when (row.mark) {
             "progress" -> CircularProgressIndicator(Modifier.padding(start = 6.dp).size(16.dp), strokeWidth = 2.dp, color = ios.secondaryLabel)
-            "update" -> Icon(Glyphs.ArrowUpCircleFill, "Update available", Modifier.padding(start = 6.dp).size(20.dp), tint = ios.accent)
+            "update" -> Icon(Glyphs.ArrowUpCircleFill, stringResource(R.string.common_update_available), Modifier.padding(start = 6.dp).size(20.dp), tint = ios.accent)
             "warning" -> Icon(Glyphs.ExclamationmarkTriangle, null, Modifier.padding(start = 6.dp).size(20.dp), tint = ios.orange)
         }
     }
@@ -79,7 +81,7 @@ fun HostHelperSheet(hostId: String, sheet: HostHelperSheetState, onClose: () -> 
     val close = { path.clear(); onClose() }
     IosSheet(
         folder?.first ?: sheet.title, close,
-        leading = { if (folder != null) GlassCircle(Glyphs.ChevronLeft, "Back") { path.removeAt(path.lastIndex) } },
+        leading = { if (folder != null) GlassCircle(Glyphs.ChevronLeft, stringResource(R.string.common_back)) { path.removeAt(path.lastIndex) } },
         trailing = { GlassTextButton(sheet.done, tag = "helper.done", onClick = close) },
         overlay = {
             if (confirmingRemoval) sheet.remove?.let { removal ->

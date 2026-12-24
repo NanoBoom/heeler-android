@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import dev.heeler.android.R
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.OverlayMachine
@@ -84,7 +86,7 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
             try {
                 val url = AppState.request("overlay.signIn", JSONObject().put("networkId", networkId)).let { it.str("url") }
                 if (url != null && !openInBrowser(context, url)) {
-                    snackbar.showSnackbar("No browser could open the sign-in link. Open $url on this device.")
+                    snackbar.showSnackbar(context.getString(R.string.overlay_no_browser_sign_in, url))
                 }
             } catch (error: BridgeException) {
                 snackbar.showSnackbar(error.message)
@@ -95,7 +97,7 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
 
     if (network == null) {
         GroupedScreen("", snackbar, navigation = { BackButton(onBack) }) {
-            EmptyState("Network Removed", null)
+            EmptyState(stringResource(R.string.overlay_network_removed), null)
         }
         return
     }
@@ -114,30 +116,30 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
         actions = {
             Box {
                 IconButton(onClick = { menu = true }, enabled = network.control != "signingOut", modifier = Modifier.testTag("overlay-more")) {
-                    Icon(Glyphs.Ellipsis, "More")
+                    Icon(Glyphs.Ellipsis, stringResource(R.string.common_more))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text("Edit") }, leadingIcon = { Icon(Glyphs.Pencil, null) },
+                        text = { Text(stringResource(R.string.common_edit)) }, leadingIcon = { Icon(Glyphs.Pencil, null) },
                         onClick = { menu = false; nav.navigate(OverlayRoutes.edit(networkId)) },
                     )
                     network.nodeId?.let { nodeId ->
                         DropdownMenuItem(
-                            text = { Text("Copy Node ID") }, leadingIcon = { Icon(Glyphs.DocOnDoc, null) },
-                            onClick = { menu = false; copyText(context, "Node ID", nodeId) },
+                            text = { Text(stringResource(R.string.overlay_copy_node_id)) }, leadingIcon = { Icon(Glyphs.DocOnDoc, null) },
+                            onClick = { menu = false; copyText(context, "Heeler", nodeId) },
                         )
                     }
                     HorizontalDivider()
                     if (network.control != "signIn") {
                         DropdownMenuItem(
-                            text = { Text("Sign Out", color = ios.red) },
+                            text = { Text(stringResource(R.string.overlay_sign_out), color = ios.red) },
                             leadingIcon = { Icon(Glyphs.RectanglePortraitAndArrowRight, null, tint = ios.red) },
                             enabled = network.control != "connecting" && !preparing,
                             onClick = { menu = false; confirmSignOut = true },
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("Delete Network", color = ios.red) },
+                        text = { Text(stringResource(R.string.overlay_delete_network), color = ios.red) },
                         leadingIcon = { Icon(Glyphs.Trash, null, tint = ios.red) },
                         onClick = { menu = false; confirmDelete = true },
                     )
@@ -157,7 +159,7 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(if (preparing) "Opening Browser…" else "Sign In with Browser", style = IosType.headline)
+                        Text(stringResource(if (preparing) R.string.overlay_opening_browser else R.string.overlay_sign_in_with_browser), style = IosType.headline)
                     }
                     TextButton(
                         onClick = {
@@ -169,7 +171,7 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (preparing) "Cancel" else "Use an Auth Key Instead") }
+                    ) { Text(stringResource(if (preparing) R.string.common_cancel else R.string.overlay_use_auth_key_instead)) }
                     network.signInURL?.let { SignInLink(it) }
                 } else if (network.awaitingApproval && network.controlURL == null) {
                     OutlinedButton(
@@ -178,7 +180,7 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
                     ) {
                         Icon(Glyphs.ArrowUpForwardApp, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Open Admin Console", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.overlay_open_admin_console), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 if (network.isOnline && network.addresses.isNotEmpty()) DeviceAddress(network)
@@ -190,8 +192,8 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete ${network.displayName}?") },
-            text = { Text("Hosts that use this network stop connecting until you choose another network for them.") },
+            title = { Text(stringResource(R.string.overlay_delete_confirm_title, network.displayName)) },
+            text = { Text(stringResource(R.string.overlay_delete_confirm_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
@@ -200,31 +202,26 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
                             AppState.request("overlay.remove", JSONObject().put("networkId", networkId))
                             onBack()
                         } catch (error: BridgeException) {
-                            snackbar.showSnackbar("Could not delete the network: ${error.message}")
+                            snackbar.showSnackbar(context.getString(R.string.overlay_delete_failed, error.message))
                         }
                     }
-                }) { Text("Delete Network", color = ios.red) }
+                }) { Text(stringResource(R.string.overlay_delete_network), color = ios.red) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
-            title = { Text("Sign out of ${network.displayName}?") },
-            text = {
-                Text(
-                    "This device is logged out of the tailnet and its login is deleted. Hosts using this network disconnect " +
-                        "and stay disconnected until you tap Sign In here, which signs in automatically if an auth key is saved."
-                )
-            },
+            title = { Text(stringResource(R.string.overlay_sign_out_confirm_title, network.displayName)) },
+            text = { Text(stringResource(R.string.overlay_sign_out_confirm_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSignOut = false
                     AppState.send("overlay.signOut", JSONObject().put("networkId", networkId))
-                }) { Text("Sign Out", color = ios.red) }
+                }) { Text(stringResource(R.string.overlay_sign_out), color = ios.red) }
             },
-            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     if (askAuthKey) {
@@ -237,7 +234,7 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
                         AppState.request("overlay.update", JSONObject().put("networkId", networkId).put("authKey", key))
                         signIn()
                     } catch (error: BridgeException) {
-                        snackbar.showSnackbar("Could not save the auth key: ${error.message}")
+                        snackbar.showSnackbar(context.getString(R.string.overlay_save_auth_key_failed, error.message))
                     }
                 }
             },
@@ -257,10 +254,10 @@ private fun StatusHeader(network: OverlayNetwork, preparing: Boolean) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                if (preparing) "Preparing sign-in…" else network.title,
+                if (preparing) stringResource(R.string.overlay_preparing_sign_in) else network.title,
                 style = IosType.body, fontWeight = FontWeight.SemiBold, color = ios.label, modifier = Modifier.testTag("overlay-title"),
             )
-            val subtitle = if (preparing) "Your browser opens when it is ready." else network.subtitle
+            val subtitle = if (preparing) stringResource(R.string.overlay_preparing_sign_in_subtitle) else network.subtitle
             if (subtitle != null) Text(subtitle, style = IosType.subheadline, color = ios.secondaryLabel)
         }
         if (!preparing) {
@@ -289,7 +286,7 @@ private fun SignInLink(url: String) {
         )
         Spacer(Modifier.width(8.dp))
         Icon(
-            if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, "Copy Sign-In Link",
+            if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, stringResource(R.string.overlay_copy_sign_in_link),
             Modifier.size(18.dp), tint = if (copied) ios.green else ios.accent,
         )
     }
@@ -303,7 +300,7 @@ private fun DeviceAddress(network: OverlayNetwork) {
     val (copied, copy) = rememberCopyAction(primary)
     Column {
         Text(
-            network.deviceName?.let { "This device · $it" } ?: "This device",
+            network.deviceName?.let { stringResource(R.string.overlay_this_device_named, it) } ?: stringResource(R.string.overlay_this_device),
             style = IosType.footnote, color = ios.secondaryLabel,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -316,7 +313,7 @@ private fun DeviceAddress(network: OverlayNetwork) {
                 Modifier.size(36.dp).clip(CircleShape).background(ios.accent.copy(alpha = 0.12f)).clickable(onClick = copy),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, "Copy $primary", Modifier.size(18.dp), tint = ios.accent)
+                Icon(if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, stringResource(R.string.common_copy_item, primary), Modifier.size(18.dp), tint = ios.accent)
             }
         }
         network.addresses.filter { it != primary }.forEach {
@@ -331,21 +328,21 @@ private fun Machines(network: OverlayNetwork, nav: NavHostController) {
     val ios = LocalIos.current
     val context = LocalContext.current
     if (network.machines.isEmpty()) {
-        Section(header = "Machines") {
+        Section(header = stringResource(R.string.overlay_machines)) {
             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Glyphs.Point3FilledConnectedTrianglepathDotted, null, Modifier.size(32.dp), tint = ios.secondaryLabel)
                 Spacer(Modifier.height(8.dp))
-                Text("Only This Device So Far", style = IosType.headline, color = ios.label)
+                Text(stringResource(R.string.overlay_only_this_device), style = IosType.headline, color = ios.label)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Install Tailscale on your Mac and sign in with the same account. It appears here, ready to add as a Host.",
+                    stringResource(R.string.overlay_only_this_device_message),
                     style = IosType.subheadline, color = ios.secondaryLabel, textAlign = TextAlign.Center,
                 )
             }
         }
         return
     }
-    Section(header = "Machines", footer = "Tap a machine to add it as a Host. Touch and hold to copy its address.") {
+    Section(header = stringResource(R.string.overlay_machines), footer = stringResource(R.string.overlay_machines_footer)) {
         network.machines.forEachIndexed { index, machine ->
             if (index > 0) RowSeparator(start = 32.dp)
             val address = machine.addresses.firstOrNull { !it.contains(':') } ?: machine.addresses.firstOrNull()
@@ -359,7 +356,7 @@ private fun Machines(network: OverlayNetwork, nav: NavHostController) {
             }
             CardRow(
                 onClick = ::open,
-                onLongClick = { address?.let { copyText(context, "Address", it) } },
+                onLongClick = { address?.let { copyText(context, "Heeler", it) } },
                 modifier = Modifier.testTag("overlay-machine"),
                 leading = {
                     val dot = when (machine.online) {
@@ -387,14 +384,14 @@ private fun MachineTrailing(machine: OverlayMachine, onAdd: () -> Unit) {
     val ios = LocalIos.current
     if (machine.hostId != null) {
         Text(
-            "Host", style = IosType.caption, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel,
+            stringResource(R.string.agents_host), style = IosType.caption, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel,
             modifier = Modifier.clip(CircleShape).background(ios.tertiaryFill).padding(horizontal = 8.dp, vertical = 3.dp),
         )
     } else {
         OutlinedButton(
             onClick = onAdd, shape = CircleShape, modifier = Modifier.height(30.dp).testTag("overlay-machine-add"),
             contentPadding = PaddingValues(horizontal = 12.dp),
-        ) { Text("Add", style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.accent) }
+        ) { Text(stringResource(R.string.common_add), style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.accent) }
     }
 }
 
@@ -403,7 +400,7 @@ private fun AuthKeyDialog(onDismiss: () -> Unit, onSignIn: (String) -> Unit) {
     var key by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Auth Key") },
+        title = { Text(stringResource(R.string.overlay_auth_key_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -414,13 +411,12 @@ private fun AuthKeyDialog(onDismiss: () -> Unit, onSignIn: (String) -> Unit) {
                     modifier = Modifier.fillMaxWidth().testTag("field-auth-key-sheet"),
                 )
                 Text(
-                    "Create one in the tailnet's admin console under Settings › Keys. Heeler keeps it in its encrypted " +
-                        "store and signs in with it again after a sign-out.",
+                    stringResource(R.string.overlay_auth_key_dialog_hint),
                     style = IosType.footnote, color = LocalIos.current.secondaryLabel,
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSignIn(key.trim()) }, enabled = key.isNotBlank()) { Text("Sign In") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onSignIn(key.trim()) }, enabled = key.isNotBlank()) { Text(stringResource(R.string.overlay_sign_in)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }

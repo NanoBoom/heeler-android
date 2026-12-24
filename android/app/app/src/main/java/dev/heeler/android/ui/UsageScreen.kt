@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -118,9 +120,9 @@ fun UsageTab(nav: NavHostController, modifier: Modifier) {
             when {
                 state == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 state.content == "noHosts" -> {
-                    LargeTitle("Usage")
-                    EmptyState("No Hosts", "Add a Host to read its Usage.") {
-                        Button(onClick = ::openAddHost) { Text("Add Host") }
+                    LargeTitle(stringResource(R.string.tab_usage))
+                    EmptyState(stringResource(R.string.hosts_empty_title), stringResource(R.string.usage_empty_message)) {
+                        Button(onClick = ::openAddHost) { Text(stringResource(R.string.hosts_add_host)) }
                     }
                 }
                 else -> PullToRefreshBox(
@@ -194,7 +196,7 @@ private fun ScopeButton(state: UsageState) {
 @Composable
 private fun Dashboard(state: UsageState, held: String?, onHold: (String?) -> Unit, onSheet: (UsageSheet) -> Unit) {
     val ios = LocalIos.current
-    LargeTitle("Usage")
+    LargeTitle(stringResource(R.string.tab_usage))
     state.subtitle?.let {
         Text(
             it, style = IosType.footnote.merge(Figures), color = ios.secondaryLabel, maxLines = 1,
@@ -378,9 +380,9 @@ internal fun Placeholder(modifier: Modifier) {
 private fun LimitsSection(limits: UsageLimits, onSheet: (UsageSheet) -> Unit) {
     val ios = LocalIos.current
     Column(Modifier.padding(top = 22.dp)) {
-        UsageSectionHeader("Usage Limits", limits.detail) {
+        UsageSectionHeader(stringResource(R.string.usage_limits), limits.detail) {
             Text(
-                "Details", style = IosType.subheadline, color = ios.accent,
+                stringResource(R.string.common_details), style = IosType.subheadline, color = ios.accent,
                 modifier = Modifier.clickable { onSheet(UsageSheet.Limits) }.padding(vertical = 4.dp).testTag("usage.limits.details"),
             )
         }
@@ -480,7 +482,7 @@ private fun HostsSection(hosts: UsageHosts) {
     val ios = LocalIos.current
     val openHostHelper = LocalOpenHostHelper.current
     Column(Modifier.padding(top = 26.dp)) {
-        UsageSectionHeader("Hosts", hosts.detail)
+        UsageSectionHeader(stringResource(R.string.tab_hosts), hosts.detail)
         UsageCard {
             hosts.rows.forEachIndexed { index, row ->
                 if (index > 0) RowSeparator(start = 58.dp)
@@ -520,7 +522,7 @@ private fun HostsSection(hosts: UsageHosts) {
 private fun ProgramsSection(programs: UsagePrograms) {
     val ios = LocalIos.current
     Column(Modifier.padding(top = 26.dp)) {
-        UsageSectionHeader("Programs", programs.detail)
+        UsageSectionHeader(stringResource(R.string.usage_programs), programs.detail)
         UsageCard {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).testTag("usage.programs")) {
                 Row(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -564,7 +566,7 @@ private fun FailureBanner(message: String, note: String) {
             Icon(Glyphs.ExclamationmarkTriangleFill, null, Modifier.size(18.dp), tint = ios.orange)
             Spacer(Modifier.width(11.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Last refresh failed", style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel)
+                Text(stringResource(R.string.usage_last_refresh_failed), style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel)
                 Text(message, style = IosType.subheadline, color = ios.secondaryLabel)
                 Text(note, style = IosType.subheadline, color = ios.secondaryLabel)
             }
@@ -585,7 +587,7 @@ private fun MessageCard(state: UsageState, onSheet: (UsageSheet) -> Unit) {
                 message.lines.forEach { Text(it, style = IosType.subheadline, color = ios.secondaryLabel) }
                 if (message.kind == "usageOff") {
                     Text(
-                        "Usage Settings", style = IosType.subheadline, color = ios.accent,
+                        stringResource(R.string.usage_settings), style = IosType.subheadline, color = ios.accent,
                         modifier = Modifier.clickable { onSheet(UsageSheet.Settings(null)) },
                     )
                 }
@@ -609,7 +611,7 @@ private fun LoadingContent(state: UsageState, onSheet: (UsageSheet) -> Unit) {
     state.calendar?.let { UsageCalendarCard(it, selected = null, loading = true) {} }
     state.loadingHosts?.let { names ->
         Column(Modifier.padding(top = 26.dp)) {
-            UsageSectionHeader("Hosts", "Last 30 days")
+            UsageSectionHeader(stringResource(R.string.tab_hosts), stringResource(R.string.usage_last_30_days))
             UsageCard {
                 names.forEachIndexed { index, name ->
                     if (index > 0) RowSeparator(start = 58.dp)

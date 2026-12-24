@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -144,7 +146,7 @@ internal fun CommandBlock(command: String) {
             modifier = Modifier.weight(1f).padding(start = 10.dp, top = 10.dp, bottom = 10.dp),
         )
         Box(Modifier.size(44.dp).clickable(onClick = copy).testTag("setupGuide.copy"), contentAlignment = Alignment.Center) {
-            Icon(if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, if (copied) "Copied" else "Copy Command", Modifier.size(16.dp), tint = ios.accent)
+            Icon(if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, stringResource(if (copied) R.string.common_copied else R.string.common_copy_command), Modifier.size(16.dp), tint = ios.accent)
         }
     }
 }

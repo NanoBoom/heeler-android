@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -229,7 +231,7 @@ private fun IosSectionScope.pluginRow(plugin: PluginRow, onNotice: () -> Unit) =
         Text(plugin.value, style = IosType.body, color = ios.secondaryLabel, maxLines = 2)
         when (plugin.mark) {
             "progress" -> CircularProgressIndicator(Modifier.padding(start = 6.dp).size(16.dp), strokeWidth = 2.dp, color = ios.secondaryLabel)
-            "update" -> Icon(Glyphs.ArrowUpCircleFill, "Update available", Modifier.padding(start = 6.dp).size(20.dp), tint = ios.accent)
+            "update" -> Icon(Glyphs.ArrowUpCircleFill, stringResource(R.string.common_update_available), Modifier.padding(start = 6.dp).size(20.dp), tint = ios.accent)
             "warning" -> Icon(Glyphs.ExclamationmarkTriangle, null, Modifier.padding(start = 6.dp).size(20.dp), tint = ios.orange)
             "info" -> Icon(Glyphs.InfoCircle, null, Modifier.padding(start = 6.dp).size(20.dp), tint = ios.accent)
         }

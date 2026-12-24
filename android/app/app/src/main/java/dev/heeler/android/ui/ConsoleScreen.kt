@@ -1,5 +1,6 @@
 package dev.heeler.android.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,11 +37,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import dev.heeler.android.R
 import dev.heeler.android.core.Agent
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.BridgeException
@@ -61,13 +64,14 @@ import org.json.JSONObject
 // by workspace (TerminalListView). Every name comes from the bridge.
 
 /** What a Host says when it has nothing to list. */
-internal fun Machine.readiness(): String = when (tone) {
-    Tone.CONNECTED -> "Connected"
-    Tone.WARNING -> "Sync issue"
-    Tone.PENDING -> "Connecting…"
-    Tone.RECONNECTING -> "Reconnecting…"
-    Tone.UNAVAILABLE -> if (keyIssue != null) "Host key changed" else "Can't Connect"
-    Tone.PAUSED -> "Paused"
+@StringRes
+internal fun Machine.readinessRes(): Int = when (tone) {
+    Tone.CONNECTED -> R.string.host_status_connected
+    Tone.WARNING -> R.string.host_status_sync_issue
+    Tone.PENDING -> R.string.host_status_connecting
+    Tone.RECONNECTING -> R.string.host_status_reconnecting
+    Tone.UNAVAILABLE -> if (keyIssue != null) R.string.host_status_host_key_changed else R.string.host_status_cannot_connect
+    Tone.PAUSED -> R.string.host_status_paused
 }
 
 /** A tab's frame: the toolbar row, the large title, pull to refresh, and the list under the tab bar. */
@@ -92,8 +96,8 @@ internal fun ConsoleTab(
             ToolbarRow { if (machines.isNotEmpty()) toolbar() }
             if (machines.isEmpty()) {
                 LargeTitle(title)
-                EmptyState("No Hosts", "Add a machine that runs Herdr, Tmux or Rex to see its Agents and Terminals here.") {
-                    Button(onClick = ::openAddHost) { Text("Add Host") }
+                EmptyState(stringResource(R.string.hosts_empty_title), stringResource(R.string.console_no_hosts_message)) {
+                    Button(onClick = ::openAddHost) { Text(stringResource(R.string.hosts_add_host)) }
                 }
                 return@Column
             }
