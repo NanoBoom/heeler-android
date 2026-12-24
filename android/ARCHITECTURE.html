@@ -1,0 +1,1828 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Heeler Android 软件架构全景文档</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --bg-elev: #111827;
+    --bg-card: #141c2b;
+    --bg-code: #0d1320;
+    --border: rgba(148, 163, 184, 0.16);
+    --border-strong: rgba(148, 163, 184, 0.3);
+    --text: #e5ecf6;
+    --text-muted: #93a4bc;
+    --text-dim: #64748b;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    --radius: 14px;
+    --radius-sm: 9px;
+    /* Layer colors */
+    --c-kotlin: #3b82f6;
+    --c-termux: #06b6d4;
+    --c-jni: #f59e0b;
+    --c-bridge: #f97316;
+    --c-swift: #fb7185;
+    --c-native: #10b981;
+    --c-remote: #8b5cf6;
+  }
+
+  [data-theme="light"] {
+    --bg: #f4f7fb;
+    --bg-elev: #ffffff;
+    --bg-card: #ffffff;
+    --bg-code: #edf2f8;
+    --border: rgba(15, 23, 42, 0.12);
+    --border-strong: rgba(15, 23, 42, 0.24);
+    --text: #0f172a;
+    --text-muted: #475569;
+    --text-dim: #64748b;
+    --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  code, pre, .mono {
+    font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  }
+
+  /* Layout */
+  .layout {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    min-height: 100vh;
+  }
+
+  /* Sidebar */
+  aside.sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    background: var(--bg-elev);
+    border-right: 1px solid var(--border);
+    padding: 20px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, var(--c-kotlin), var(--c-bridge));
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-weight: 800;
+    font-size: 16px;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.35);
+  }
+  .brand-title { font-weight: 700; font-size: 15px; line-height: 1.2; }
+  .brand-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+  nav.toc {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  nav.toc a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    text-decoration: none;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    transition: background 0.15s, color 0.15s;
+  }
+  nav.toc a:hover {
+    background: rgba(148, 163, 184, 0.1);
+    color: var(--text);
+  }
+  nav.toc a.active {
+    background: rgba(59, 130, 246, 0.14);
+    color: #60a5fa;
+  }
+  [data-theme="light"] nav.toc a.active {
+    color: #2563eb;
+  }
+  .toc-num {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-dim);
+    width: 18px;
+  }
+  nav.toc a.active .toc-num { color: inherit; }
+
+  .sidebar-footer {
+    margin-top: auto;
+    padding: 12px 10px 4px;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--text-dim);
+    line-height: 1.5;
+  }
+
+  /* Header */
+  header.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 36px;
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-card);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .btn:hover { border-color: var(--c-kotlin); }
+
+  /* Main content */
+  main.content {
+    max-width: 1200px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 28px 36px 80px;
+    display: flex;
+    flex-direction: column;
+    gap: 44px;
+  }
+
+  .hero {
+    padding: 28px 30px;
+    border-radius: 18px;
+    background:
+      radial-gradient(circle at 85% 20%, rgba(249, 115, 22, 0.14), transparent 45%),
+      radial-gradient(circle at 12% 85%, rgba(59, 130, 246, 0.14), transparent 45%),
+      var(--bg-card);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+  }
+  .hero h1 {
+    margin: 0 0 10px;
+    font-size: 28px;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+  }
+  .hero p {
+    margin: 0 0 20px;
+    color: var(--text-muted);
+    max-width: 820px;
+    font-size: 14.5px;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px;
+  }
+  .kpi {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 14px 16px;
+  }
+  .kpi-label { font-size: 11.5px; color: var(--text-muted); }
+  .kpi-value { font-size: 22px; font-weight: 700; margin-top: 4px; letter-spacing: -0.02em; }
+  .kpi-sub { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+
+  section.block {
+    scroll-margin-top: 76px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+  .section-head h2 {
+    margin: 0;
+    font-size: 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sec-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(59, 130, 246, 0.14);
+    color: #60a5fa;
+  }
+  [data-theme="light"] .sec-badge { color: #2563eb; }
+  .section-head .desc {
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    box-shadow: var(--shadow);
+  }
+  .card h3 {
+    margin: 0 0 10px;
+    font-size: 15px;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  /* Metrics chart */
+  .bar-list { display: flex; flex-direction: column; gap: 10px; }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 220px 1fr 125px;
+    align-items: center;
+    gap: 12px;
+    font-size: 12.5px;
+  }
+  .bar-name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .bar-track {
+    height: 12px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.12);
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.5s ease;
+  }
+  .bar-stat { text-align: right; color: var(--text-muted); font-size: 11.5px; }
+
+  /* Interactive 6-layer diagram */
+  .arch-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 330px;
+    gap: 16px;
+    align-items: start;
+  }
+  .svg-frame {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    overflow-x: auto;
+  }
+  .arch-svg { width: 100%; min-width: 680px; height: auto; display: block; }
+  .arch-node {
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.15s;
+  }
+  .arch-node rect.box {
+    transition: stroke-width 0.15s, filter 0.15s;
+  }
+  .arch-node:hover rect.box { stroke-width: 2.2; filter: brightness(1.15); }
+  .arch-node.selected rect.box { stroke-width: 2.8; filter: drop-shadow(0 0 8px rgba(96, 165, 250, 0.45)); }
+  .arch-node.dimmed { opacity: 0.35; }
+
+  .inspector {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    position: sticky;
+    top: 76px;
+  }
+  .inspector-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    margin-bottom: 8px;
+  }
+  .inspector h3 { margin: 0 0 6px; font-size: 17px; }
+  .inspector .path {
+    display: block;
+    font-size: 11.5px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    word-break: break-all;
+    margin-bottom: 12px;
+  }
+  .inspector-stats {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .inspector-stats .st {
+    flex: 1;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .inspector-stats .st strong { display: block; font-size: 15px; color: var(--text); }
+  .inspector p { font-size: 13px; color: var(--text-muted); margin: 0 0 12px; }
+  .inspector h4 { margin: 12px 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); }
+  .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* Tabs */
+  .tab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .tab-btn {
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .tab-btn:hover { color: var(--text); border-color: var(--border-strong); }
+  .tab-btn.active {
+    background: rgba(59, 130, 246, 0.16);
+    border-color: var(--c-kotlin);
+    color: var(--text);
+  }
+  .flow-panel { display: none; }
+  .flow-panel.active { display: block; }
+  .flow-caption {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  /* Protocol Explorer */
+  .explorer-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .filter-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .filter-pill {
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text-muted);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .filter-pill.active {
+    background: rgba(249, 115, 22, 0.16);
+    border-color: var(--c-bridge);
+    color: var(--text);
+  }
+  .search-input {
+    min-width: 240px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-code);
+    color: var(--text);
+    font-size: 12.5px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--c-kotlin); }
+
+  table.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  table.data-table th, table.data-table td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  table.data-table th {
+    font-size: 11.5px;
+    color: var(--text-dim);
+    font-weight: 600;
+    background: var(--bg-elev);
+  }
+  table.data-table tr:last-child td { border-bottom: none; }
+  table.data-table tbody tr:hover { background: rgba(148, 163, 184, 0.05); }
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+  }
+
+  .status-ok { color: #34d399; font-weight: 600; }
+  .status-warn { color: #fbbf24; font-weight: 600; }
+  .status-no { color: #f87171; font-weight: 600; }
+
+  .callout {
+    padding: 14px 16px;
+    border-radius: var(--radius-sm);
+    border-left: 3px solid var(--c-bridge);
+    background: var(--bg-elev);
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .callout strong { color: var(--text); }
+  .callout.info { border-left-color: var(--c-kotlin); }
+  .callout.warn { border-left-color: var(--c-jni); }
+  .callout.ok { border-left-color: var(--c-native); }
+
+  ul.clean { margin: 8px 0 0; padding-left: 18px; color: var(--text-muted); font-size: 13px; }
+  ul.clean li { margin-bottom: 6px; }
+  ul.clean li strong { color: var(--text); }
+
+  pre.code-block {
+    margin: 0;
+    padding: 14px 16px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    overflow-x: auto;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--text);
+  }
+
+  @media (max-width: 1060px) {
+    .layout { grid-template-columns: 1fr; }
+    aside.sidebar { display: none; }
+    .arch-wrap { grid-template-columns: 1fr; }
+    .inspector { position: static; }
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    header.topbar { padding: 12px 18px; }
+    main.content { padding: 20px 18px 60px; }
+    .bar-row { grid-template-columns: 150px 1fr 100px; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">H</div>
+      <div>
+        <div class="brand-title">Heeler Android</div>
+        <div class="brand-sub">软件架构全景分析</div>
+      </div>
+    </div>
+    <nav class="toc" id="toc">
+      <a href="#overview"><span class="toc-num">01</span>架构总览与代码分布</a>
+      <a href="#layers"><span class="toc-num">02</span>六层交互式架构图</a>
+      <a href="#spm"><span class="toc-num">03</span>SwiftPM 依赖与跨平台隔离</a>
+      <a href="#flows"><span class="toc-num">04</span>核心运行机制与数据流</a>
+      <a href="#protocol"><span class="toc-num">05</span>JNI 与 Bridge v1 速查</a>
+      <a href="#backends"><span class="toc-num">06</span>远端后端与平台接缝</a>
+      <a href="#build"><span class="toc-num">07</span>构建与打包流水线</a>
+      <a href="#assessment"><span class="toc-num">08</span>架构评估与重构切入点</a>
+    </nav>
+    <div class="sidebar-footer">
+      分支：<code>android-port</code><br/>
+      协议：Bridge Protocol v1<br/>
+      生成日期：2026-12-23<br/>
+      离线单文件 · 零外部依赖
+    </div>
+  </aside>
+
+  <div>
+    <header class="topbar">
+      <div class="topbar-meta">
+        <span class="pill"><span class="dot" style="background:var(--c-native)"></span>单文件离线可视化</span>
+        <span class="pill">Kotlin / Compose + Swift 6 Core</span>
+        <span class="pill">arm64-v8a · API 28–35</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button class="btn" id="themeToggle" type="button">☀️ 切换亮色</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- HERO -->
+      <div class="hero">
+        <h1>Heeler Android 软件架构全景文档</h1>
+        <p>
+          <strong>核心设计哲学：「一套 Swift 核心，双端原生 UI」。</strong>
+          Android 端通过 Swift SDK for Android 将完整的 <code>HeelerKit</code> 与 <code>HeelerSSH</code> 领域核心编译为单一动态库
+          <code>libheelerandroid.so</code>，在进程内经手写 JNI 与 <code>ALooper ↔ libdispatch</code> 主线程挂接驱动薄 Kotlin/Jetpack Compose 界面；
+          远端代码执行、SSH 隧道、Chat 协议解析与内置 Tailscale（<code>tsnet</code>）全部复用同一核心逻辑，且 Apple 路径保持零侵入。
+        </p>
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-label">Swift 共享核心</div>
+            <div class="kpi-value" style="color:var(--c-swift)">243,669 L</div>
+            <div class="kpi-sub">7 个 Target · 617 个文件（含 HeelerSSH）</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Android Kotlin UI/Core</div>
+            <div class="kpi-value" style="color:var(--c-kotlin)">17,097 L</div>
+            <div class="kpi-sub">53 个 .kt 文件（ui 37 / core 14 / root 2）</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Termux 终端模块</div>
+            <div class="kpi-value" style="color:var(--c-termux)">7,425 L</div>
+            <div class="kpi-sub">emulator 13 文件 + view 7 文件</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Bridge 协议规模</div>
+            <div class="kpi-value" style="color:var(--c-bridge)">19 组 / 24 型</div>
+            <div class="kpi-sub">19 命令命名空间 · 24 事件/快照类型</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Debug APK 原生载荷</div>
+            <div class="kpi-value" style="color:var(--c-native)">~121 MB</div>
+            <div class="kpi-sub">core 95M + tailscale 17M + c++ 9M</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 1: OVERVIEW -->
+      <section class="block" id="overview">
+        <div class="section-head">
+          <h2><span class="sec-badge">01</span>架构总览与代码量分布</h2>
+          <span class="desc">全仓真实统计（不含 <code>.work</code>、<code>build</code> 与 <code>node_modules</code>）</span>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>仓库全模块代码规模（行数）</h3>
+            <div class="bar-list" id="metricsChart"></div>
+          </div>
+
+          <div class="card">
+            <h3>核心分层职责速览</h3>
+            <div class="legend" style="margin-bottom:14px;">
+              <span><i class="dot" style="background:var(--c-kotlin)"></i>Kotlin / Compose UI</span>
+              <span><i class="dot" style="background:var(--c-termux)"></i>Termux 终端</span>
+              <span><i class="dot" style="background:var(--c-jni)"></i>JNI / C Looper 桥</span>
+              <span><i class="dot" style="background:var(--c-bridge)"></i>HeelerAndroid 组合根</span>
+              <span><i class="dot" style="background:var(--c-swift)"></i>HeelerKit 核心</span>
+              <span><i class="dot" style="background:var(--c-native)"></i>SSH / Tailscale</span>
+              <span><i class="dot" style="background:var(--c-remote)"></i>远端后端 / 插件</span>
+            </div>
+            <ul class="clean">
+              <li><strong>UI 层足够薄</strong>：Kotlin 代码仅占 Swift 共享核心的 ~7%，不直接实现 SSH、Git、Markdown 解析、Chat 协议还原或 Usage 计费统计，所有业务状态均来自 Swift 快照。</li>
+              <li><strong>组合根对等设计</strong>：<code>HeelerAndroid</code>（41 文件 / 13,357 行）在 Android 端扮演 iOS <code>HeelerAppModel</code> 的角色，拥有全部 Store 与 Observation 监听。</li>
+              <li><strong>单向快照 + 双向原始字节流</strong>：结构化状态走 JSON 快照（<code>onEvent</code>）；终端键盘输入与屏幕重绘走二进制 <code>ByteArray</code>（<code>terminalInput</code> / <code>onTerminalOutput</code>），避免 JSON 转义损耗。</li>
+              <li><strong>伴生组件齐备</strong>：仓库同时包含 Host Helper/Plugin（<code>plugin/</code>，48,105 行）、APNs 推送中继（<code>relay/</code>，1,413 行）以及集成脚本（<code>integrations/</code>，1,070 行）。</li>
+            </ul>
+            <div class="callout info" style="margin-top:14px;">
+              <strong>双端共享比例极高：</strong>Android 仅新增 <code>android/app/</code>、<code>HeelerAndroid</code>、<code>CHeelerAndroid</code> 与 <code>HeelerPlatformCompat</code>，直接复用了约 <strong>24 万行</strong> Swift 领域与传输层代码。
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>HeelerKit 内部子模块细分</h3>
+          <div class="grid-3">
+            <div>
+              <h4 style="margin:0 0 8px;color:var(--c-swift);font-size:13px;">HeelerDomain（83,876 L · 192 文件）</h4>
+              <div class="mono" style="font-size:11.5px;color:var(--text-muted);line-height:1.8;">
+                Console: 37,026 L · Chat: 13,159 L<br/>
+                Hosts: 5,827 L · Models: 3,883 L<br/>
+                VoiceInput: 3,852 L · Usage: 3,359 L<br/>
+                Resume: 2,983 L · GitHub: 2,350 L<br/>
+                Changes: 2,275 L · Certificates: 1,487 L<br/>
+                Notifications: 1,388 L · LiveActivities: 1,387 L<br/>
+                Attachments: 1,175 L · HostFiles: 1,138 L
+              </div>
+            </div>
+            <div>
+              <h4 style="margin:0 0 8px;color:var(--c-swift);font-size:13px;">HeelerCore（74,283 L · 282 文件）</h4>
+              <div class="mono" style="font-size:11.5px;color:var(--text-muted);line-height:1.8;">
+                Transport: 21,486 L · Chat: 21,252 L<br/>
+                Console: 5,587 L · Hosts: 5,015 L<br/>
+                Terminal: 3,379 L · Changes: 3,315 L<br/>
+                GitHub: 3,178 L · Support: 1,903 L<br/>
+                Usage: 1,709 L · Notifications: 1,685 L<br/>
+                PortPreview: 1,078 L · Skills: 1,053 L
+              </div>
+            </div>
+            <div>
+              <h4 style="margin:0 0 8px;color:var(--c-swift);font-size:13px;">ChatCore（37,925 L）· Transport（29,248 L）</h4>
+              <div class="mono" style="font-size:11.5px;color:var(--text-muted);line-height:1.8;">
+                <strong>ChatCore:</strong> Blocked 8,702 · Timeline 3,463<br/>
+                Conversation 3,144 · Source 2,803 · Agy 2,775<br/>
+                Claude 2,753 · Screen 2,406 · Pi 1,867<br/>
+                Droid 1,465 · OpenCode 1,127 · Grok 894<br/>
+                <strong>Transport:</strong> Rex 8,437 · Tmux 4,980<br/>
+                HerdrCore 4,744 · Hosts 1,053 · WS 953
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 2: INTERACTIVE 6-LAYER ARCHITECTURE -->
+      <section class="block" id="layers">
+        <div class="section-head">
+          <h2><span class="sec-badge">02</span>六层交互式架构图</h2>
+          <span class="desc">点击任意模块节点查看精确路径、文件/行数、核心类型与上下游关系</span>
+        </div>
+
+        <div class="arch-wrap">
+          <div class="svg-frame">
+            <svg class="arch-svg" id="archSvg" viewBox="0 0 800 660" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+                </marker>
+              </defs>
+
+              <!-- Layer bands -->
+              <rect x="10" y="10" width="780" height="106" rx="12" fill="rgba(59,130,246,0.06)" stroke="rgba(59,130,246,0.28)" stroke-dasharray="4 4"/>
+              <text x="24" y="29" fill="#60a5fa" font-size="11" font-weight="700">L1 · Android UI 与系统适配层（Kotlin / Jetpack Compose + Termux）</text>
+
+              <rect x="10" y="128" width="780" height="78" rx="12" fill="rgba(245,158,11,0.06)" stroke="rgba(245,158,11,0.28)" stroke-dasharray="4 4"/>
+              <text x="24" y="147" fill="#fbbf24" font-size="11" font-weight="700">L2 · JNI 与主线程 Looper 桥接层（Kotlin ↔ C ↔ Swift）</text>
+
+              <rect x="10" y="218" width="780" height="92" rx="12" fill="rgba(249,115,22,0.06)" stroke="rgba(249,115,22,0.28)" stroke-dasharray="4 4"/>
+              <text x="24" y="237" fill="#fb923c" font-size="11" font-weight="700">L3 · Android 组合根与协议层（HeelerAndroid · Bridge Protocol v1）</text>
+
+              <rect x="10" y="322" width="780" height="114" rx="12" fill="rgba(251,113,133,0.06)" stroke="rgba(251,113,133,0.28)" stroke-dasharray="4 4"/>
+              <text x="24" y="341" fill="#fb7185" font-size="11" font-weight="700">L4 · 共享 Swift 领域核心（HeelerKit · 与 iOS 共用）</text>
+
+              <rect x="10" y="448" width="780" height="92" rx="12" fill="rgba(16,185,129,0.06)" stroke="rgba(16,185,129,0.28)" stroke-dasharray="4 4"/>
+              <text x="24" y="467" fill="#34d399" font-size="11" font-weight="700">L5 · 原生传输、加密与覆盖网络层（libheelerandroid.so + libtailscale.so）</text>
+
+              <rect x="10" y="552" width="780" height="96" rx="12" fill="rgba(139,92,246,0.06)" stroke="rgba(139,92,246,0.28)" stroke-dasharray="4 4"/>
+              <text x="24" y="571" fill="#a78bfa" font-size="11" font-weight="700">L6 · 远端主机后端与伴生生态（SSH / Plugin / Relay）</text>
+
+              <!-- Connectors -->
+              <g stroke="#64748b" stroke-width="1.3" fill="none" marker-end="url(#arrow)" opacity="0.65">
+                <line x1="160" y1="102" x2="160" y2="156"/>
+                <line x1="395" y1="102" x2="395" y2="156"/>
+                <line x1="635" y1="102" x2="540" y2="156"/>
+                <line x1="205" y1="196" x2="205" y2="246"/>
+                <line x1="400" y1="196" x2="400" y2="246"/>
+                <line x1="600" y1="196" x2="600" y2="246"/>
+                <line x1="210" y1="298" x2="210" y2="352"/>
+                <line x1="400" y1="298" x2="400" y2="352"/>
+                <line x1="590" y1="298" x2="590" y2="352"/>
+                <line x1="195" y1="424" x2="195" y2="476"/>
+                <line x1="400" y1="424" x2="400" y2="476"/>
+                <line x1="605" y1="424" x2="605" y2="476"/>
+                <line x1="195" y1="528" x2="135" y2="582"/>
+                <line x1="195" y1="528" x2="305" y2="582"/>
+                <line x1="400" y1="528" x2="475" y2="582"/>
+                <line x1="605" y1="528" x2="650" y2="582"/>
+              </g>
+
+              <!-- L1 Nodes -->
+              <g class="arch-node" data-id="compose-ui">
+                <rect class="box" x="28" y="40" width="265" height="62" rx="9" fill="#172554" stroke="#3b82f6" stroke-width="1.4"/>
+                <text x="42" y="64" fill="#dbeafe" font-size="13" font-weight="700">Jetpack Compose UI</text>
+                <text x="42" y="83" fill="#93c5fd" font-size="10.5">37 文件 · 13,938 L · Agents / Chat / Hosts / Usage</text>
+              </g>
+              <g class="arch-node" data-id="android-core">
+                <rect class="box" x="307" y="40" width="205" height="62" rx="9" fill="#172554" stroke="#3b82f6" stroke-width="1.4"/>
+                <text x="321" y="64" fill="#dbeafe" font-size="13" font-weight="700">AppState &amp; 平台接缝</text>
+                <text x="321" y="83" fill="#93c5fd" font-size="10.5">14 文件 · 3,121 L · Keystore / NSD</text>
+              </g>
+              <g class="arch-node" data-id="termux">
+                <rect class="box" x="526" y="40" width="246" height="62" rx="9" fill="#083344" stroke="#06b6d4" stroke-width="1.4"/>
+                <text x="540" y="64" fill="#cffafe" font-size="13" font-weight="700">Termux 终端模块</text>
+                <text x="540" y="83" fill="#67e8f9" font-size="10.5">20 文件 · 7,425 L · View + Emulator</text>
+              </g>
+
+              <!-- L2 Nodes -->
+              <g class="arch-node" data-id="heeler-core-kt">
+                <rect class="box" x="28" y="156" width="240" height="40" rx="8" fill="#451a03" stroke="#f59e0b" stroke-width="1.4"/>
+                <text x="42" y="180" fill="#fef3c7" font-size="12" font-weight="700">HeelerCore.kt / HeelerListener</text>
+              </g>
+              <g class="arch-node" data-id="jni-swift">
+                <rect class="box" x="282" y="156" width="236" height="40" rx="8" fill="#451a03" stroke="#f59e0b" stroke-width="1.4"/>
+                <text x="296" y="180" fill="#fef3c7" font-size="12" font-weight="700">JNIBridge.swift (UTF-16 @_cdecl)</text>
+              </g>
+              <g class="arch-node" data-id="main-looper">
+                <rect class="box" x="532" y="156" width="240" height="40" rx="8" fill="#451a03" stroke="#f59e0b" stroke-width="1.4"/>
+                <text x="546" y="180" fill="#fef3c7" font-size="12" font-weight="700">MainLooper.c (ALooper + logcat)</text>
+              </g>
+
+              <!-- L3 Nodes -->
+              <g class="arch-node" data-id="heeler-bridge">
+                <rect class="box" x="28" y="246" width="265" height="52" rx="9" fill="#431407" stroke="#f97316" stroke-width="1.4"/>
+                <text x="42" y="269" fill="#ffedd5" font-size="12.5" font-weight="700">HeelerBridge + 21 Bridge*.swift</text>
+                <text x="42" y="286" fill="#fdba74" font-size="10.5">19 组 JSON 命令路由 · Store 编排</text>
+              </g>
+              <g class="arch-node" data-id="snapshot-feed">
+                <rect class="box" x="307" y="246" width="225" height="52" rx="9" fill="#431407" stroke="#f97316" stroke-width="1.4"/>
+                <text x="321" y="269" fill="#ffedd5" font-size="12.5" font-weight="700">SnapshotFeed (Watch)</text>
+                <text x="321" y="286" fill="#fdba74" font-size="10.5">withObservationTracking 去重合并</text>
+              </g>
+              <g class="arch-node" data-id="persistence">
+                <rect class="box" x="546" y="246" width="226" height="52" rx="9" fill="#431407" stroke="#f97316" stroke-width="1.4"/>
+                <text x="560" y="269" fill="#ffedd5" font-size="12.5" font-weight="700">SettingsFile &amp; SecretVault</text>
+                <text x="560" y="286" fill="#fdba74" font-size="10.5">defaults.plist + AES-GCM 密库</text>
+              </g>
+
+              <!-- L4 Nodes -->
+              <g class="arch-node" data-id="heeler-domain">
+                <rect class="box" x="28" y="352" width="180" height="72" rx="9" fill="#4c0519" stroke="#fb7185" stroke-width="1.4"/>
+                <text x="42" y="376" fill="#ffe4e6" font-size="12.5" font-weight="700">HeelerDomain</text>
+                <text x="42" y="394" fill="#fda4af" font-size="10.5">192 文件 · 83,876 L</text>
+                <text x="42" y="410" fill="#fecdd3" font-size="10">Console / Hosts / Usage</text>
+              </g>
+              <g class="arch-node" data-id="heeler-core">
+                <rect class="box" x="220" y="352" width="180" height="72" rx="9" fill="#4c0519" stroke="#fb7185" stroke-width="1.4"/>
+                <text x="234" y="376" fill="#ffe4e6" font-size="12.5" font-weight="700">HeelerCore</text>
+                <text x="234" y="394" fill="#fda4af" font-size="10.5">282 文件 · 74,283 L</text>
+                <text x="234" y="410" fill="#fecdd3" font-size="10">Core 模型 / Git / 终端</text>
+              </g>
+              <g class="arch-node" data-id="heeler-chatcore">
+                <rect class="box" x="412" y="352" width="180" height="72" rx="9" fill="#4c0519" stroke="#fb7185" stroke-width="1.4"/>
+                <text x="426" y="376" fill="#ffe4e6" font-size="12.5" font-weight="700">HeelerChatCore</text>
+                <text x="426" y="394" fill="#fda4af" font-size="10.5">104 文件 · 37,925 L</text>
+                <text x="426" y="410" fill="#fecdd3" font-size="10">多 Agent 会话/阻塞弹窗</text>
+              </g>
+              <g class="arch-node" data-id="platform-compat">
+                <rect class="box" x="604" y="352" width="168" height="72" rx="9" fill="#4c0519" stroke="#fb7185" stroke-width="1.4"/>
+                <text x="616" y="376" fill="#ffe4e6" font-size="12" font-weight="700">PlatformCompat</text>
+                <text x="616" y="394" fill="#fda4af" font-size="10.5">7 文件 · 801 L</text>
+                <text x="616" y="410" fill="#fecdd3" font-size="10">cmark / zlib / os / i18n</text>
+              </g>
+
+              <!-- L5 Nodes -->
+              <g class="arch-node" data-id="heeler-transport">
+                <rect class="box" x="28" y="476" width="245" height="52" rx="9" fill="#064e3b" stroke="#10b981" stroke-width="1.4"/>
+                <text x="42" y="499" fill="#d1fae5" font-size="12.5" font-weight="700">HeelerTransport</text>
+                <text x="42" y="516" fill="#6ee7b7" font-size="10.5">49 文件 · 29,248 L · Rex/Tmux/Herdr</text>
+              </g>
+              <g class="arch-node" data-id="heeler-ssh">
+                <rect class="box" x="287" y="476" width="240" height="52" rx="9" fill="#064e3b" stroke="#10b981" stroke-width="1.4"/>
+                <text x="301" y="499" fill="#d1fae5" font-size="12.5" font-weight="700">HeelerSSH (libssh2)</text>
+                <text x="301" y="516" fill="#6ee7b7" font-size="10.5">24 文件 · 13,651 L · BoringSSL</text>
+              </g>
+              <g class="arch-node" data-id="tailscale">
+                <rect class="box" x="541" y="476" width="231" height="52" rx="9" fill="#064e3b" stroke="#10b981" stroke-width="1.4"/>
+                <text x="555" y="499" fill="#d1fae5" font-size="12.5" font-weight="700">libtailscale.so (tsnet)</text>
+                <text x="555" y="516" fill="#6ee7b7" font-size="10.5">Go 17 MB · 无系统 VPN 接入</text>
+              </g>
+
+              <!-- L6 Nodes -->
+              <g class="arch-node" data-id="remote-herdr">
+                <rect class="box" x="28" y="582" width="180" height="52" rx="9" fill="#2e1065" stroke="#8b5cf6" stroke-width="1.4"/>
+                <text x="42" y="605" fill="#ede9fe" font-size="12" font-weight="700">Herdr TUI / Core</text>
+                <text x="42" y="622" fill="#c4b5fd" font-size="10">herdr.sock / framed link</text>
+              </g>
+              <g class="arch-node" data-id="remote-tmux">
+                <rect class="box" x="220" y="582" width="175" height="52" rx="9" fill="#2e1065" stroke="#8b5cf6" stroke-width="1.4"/>
+                <text x="234" y="605" fill="#ede9fe" font-size="12" font-weight="700">Tmux 3.3+</text>
+                <text x="234" y="622" fill="#c4b5fd" font-size="10">Control Mode 按 Pane 附加</text>
+              </g>
+              <g class="arch-node" data-id="remote-rex">
+                <rect class="box" x="407" y="582" width="175" height="52" rx="9" fill="#2e1065" stroke="#8b5cf6" stroke-width="1.4"/>
+                <text x="421" y="605" fill="#ede9fe" font-size="12" font-weight="700">Rex Server</text>
+                <text x="421" y="622" fill="#c4b5fd" font-size="10">WebSocket / Unix Socket</text>
+              </g>
+              <g class="arch-node" data-id="remote-plugin">
+                <rect class="box" x="594" y="582" width="178" height="52" rx="9" fill="#2e1065" stroke="#8b5cf6" stroke-width="1.4"/>
+                <text x="608" y="605" fill="#ede9fe" font-size="12" font-weight="700">Host Helper &amp; Relay</text>
+                <text x="608" y="622" fill="#c4b5fd" font-size="10">plugin/ 48K L · relay/ 1.4K L</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="inspector" id="inspector">
+            <span class="inspector-tag" id="insTag" style="background:rgba(59,130,246,0.16);color:#60a5fa;">L1 · Android UI</span>
+            <h3 id="insTitle">Jetpack Compose UI</h3>
+            <code class="path" id="insPath">android/app/app/src/main/java/dev/heeler/android/ui/</code>
+            <div class="inspector-stats">
+              <div class="st">文件数<strong id="insFiles">37</strong></div>
+              <div class="st">代码行数<strong id="insLines">13,938</strong></div>
+            </div>
+            <p id="insDesc">复刻 iOS 26 视觉规范（毛玻璃工具栏、浮动 Tab Bar、大标题、状态环、程序图标），完整承载 Agents、Terminals、Usage、Hosts、Chat、Overlay Networks、Host Helper 与 New Host 向导。</p>
+            <h4>关键文件 / 类型</h4>
+            <div class="chip-list" id="insSymbols"></div>
+            <h4>上下游协作</h4>
+            <p id="insLinks" style="font-size:12px;margin-top:4px;margin-bottom:0;"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 3: SPM DAG & CROSS-PLATFORM -->
+      <section class="block" id="spm">
+        <div class="section-head">
+          <h2><span class="sec-badge">03</span>SwiftPM 模块依赖 DAG 与跨平台隔离机制</h2>
+          <span class="desc">来源：<code>Packages/HeelerKit/Package.swift</code> 与 <code>Packages/HeelerSSH/Package.swift</code></span>
+        </div>
+
+        <div class="grid-2">
+          <div class="svg-frame">
+            <svg viewBox="0 0 560 360" style="width:100%;height:auto;display:block;" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8" />
+                </marker>
+              </defs>
+              <!-- Edges -->
+              <g stroke="#94a3b8" stroke-width="1.25" fill="none" marker-end="url(#arr2)" opacity="0.7">
+                <line x1="210" y1="54" x2="210" y2="86"/>
+                <line x1="210" y1="54" x2="365" y2="86"/>
+                <line x1="210" y1="54" x2="475" y2="86"/>
+                <line x1="210" y1="124" x2="210" y2="156"/>
+                <line x1="210" y1="194" x2="210" y2="226"/>
+                <line x1="210" y1="194" x2="385" y2="226"/>
+                <line x1="210" y1="264" x2="210" y2="296"/>
+                <line x1="120" y1="245" x2="78" y2="245"/>
+                <line x1="385" y1="264" x2="385" y2="296"/>
+                <line x1="280" y1="315" x2="320" y2="315"/>
+                <line x1="450" y1="315" x2="480" y2="315"/>
+              </g>
+              <!-- Top: dynamic library product -->
+              <rect x="115" y="16" width="190" height="38" rx="8" fill="#431407" stroke="#f97316" stroke-width="1.8"/>
+              <text x="210" y="34" text-anchor="middle" fill="#ffedd5" font-size="12" font-weight="700">HeelerAndroid (.dynamic)</text>
+              <text x="210" y="48" text-anchor="middle" fill="#fdba74" font-size="9.5">libheelerandroid.so</text>
+
+              <!-- Platform C targets -->
+              <rect x="305" y="86" width="115" height="34" rx="7" fill="#451a03" stroke="#f59e0b" stroke-dasharray="3 3"/>
+              <text x="362" y="107" text-anchor="middle" fill="#fef3c7" font-size="10.5">CHeelerAndroid*</text>
+              <rect x="430" y="86" width="115" height="34" rx="7" fill="#064e3b" stroke="#10b981" stroke-dasharray="3 3"/>
+              <text x="487" y="107" text-anchor="middle" fill="#d1fae5" font-size="10.5">CHeelerTailscale*</text>
+
+              <!-- Domain -->
+              <rect x="135" y="86" width="150" height="38" rx="8" fill="#4c0519" stroke="#fb7185"/>
+              <text x="210" y="109" text-anchor="middle" fill="#ffe4e6" font-size="12" font-weight="700">HeelerDomain</text>
+
+              <!-- Transport -->
+              <rect x="135" y="156" width="150" height="38" rx="8" fill="#4c0519" stroke="#fb7185"/>
+              <text x="210" y="179" text-anchor="middle" fill="#ffe4e6" font-size="12" font-weight="700">HeelerTransport</text>
+
+              <!-- ChatCore + HeelerSSH -->
+              <rect x="135" y="226" width="150" height="38" rx="8" fill="#4c0519" stroke="#fb7185"/>
+              <text x="210" y="249" text-anchor="middle" fill="#ffe4e6" font-size="12" font-weight="700">HeelerChatCore</text>
+
+              <rect x="320" y="226" width="130" height="38" rx="8" fill="#064e3b" stroke="#10b981"/>
+              <text x="385" y="249" text-anchor="middle" fill="#d1fae5" font-size="12" font-weight="700">HeelerSSH</text>
+
+              <!-- Side note: SwiftPM non-Apple shims -->
+              <rect x="12" y="218" width="108" height="54" rx="7" fill="rgba(251,113,133,0.12)" stroke="#fb7185" stroke-dasharray="3 3"/>
+              <text x="66" y="239" text-anchor="middle" fill="#fda4af" font-size="9.5" font-weight="700">隐式注入*</text>
+              <text x="66" y="253" text-anchor="middle" fill="#fecdd3" font-size="9">PlatformCompat</text>
+              <text x="66" y="265" text-anchor="middle" fill="#fecdd3" font-size="9">swift-crypto</text>
+
+              <!-- Core & ExtensionCore -->
+              <rect x="135" y="296" width="145" height="38" rx="8" fill="#4c0519" stroke="#fb7185"/>
+              <text x="207" y="319" text-anchor="middle" fill="#ffe4e6" font-size="12" font-weight="700">HeelerCore</text>
+
+              <rect x="320" y="296" width="130" height="38" rx="8" fill="#064e3b" stroke="#10b981"/>
+              <text x="385" y="313" text-anchor="middle" fill="#d1fae5" font-size="10.5" font-weight="700">CLibSSH2</text>
+              <text x="385" y="326" text-anchor="middle" fill="#6ee7b7" font-size="9">OpenSSL / BoringSSL</text>
+
+              <rect x="480" y="296" width="68" height="38" rx="8" fill="#312e81" stroke="#8b5cf6"/>
+              <text x="514" y="319" text-anchor="middle" fill="#ede9fe" font-size="10.5">zlib</text>
+
+              <text x="16" y="352" fill="#94a3b8" font-size="9.5">* 虚线依赖仅在 .android / .linux 条件启用，Apple 构建完全不链接</text>
+            </svg>
+          </div>
+
+          <div class="card">
+            <h3>Apple 零侵入隔离策略</h3>
+            <ul class="clean">
+              <li><strong>隐式模块注入</strong>：非 Apple 平台通过编译器参数 <code>-Xfrontend -import-module -Xfrontend HeelerPlatformCompat</code> 全局注入兼容层，使业务代码中 ~3,000 处 <code>String(localized:)</code>、<code>Logger</code>、<code>OSAllocatedUnfairLock</code> 等无需逐文件修改 <code>import</code>。</li>
+              <li><strong>PlatformCompat 7 大替身（801 L）</strong>：
+                <div class="chip-list" style="margin-top:6px;">
+                  <span class="chip">Markdown.swift (cmark-gfm)</span>
+                  <span class="chip">Compression.swift (CZlib)</span>
+                  <span class="chip">OS.swift (NSLock / stderr)</span>
+                  <span class="chip">Localization.swift (en stub)</span>
+                  <span class="chip">Foundation.swift (caches / CRLF)</span>
+                  <span class="chip">SwiftUI.swift (move/remove)</span>
+                  <span class="chip">UniformTypeIdentifiers.swift</span>
+                </div>
+              </li>
+              <li><strong>密码学与防符号冲突</strong>：Android 端 <code>libssh2.a</code> 复用 Swift Android SDK 自带的 <strong>BoringSSL</strong>，避免与 <code>FoundationNetworking</code> 的 curl 链接两套 <code>libcrypto</code> 造成符号冲突；RSA 走 <code>swift-crypto</code> <code>_CryptoExtras</code>。</li>
+              <li><strong>静态 Swift 标准库</strong>：由于 SwiftPM 的 <code>--static-swift-stdlib</code> 对动态库产物不生效，<code>build-jni.sh</code> 显式传入 <code>-Xswiftc -static-stdlib -Xswiftc -resource-dir .../swift_static-aarch64</code> 与 <code>-Xlinker -z -Xlinker defs</code> 保证加载期零缺失符号。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 4: INTERACTIVE DATAFLOW TABS -->
+      <section class="block" id="flows">
+        <div class="section-head">
+          <h2><span class="sec-badge">04</span>核心运行机制与数据流</h2>
+          <span class="desc">切换标签页查看冷启动、状态流、终端流与安全/网络链路</span>
+        </div>
+
+        <div class="tab-bar" id="flowTabs">
+          <button class="tab-btn active" data-flow="boot">1. 冷启动与线程模型</button>
+          <button class="tab-btn" data-flow="state">2. 单向快照状态流</button>
+          <button class="tab-btn" data-flow="terminal">3. 终端双向字节流</button>
+          <button class="tab-btn" data-flow="security">4. 安全、持久化与 Tailscale</button>
+        </div>
+
+        <div class="card">
+          <!-- Flow 1: Boot & Threading -->
+          <div class="flow-panel active" id="flow-boot">
+            <div class="svg-frame">
+              <svg viewBox="0 0 880 185" style="width:100%;height:auto;display:block;" xmlns="http://www.w3.org/2000/svg">
+                <defs><marker id="fa1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="#60a5fa"/></marker></defs>
+                <g font-size="11" font-family="inherit">
+                  <rect x="14" y="34" width="132" height="72" rx="9" fill="#172554" stroke="#3b82f6"/>
+                  <text x="80" y="60" text-anchor="middle" fill="#dbeafe" font-weight="700">HeelerApplication</text>
+                  <text x="80" y="78" text-anchor="middle" fill="#93c5fd" font-size="9.5">onCreate() 主线程</text>
+                  <text x="80" y="93" text-anchor="middle" fill="#93c5fd" font-size="9.5">调用 AppState.start()</text>
+
+                  <rect x="172" y="34" width="140" height="72" rx="9" fill="#172554" stroke="#3b82f6"/>
+                  <text x="242" y="56" text-anchor="middle" fill="#dbeafe" font-weight="700">环境变量 &amp; 资源</text>
+                  <text x="242" y="73" text-anchor="middle" fill="#93c5fd" font-size="9.5">Os.setenv(XDG_*, TZ, LANG)</text>
+                  <text x="242" y="88" text-anchor="middle" fill="#93c5fd" font-size="9.5">SecretKeyFile.load()</text>
+                  <text x="242" y="101" text-anchor="middle" fill="#93c5fd" font-size="9.5">解压 helper.zlib</text>
+
+                  <rect x="338" y="34" width="150" height="72" rx="9" fill="#451a03" stroke="#f59e0b"/>
+                  <text x="413" y="56" text-anchor="middle" fill="#fef3c7" font-weight="700">HeelerCore.start()</text>
+                  <text x="413" y="73" text-anchor="middle" fill="#fde68a" font-size="9.5">加载 c++_shared / tailscale</text>
+                  <text x="413" y="88" text-anchor="middle" fill="#fde68a" font-size="9.5">/ heelerandroid.so</text>
+                  <text x="413" y="101" text-anchor="middle" fill="#fde68a" font-size="9.5">stdio pipe → logcat</text>
+
+                  <rect x="514" y="34" width="166" height="72" rx="9" fill="#451a03" stroke="#f59e0b"/>
+                  <text x="597" y="56" text-anchor="middle" fill="#fef3c7" font-weight="700">MainLooper.c</text>
+                  <text x="597" y="73" text-anchor="middle" fill="#fde68a" font-size="9.5">ALooper_addFd(eventfd)</text>
+                  <text x="597" y="88" text-anchor="middle" fill="#fde68a" font-size="9.5">驱动 libdispatch main queue</text>
+                  <text x="597" y="101" text-anchor="middle" fill="#fde68a" font-size="9.5">Swift @MainActor = UI 线程</text>
+
+                  <rect x="706" y="34" width="158" height="72" rx="9" fill="#431407" stroke="#f97316"/>
+                  <text x="785" y="56" text-anchor="middle" fill="#ffedd5" font-weight="700">HeelerBridge.init</text>
+                  <text x="785" y="73" text-anchor="middle" fill="#fdba74" font-size="9.5">恢复 defaults.plist</text>
+                  <text x="785" y="88" text-anchor="middle" fill="#fdba74" font-size="9.5">装配 Stores &amp; 监听</text>
+                  <text x="785" y="101" text-anchor="middle" fill="#fdba74" font-size="9.5">推送 ready + 首帧快照</text>
+
+                  <line x1="146" y1="70" x2="170" y2="70" stroke="#60a5fa" stroke-width="1.6" marker-end="url(#fa1)"/>
+                  <line x1="312" y1="70" x2="336" y2="70" stroke="#60a5fa" stroke-width="1.6" marker-end="url(#fa1)"/>
+                  <line x1="488" y1="70" x2="512" y2="70" stroke="#60a5fa" stroke-width="1.6" marker-end="url(#fa1)"/>
+                  <line x1="680" y1="70" x2="704" y2="70" stroke="#60a5fa" stroke-width="1.6" marker-end="url(#fa1)"/>
+
+                  <rect x="14" y="128" width="850" height="42" rx="8" fill="rgba(245,158,11,0.08)" stroke="rgba(245,158,11,0.3)"/>
+                  <text x="30" y="153" fill="#fde68a" font-size="11.5">关键时序约束：CoreFoundation 仅在 .so 首次加载时读取一次环境变量，因此 XDG_* / TMPDIR / TZ / LANG 必须在首次触碰 HeelerCore 前由 Kotlin 调用 Os.setenv() 写入。</text>
+                </g>
+              </svg>
+            </div>
+            <div class="flow-caption">
+              Activity 重建（如旋转屏幕或切换语言）时，<code>HeelerBridge</code> 单例存活于进程内；再次调用 <code>start()</code> 仅替换 JNI Listener 并调用 <code>bridge.announce()</code> 重推快照，SSH 与终端连接不会中断。
+            </div>
+          </div>
+
+          <!-- Flow 2: Snapshot State Flow -->
+          <div class="flow-panel" id="flow-state">
+            <div class="svg-frame">
+              <svg viewBox="0 0 880 185" style="width:100%;height:auto;display:block;" xmlns="http://www.w3.org/2000/svg">
+                <defs><marker id="fa2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="#fb923c"/></marker></defs>
+                <g font-size="11" font-family="inherit">
+                  <rect x="16" y="42" width="136" height="68" rx="9" fill="#172554" stroke="#3b82f6"/>
+                  <text x="84" y="68" text-anchor="middle" fill="#dbeafe" font-weight="700">Compose UI</text>
+                  <text x="84" y="86" text-anchor="middle" fill="#93c5fd" font-size="9.5">AppState.request(cmd)</text>
+                  <text x="84" y="100" text-anchor="middle" fill="#93c5fd" font-size="9.5">或 send(cmd)</text>
+
+                  <rect x="180" y="42" width="142" height="68" rx="9" fill="#451a03" stroke="#f59e0b"/>
+                  <text x="251" y="68" text-anchor="middle" fill="#fef3c7" font-weight="700">JNI UTF-16</text>
+                  <text x="251" y="86" text-anchor="middle" fill="#fde68a" font-size="9.5">GetStringRegion</text>
+                  <text x="251" y="100" text-anchor="middle" fill="#fde68a" font-size="9.5">DispatchQueue.main.async</text>
+
+                  <rect x="350" y="42" width="166" height="68" rx="9" fill="#431407" stroke="#f97316"/>
+                  <text x="433" y="66" text-anchor="middle" fill="#ffedd5" font-weight="700">HeelerBridge.perform</text>
+                  <text x="433" y="84" text-anchor="middle" fill="#fdba74" font-size="9.5">修改 @Observable Store</text>
+                  <text x="433" y="99" text-anchor="middle" fill="#fdba74" font-size="9.5">完成后立即 saveSettings()</text>
+
+                  <rect x="544" y="42" width="162" height="68" rx="9" fill="#431407" stroke="#fb7185"/>
+                  <text x="625" y="66" text-anchor="middle" fill="#ffe4e6" font-weight="700">SnapshotFeed Watch</text>
+                  <text x="625" y="84" text-anchor="middle" fill="#fda4af" font-size="9.5">withObservationTracking</text>
+                  <text x="625" y="99" text-anchor="middle" fill="#fda4af" font-size="9.5">按回合合并 + 等值去重</text>
+
+                  <rect x="734" y="42" width="130" height="68" rx="9" fill="#172554" stroke="#3b82f6"/>
+                  <text x="799" y="66" text-anchor="middle" fill="#dbeafe" font-weight="700">StateFlow</text>
+                  <text x="799" y="84" text-anchor="middle" fill="#93c5fd" font-size="9.5">onEvent → Parse</text>
+                  <text x="799" y="99" text-anchor="middle" fill="#93c5fd" font-size="9.5">驱动 UI 自动重组</text>
+
+                  <line x1="152" y1="76" x2="178" y2="76" stroke="#fb923c" stroke-width="1.6" marker-end="url(#fa2)"/>
+                  <line x1="322" y1="76" x2="348" y2="76" stroke="#fb923c" stroke-width="1.6" marker-end="url(#fa2)"/>
+                  <line x1="516" y1="76" x2="542" y2="76" stroke="#fb923c" stroke-width="1.6" marker-end="url(#fa2)"/>
+                  <line x1="706" y1="76" x2="732" y2="76" stroke="#fb923c" stroke-width="1.6" marker-end="url(#fa2)"/>
+
+                  <path d="M 799 112 L 799 148 L 84 148 L 84 114" fill="none" stroke="#60a5fa" stroke-width="1.3" stroke-dasharray="5 4" marker-end="url(#fa2)"/>
+                  <text x="440" y="142" text-anchor="middle" fill="#93c5fd" font-size="10">单向数据流（UDF）：每个带 id 的命令必得 1 条 reply；快照随时覆盖同 type 上一帧；JNI 每次回调释放 LocalRef</text>
+                </g>
+              </svg>
+            </div>
+            <div class="flow-caption">
+              <code>JNIBridge.swift</code> 故意避开 JNI 的 Modified UTF-8，改用 <code>GetStringRegion</code> / <code>NewString</code> 走 UTF-16，确保 emoji 与生僻字（BMP 之外字符）无损跨界。
+            </div>
+          </div>
+
+          <!-- Flow 3: Terminal Bytes -->
+          <div class="flow-panel" id="flow-terminal">
+            <div class="svg-frame">
+              <svg viewBox="0 0 880 185" style="width:100%;height:auto;display:block;" xmlns="http://www.w3.org/2000/svg">
+                <defs><marker id="fa3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="#22d3ee"/></marker></defs>
+                <g font-size="11" font-family="inherit">
+                  <rect x="16" y="34" width="165" height="106" rx="9" fill="#083344" stroke="#06b6d4"/>
+                  <text x="98" y="64" text-anchor="middle" fill="#cffafe" font-weight="700">Termux TerminalView</text>
+                  <text x="98" y="84" text-anchor="middle" fill="#67e8f9" font-size="9.5">TerminalEmulator 解析 ANSI</text>
+                  <text x="98" y="100" text-anchor="middle" fill="#67e8f9" font-size="9.5">JetBrains Mono · Afterglow</text>
+                  <text x="98" y="116" text-anchor="middle" fill="#67e8f9" font-size="9.5">RemoteTerminal 适配 Transport</text>
+
+                  <rect x="224" y="34" width="180" height="44" rx="8" fill="#451a03" stroke="#f59e0b"/>
+                  <text x="314" y="54" text-anchor="middle" fill="#fef3c7" font-weight="700">terminalInput / Resize</text>
+                  <text x="314" y="69" text-anchor="middle" fill="#fde68a" font-size="9.5">ByteArray + (cols, rows) · 保序</text>
+
+                  <rect x="224" y="96" width="180" height="44" rx="8" fill="#172554" stroke="#3b82f6"/>
+                  <text x="314" y="116" text-anchor="middle" fill="#dbeafe" font-weight="700">onTerminalOutput</text>
+                  <text x="314" y="131" text-anchor="middle" fill="#93c5fd" font-size="9.5">sinks[id] 或 4 MiB early 队列</text>
+
+                  <rect x="448" y="34" width="186" height="106" rx="9" fill="#431407" stroke="#f97316"/>
+                  <text x="541" y="66" text-anchor="middle" fill="#ffedd5" font-weight="700">BridgeTerminal</text>
+                  <text x="541" y="86" text-anchor="middle" fill="#fdba74" font-size="9.5">进程唯一整型 terminal ID</text>
+                  <text x="541" y="102" text-anchor="middle" fill="#fdba74" font-size="9.5">首次 resize 触发 terminal.open</text>
+                  <text x="541" y="118" text-anchor="middle" fill="#fdba74" font-size="9.5">关闭仅 detach，远端 Pane 存活</text>
+
+                  <rect x="678" y="34" width="186" height="106" rx="9" fill="#064e3b" stroke="#10b981"/>
+                  <text x="771" y="66" text-anchor="middle" fill="#d1fae5" font-weight="700">HeelerSSH PTY / Stream</text>
+                  <text x="771" y="86" text-anchor="middle" fill="#6ee7b7" font-size="9.5">Herdr SSH PTY / Core</text>
+                  <text x="771" y="102" text-anchor="middle" fill="#6ee7b7" font-size="9.5">Tmux control mode</text>
+                  <text x="771" y="118" text-anchor="middle" fill="#6ee7b7" font-size="9.5">Rex WebSocket channel</text>
+
+                  <line x1="181" y1="56" x2="222" y2="56" stroke="#22d3ee" stroke-width="1.6" marker-end="url(#fa3)"/>
+                  <line x1="404" y1="56" x2="446" y2="56" stroke="#22d3ee" stroke-width="1.6" marker-end="url(#fa3)"/>
+                  <line x1="634" y1="56" x2="676" y2="56" stroke="#22d3ee" stroke-width="1.6" marker-end="url(#fa3)"/>
+
+                  <line x1="678" y1="118" x2="636" y2="118" stroke="#34d399" stroke-width="1.6" marker-end="url(#fa3)"/>
+                  <line x1="448" y1="118" x2="406" y2="118" stroke="#34d399" stroke-width="1.6" marker-end="url(#fa3)"/>
+                  <line x1="224" y1="118" x2="183" y2="118" stroke="#34d399" stroke-width="1.6" marker-end="url(#fa3)"/>
+                </g>
+              </svg>
+            </div>
+            <div class="flow-caption">
+              为了防止 <code>terminal.open</code> 回复到达前首屏重绘字节丢失，<code>AppState</code> 为每个未绑定视图的 <code>terminal</code> 维护最高 <strong>4 MiB</strong> 的 <code>early</code> 缓冲队列，在 <code>bindTerminal()</code> 时按序回放。
+            </div>
+          </div>
+
+          <!-- Flow 4: Security, Persistence, Tailscale -->
+          <div class="flow-panel" id="flow-security">
+            <div class="svg-frame">
+              <svg viewBox="0 0 880 190" style="width:100%;height:auto;display:block;" xmlns="http://www.w3.org/2000/svg">
+                <g font-size="11" font-family="inherit">
+                  <!-- Row 1: Secrets -->
+                  <rect x="18" y="18" width="210" height="50" rx="8" fill="#172554" stroke="#3b82f6"/>
+                  <text x="123" y="39" text-anchor="middle" fill="#dbeafe" font-weight="700">Android Keystore (AES-256)</text>
+                  <text x="123" y="55" text-anchor="middle" fill="#93c5fd" font-size="9.5">硬件保护密钥永不离机</text>
+
+                  <rect x="266" y="18" width="220" height="50" rx="8" fill="#431407" stroke="#f97316"/>
+                  <text x="376" y="39" text-anchor="middle" fill="#ffedd5" font-weight="700">secret-key.sealed (32B)</text>
+                  <text x="376" y="55" text-anchor="middle" fill="#fdba74" font-size="9.5">经 start config 传入 Swift</text>
+
+                  <rect x="524" y="18" width="336" height="50" rx="8" fill="#4c0519" stroke="#fb7185"/>
+                  <text x="692" y="39" text-anchor="middle" fill="#ffe4e6" font-weight="700">SealedSecretVault (filesDir/secrets)</text>
+                  <text x="692" y="55" text-anchor="middle" fill="#fda4af" font-size="9.5">替代 Keychain · 每 service 一份 AES-GCM 密文文件</text>
+
+                  <!-- Row 2: Persistence -->
+                  <rect x="18" y="78" width="842" height="44" rx="8" fill="rgba(249,115,22,0.08)" stroke="rgba(249,115,22,0.35)"/>
+                  <text x="34" y="104" fill="#fdba74" font-size="11.5"><strong>SettingsFile (filesDir/config/defaults.plist)：</strong>因 CoreFoundation 在 Android 不落盘，桥接层启动前 restore()、执行 check() 回读校验、每条命令后原子 .atomic 写入；失败推送 warning: settingsNotPersisted。</text>
+
+                  <!-- Row 3: Tailscale -->
+                  <rect x="18" y="132" width="210" height="46" rx="8" fill="#172554" stroke="#3b82f6"/>
+                  <text x="123" y="152" text-anchor="middle" fill="#dbeafe" font-weight="700">NetworkMonitor</text>
+                  <text x="123" y="167" text-anchor="middle" fill="#93c5fd" font-size="9.5">ConnectivityManager → network.path</text>
+
+                  <rect x="266" y="132" width="260" height="46" rx="8" fill="#064e3b" stroke="#10b981"/>
+                  <text x="396" y="152" text-anchor="middle" fill="#d1fae5" font-weight="700">TailscaleRuntime (OverlayRouteDefaults)</text>
+                  <text x="396" y="167" text-anchor="middle" fill="#6ee7b7" font-size="9.5">按 network 懒创建单节点 · 网卡切换重绑</text>
+
+                  <rect x="564" y="132" width="296" height="46" rx="8" fill="#064e3b" stroke="#10b981"/>
+                  <text x="712" y="152" text-anchor="middle" fill="#d1fae5" font-weight="700">libtailscale.so (Go tsnet)</text>
+                  <text x="712" y="167" text-anchor="middle" fill="#6ee7b7" font-size="9.5">filesDir/overlay/tailscale · 无需手机 VPN</text>
+                </g>
+              </svg>
+            </div>
+            <div class="flow-caption">
+              <code>AndroidManifest.xml</code> 显式设置 <code>android:allowBackup="false"</code>；设备 SSH 私钥与主机密码均双重密封（Keystore → 32 字节主密钥 → <code>SealedSecretVault</code>）。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 5: JNI & BRIDGE PROTOCOL EXPLORER -->
+      <section class="block" id="protocol">
+        <div class="section-head">
+          <h2><span class="sec-badge">05</span>JNI 接口与 Bridge Protocol v1 速查</h2>
+          <span class="desc">来自 <code>HeelerCore.kt</code>、<code>HeelerBridge.swift</code> 与 <code>AppState.kt</code> 的精确定义</span>
+        </div>
+
+        <div class="card">
+          <h3>固定 JNI 导出面（R8 需保留 <code>HeelerListener</code>）</h3>
+          <div class="grid-2">
+            <div>
+              <pre class="code-block">// Kotlin → Swift (Java_dev_heeler_android_core_HeelerCore_*)
+external fun start(configJson: String, listener: HeelerListener): Int
+external fun send(commandJson: String)
+external fun terminalInput(terminal: Int, bytes: ByteArray)
+external fun terminalResize(terminal: Int, columns: Int, rows: Int)</pre>
+            </div>
+            <div>
+              <pre class="code-block">// Swift → Kotlin (主线程回调，返回必须快速)
+interface HeelerListener {
+    fun onEvent(json: String)
+    fun onTerminalOutput(terminal: Int, bytes: ByteArray)
+}
+// start() 返回码：0 成功；-1~-3 Looper 失败；-10 空参；-11 方法缺失</pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="explorer-controls">
+          <div class="filter-pills" id="protoFilters">
+            <button class="filter-pill active" data-cat="all">全部</button>
+            <button class="filter-pill" data-cat="app">App 与网络</button>
+            <button class="filter-pill" data-cat="host">主机与引导</button>
+            <button class="filter-pill" data-cat="agent">Agent 与聊天</button>
+            <button class="filter-pill" data-cat="terminal">终端</button>
+            <button class="filter-pill" data-cat="usage">用量</button>
+            <button class="filter-pill" data-cat="overlay">叠加网络与 Helper</button>
+          </div>
+          <input class="search-input" id="protoSearch" type="search" placeholder="搜索命令、事件或文件名（如 chat.act）" />
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:155px;">命名空间 / 类型</th>
+                <th style="width:95px;">方向</th>
+                <th>精确命令 / 快照列表</th>
+                <th style="width:200px;">Swift 处理器</th>
+              </tr>
+            </thead>
+            <tbody id="protoBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 6: BACKENDS & PLATFORM MATRIX -->
+      <section class="block" id="backends">
+        <div class="section-head">
+          <h2><span class="sec-badge">06</span>远端后端协议与 iOS / Android 能力对比</h2>
+          <span class="desc">来自 <code>README.md</code>、<code>android/README.md</code> 与 <code>android/NOTES.md</code></span>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>远端后端</th>
+                <th>SSH 传输通道机制</th>
+                <th>目标平台</th>
+                <th>Agent 状态来源 / 说明</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Herdr TUI</strong></td>
+                <td>stream-local 转发至 <code>herdr.sock</code>（JSON API）+ SSH PTY</td>
+                <td>macOS / Linux / Windows (0.9.3+)</td>
+                <td>内置 QR 配对、Heeler 插件（<code>plugin/</code>）提供通知与 Usage</td>
+              </tr>
+              <tr>
+                <td><strong>Herdr Core</strong></td>
+                <td>单条 framed socket 链路连接 core socket</td>
+                <td>macOS / Linux / 原生 Windows</td>
+                <td>独立静态服务二进制，搭配可选 Host Helper 提供 Usage</td>
+              </tr>
+              <tr>
+                <td><strong>Tmux 3.3+</strong></td>
+                <td>Control Mode，按 Pane 与桌面客户端并行附加</td>
+                <td>macOS / Linux</td>
+                <td>Claude Code hooks / Pi / Oh My Pi 扩展 + Host Helper</td>
+              </tr>
+              <tr>
+                <td><strong>Rex</strong></td>
+                <td>WebSocket（Unix socket / Windows stdio 桥）+ 每终端独立通道</td>
+                <td>macOS / Linux / 原生 Windows</td>
+                <td>连接已运行 Rex server（Heeler 不代为启停）；可选 Host Helper</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>能力 / 平台接缝</th>
+                <th>iOS 端</th>
+                <th>Android 端现状</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>密钥存储（<code>KeychainSecretStore</code>）</td>
+                <td>Keychain Services</td>
+                <td><span class="status-ok">已接入</span> · Keystore AES-256-GCM → <code>SealedSecretVault</code></td>
+              </tr>
+              <tr>
+                <td>网络变化（<code>NetworkPathChanges</code>）</td>
+                <td><code>NWPathMonitor</code></td>
+                <td><span class="status-ok">已接入</span> · <code>ConnectivityManager</code> → <code>network.path</code></td>
+              </tr>
+              <tr>
+                <td>局域网 SSH 发现（<code>_ssh._tcp</code>）</td>
+                <td>Bonjour / <code>dnssd</code></td>
+                <td><span class="status-ok">已接入</span> · <code>NsdManager</code>（<code>Bonjour.kt</code>）经桥接转发</td>
+              </tr>
+              <tr>
+                <td>内置叠加网络</td>
+                <td>Tailscale / ZeroTier / EasyTier / tailcat</td>
+                <td><span class="status-warn">部分接入</span> · 仅嵌入 Tailscale（<code>libtailscale.so</code>）</td>
+              </tr>
+              <tr>
+                <td>终端渲染</td>
+                <td><code>libghostty-spm</code></td>
+                <td><span class="status-ok">已接入</span> · Termux <code>terminal-view/emulator</code>（JetBrains Mono）</td>
+              </tr>
+              <tr>
+                <td>Chat Markdown 与折叠时间线</td>
+                <td>Foundation <code>AttributedString</code></td>
+                <td><span class="status-ok">已接入</span> · <code>swift-cmark</code> 0.9.0 像素级对齐（118 边界用例一致）</td>
+              </tr>
+              <tr>
+                <td>国际化（<code>String(localized:)</code>）</td>
+                <td>String Catalog（en / zh-Hans / zh-Hant / ja）</td>
+                <td><span class="status-warn">规划中</span> · 当前返回英文桩，方案见 <code>android/I18N_PLAN.md</code></td>
+              </tr>
+              <tr>
+                <td>推送 / 灵动岛 / 小组件</td>
+                <td>APNs + ActivityKit + WidgetKit</td>
+                <td><span class="status-no">未计划</span> · 仅前台保持连接（<code>PLAN.md</code> 已决议）</td>
+              </tr>
+              <tr>
+                <td>语音输入 / Port Preview / step-ca</td>
+                <td>AVFoundation / Speech / NWListener / SecTrust</td>
+                <td><span class="status-no">不可用</span> · 对应接缝未安装或抛 <code>PlatformServiceUnavailable</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 7: BUILD PIPELINE -->
+      <section class="block" id="build">
+        <div class="section-head">
+          <h2><span class="sec-badge">07</span>构建与打包流水线</h2>
+          <span class="desc">区分全量原生构建（Swift + NDK + Go）与日常纯 Kotlin 快速迭代（<code>SKIP_JNI=1</code>）</span>
+        </div>
+
+        <div class="svg-frame">
+          <svg viewBox="0 0 880 198" style="width:100%;height:auto;display:block;" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="fb1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="#94a3b8"/></marker></defs>
+            <g font-size="11" font-family="inherit">
+              <!-- Native path -->
+              <text x="16" y="22" fill="#34d399" font-size="10.5" font-weight="700">路径 A：全量原生构建（仅修改 Swift / C / Go 时需要 Swift 6.4.3 SDK + NDK r30）</text>
+              <rect x="16" y="34" width="136" height="50" rx="8" fill="#064e3b" stroke="#10b981"/>
+              <text x="84" y="55" text-anchor="middle" fill="#d1fae5" font-weight="700">build-native.sh</text>
+              <text x="84" y="71" text-anchor="middle" fill="#6ee7b7" font-size="9.5">libssh2.a (BoringSSL)</text>
+
+              <rect x="174" y="34" width="154" height="50" rx="8" fill="#064e3b" stroke="#10b981"/>
+              <text x="251" y="55" text-anchor="middle" fill="#d1fae5" font-weight="700">build-overlay-native.sh</text>
+              <text x="251" y="71" text-anchor="middle" fill="#6ee7b7" font-size="9.5">Go → libtailscale.so</text>
+
+              <rect x="350" y="34" width="156" height="50" rx="8" fill="#431407" stroke="#f97316"/>
+              <text x="428" y="55" text-anchor="middle" fill="#ffedd5" font-weight="700">prepare-packages.sh</text>
+              <text x="428" y="71" text-anchor="middle" fill="#fdba74" font-size="9.5">拷入 .work 替换 xcframework</text>
+
+              <rect x="528" y="34" width="144" height="50" rx="8" fill="#431407" stroke="#f97316"/>
+              <text x="600" y="55" text-anchor="middle" fill="#ffedd5" font-weight="700">build-jni.sh</text>
+              <text x="600" y="71" text-anchor="middle" fill="#fdba74" font-size="9.5">strip → libheelerandroid.so</text>
+
+              <line x1="152" y1="59" x2="172" y2="59" stroke="#94a3b8" stroke-width="1.3" marker-end="url(#fb1)"/>
+              <line x1="328" y1="59" x2="348" y2="59" stroke="#94a3b8" stroke-width="1.3" marker-end="url(#fb1)"/>
+              <line x1="506" y1="59" x2="526" y2="59" stroke="#94a3b8" stroke-width="1.3" marker-end="url(#fb1)"/>
+
+              <!-- Fast path -->
+              <text x="16" y="114" fill="#60a5fa" font-size="10.5" font-weight="700">路径 B：当前项目本地快速迭代（SKIP_JNI=1 · JDK 17 + SDK 35 + Gradle 8.14.3 均位于 android/.work/）</text>
+              <rect x="16" y="126" width="180" height="52" rx="8" fill="#172554" stroke="#3b82f6"/>
+              <text x="106" y="148" text-anchor="middle" fill="#dbeafe" font-weight="700">pack-helper.py</text>
+              <text x="106" y="164" text-anchor="middle" fill="#93c5fd" font-size="9.5">打包 assets/helper.zlib (148K)</text>
+
+              <rect x="220" y="126" width="218" height="52" rx="8" fill="#172554" stroke="#3b82f6"/>
+              <text x="329" y="148" text-anchor="middle" fill="#dbeafe" font-weight="700">build-app.sh debug</text>
+              <text x="329" y="164" text-anchor="middle" fill="#93c5fd" font-size="9.5">Gradle 编译 Kotlin + 合并 jniLibs</text>
+
+              <rect x="462" y="126" width="210" height="52" rx="8" fill="#172554" stroke="#3b82f6"/>
+              <text x="567" y="148" text-anchor="middle" fill="#dbeafe" font-weight="700">app-debug.apk (~156 MB)</text>
+              <text x="567" y="164" text-anchor="middle" fill="#93c5fd" font-size="9.5">adb install -r → iQOO Neo10</text>
+
+              <rect x="696" y="34" width="168" height="144" rx="10" fill="#141c2b" stroke="#64748b"/>
+              <text x="780" y="58" text-anchor="middle" fill="#e5ecf6" font-weight="700" font-size="11.5">APK 原生库构成</text>
+              <text x="712" y="84" fill="#fb923c" font-size="10.5">libheelerandroid.so</text>
+              <text x="850" y="84" text-anchor="end" fill="#93a4bc" font-size="10.5">95 M</text>
+              <text x="712" y="106" fill="#34d399" font-size="10.5">libtailscale.so</text>
+              <text x="850" y="106" text-anchor="end" fill="#93a4bc" font-size="10.5">17 M</text>
+              <text x="712" y="128" fill="#60a5fa" font-size="10.5">libc++_shared.so</text>
+              <text x="850" y="128" text-anchor="end" fill="#93a4bc" font-size="10.5">9.0 M</text>
+              <text x="712" y="150" fill="#93a4bc" font-size="10.5">helper.zlib</text>
+              <text x="850" y="150" text-anchor="end" fill="#93a4bc" font-size="10.5">148 K</text>
+
+              <line x1="600" y1="84" x2="600" y2="108" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+              <line x1="600" y1="108" x2="329" y2="108" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+              <line x1="329" y1="108" x2="329" y2="124" stroke="#94a3b8" stroke-width="1.2" marker-end="url(#fb1)"/>
+              <line x1="196" y1="152" x2="218" y2="152" stroke="#94a3b8" stroke-width="1.3" marker-end="url(#fb1)"/>
+              <line x1="438" y1="152" x2="460" y2="152" stroke="#94a3b8" stroke-width="1.3" marker-end="url(#fb1)"/>
+              <line x1="672" y1="152" x2="694" y2="152" stroke="#94a3b8" stroke-width="1.3" marker-end="url(#fb1)"/>
+            </g>
+          </svg>
+        </div>
+      </section>
+
+      <!-- SECTION 8: ASSESSMENT & REFACTORING -->
+      <section class="block" id="assessment">
+        <div class="section-head">
+          <h2><span class="sec-badge">08</span>架构评估、技术债与重构切入点</h2>
+          <span class="desc">面向后续重构与功能迭代的务实建议</span>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <h3 style="color:var(--c-native);">架构优势</h3>
+            <ul class="clean">
+              <li><strong>逻辑零双写</strong>：SSH、Herdr/Tmux/Rex 协议、Chat 时间线与 Usage 统计完全复用经过 7,055+ Linux 测试验证的 Swift 核心。</li>
+              <li><strong>极低耦合边界</strong>：Bridge Protocol v1 可在 Linux 上独立端到端测试（<code>test-bridge.sh</code>），无需真机即可回归核心逻辑。</li>
+              <li><strong>主线程模型干净</strong>：<code>ALooper</code> 驱动 <code>@MainActor</code>，避免了 Swift/Kotlin 双侧多线程锁竞争。</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3 style="color:var(--c-jni);">现存权衡与技术债</h3>
+            <ul class="clean">
+              <li><strong>包体积偏大</strong>：静态 Swift 标准库 + Foundation ICU 数据导致 <code>libheelerandroid.so</code> 达 95 MB（未压缩页对齐）。</li>
+              <li><strong>Termux 许可限制</strong>：<code>terminal-emulator/view</code> 为 GPLv3，目前仅适合个人使用；若公开发行需评估迁移至 <code>libghostty-vt</code>（MIT）。</li>
+              <li><strong>国际化缺口</strong>：Kotlin 尚未接入 <code>strings.xml</code>，Swift <code>Localization.swift</code> 仍为英文桩；<code>Locale.current</code> 在 Android 上固定为 <code>en_001</code>。</li>
+              <li><strong>核心文件偏大</strong>：<code>BridgeUsage.swift</code>（1,508 L）、<code>OverlayNetworks.kt</code>（1,008 L）、<code>Model.kt</code>（877 L）、<code>ChatTimeline.kt</code>（863 L）。</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3 style="color:var(--c-kotlin);">推荐重构与迭代顺序</h3>
+            <ul class="clean">
+              <li><strong>1. 落地全栈 i18n（方案 B）</strong>：按 <code>android/I18N_PLAN.md</code> 实现 <code>Localization.swift</code> 原生查表 + <code>app.locale</code> + Android <code>values-b+zh+Hans/strings.xml</code>。</li>
+              <li><strong>2. 拆分 Kotlin 大文件</strong>：优先将 <code>OverlayNetworks.kt</code> 拆为 Settings / List / Form / Detail，并将 <code>Model.kt</code> 的 JSON Parser 按域拆分。</li>
+              <li><strong>3. 补齐非 Usage 区域格式化</strong>：在 Swift 侧将零散的 <code>DateComponentsFormatter</code> / <code>RelativeDateTimeFormatter</code> 收敛至 <code>deviceLocale</code>。</li>
+              <li><strong>4. 关注后台保活边界</strong>：若需切后台持续监测 Agent，评估前台服务（Foreground Service）与通知栏摘要。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="callout ok">
+          <strong>关联文档：</strong>国际化全栈方案详见同目录 <code>android/I18N_PLAN.md</code>；JNI 协议权威契约详见 <code>android/BRIDGE.md</code>；移植踩坑与实测基准详见 <code>android/NOTES.md</code>。
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+(() => {
+  // Theme toggle
+  const root = document.documentElement;
+  const toggleBtn = document.getElementById('themeToggle');
+  toggleBtn.addEventListener('click', () => {
+    const isDark = root.getAttribute('data-theme') === 'dark';
+    root.setAttribute('data-theme', isDark ? 'light' : 'dark');
+    toggleBtn.textContent = isDark ? '🌙 切换暗色' : '☀️ 切换亮色';
+  });
+
+  // Metrics bar chart (exact verified counts)
+  const metrics = [
+    { name: 'iOS App (Sources/Heeler*)', files: 264, lines: 111434, color: '#94a3b8' },
+    { name: 'HeelerKit / HeelerDomain', files: 192, lines: 83876, color: '#fb7185' },
+    { name: 'HeelerKit / HeelerCore', files: 282, lines: 74283, color: '#f43f5e' },
+    { name: 'Host Helper Plugin (plugin/)', files: 224, lines: 48105, color: '#8b5cf6' },
+    { name: 'HeelerKit / HeelerChatCore', files: 104, lines: 37925, color: '#e11d48' },
+    { name: 'HeelerKit / HeelerTransport', files: 49, lines: 29248, color: '#10b981' },
+    { name: 'Android Kotlin (ui + core)', files: 53, lines: 17097, color: '#3b82f6' },
+    { name: 'Packages / HeelerSSH', files: 24, lines: 13651, color: '#059669' },
+    { name: 'HeelerKit / HeelerAndroid', files: 41, lines: 13357, color: '#f97316' },
+    { name: 'Termux (emulator + view)', files: 20, lines: 7425, color: '#06b6d4' },
+    { name: 'HeelerExtensionCore', files: 19, lines: 4148, color: '#f472b6' },
+    { name: 'Push Relay + Integrations', files: 10, lines: 2483, color: '#a78bfa' },
+    { name: 'PlatformCompat + CHeeler', files: 9, lines: 898, color: '#f59e0b' }
+  ];
+  const maxLines = Math.max(...metrics.map(m => m.lines));
+  const chartEl = document.getElementById('metricsChart');
+  chartEl.innerHTML = metrics.map(m => `
+    <div class="bar-row">
+      <div class="bar-name"><span class="dot" style="background:${m.color}"></span><span>${m.name}</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.max(1.2, (m.lines / maxLines) * 100).toFixed(1)}%;background:${m.color}"></div></div>
+      <div class="bar-stat mono">${m.lines.toLocaleString()} L · ${m.files}f</div>
+    </div>
+  `).join('');
+
+  // Interactive 6-layer diagram data
+  const nodes = {
+    'compose-ui': {
+      tag: 'L1 · Android UI', color: '#3b82f6', bg: 'rgba(59,130,246,0.16)',
+      title: 'Jetpack Compose UI',
+      path: 'android/app/app/src/main/java/dev/heeler/android/ui/',
+      files: '37', lines: '13,938',
+      desc: '按 iOS 26 视觉语言实现的原生 Compose 界面层，包含浮动 Tab Bar、大标题、毛玻璃按钮、状态环、Chat Markdown 与折叠时间线、Usage 图表/日历、Overlay Networks 设置与 Add Host 向导。',
+      symbols: ['HeelerApp.kt', 'ConsoleScreen.kt', 'AgentsList.kt', 'ChatTimeline.kt', 'ChatBlocked.kt', 'UsageScreen.kt', 'OverlayNetworks.kt', 'HostsScreen.kt', 'HostDetail.kt', 'NewHost.kt'],
+      links: '下游依赖 AppState 的 StateFlow 快照与 Termux TerminalScreen；所有 testTag 保持英文用于 smoke-app.sh。'
+    },
+    'android-core': {
+      tag: 'L1 · Android Core', color: '#3b82f6', bg: 'rgba(59,130,246,0.16)',
+      title: 'AppState 与平台接缝',
+      path: 'android/app/app/src/main/java/dev/heeler/android/core/',
+      files: '14', lines: '3,121',
+      desc: '进程级单例门面，负责环境变量初始化、主密钥加载、NetworkMonitor 上报、NsdManager 局域网发现、JSON 快照解析为 StateFlow，以及终端 4 MiB early 缓冲队列。',
+      symbols: ['AppState.kt', 'Model.kt', 'SecretKey.kt', 'NetworkMonitor.kt', 'Bonjour.kt', 'HostHelperModel.kt', 'UsageModel.kt', 'Overlays.kt'],
+      links: '上游驱动 Jetpack Compose UI；下游经 HeelerCore.kt JNI 对象调用 Swift 核心。'
+    },
+    'termux': {
+      tag: 'L1 · Termux 终端', color: '#06b6d4', bg: 'rgba(6,182,212,0.16)',
+      title: 'Termux terminal-emulator / view',
+      path: 'android/app/terminal-emulator/ & terminal-view/',
+      files: '20', lines: '7,425',
+      desc: '引入的 Termux 纯 JVM/Android 终端模块（无额外 NDK/CMake），配合 JetBrains Mono 字体与 Afterglow/Alabaster 主题提供真实终端仿真、手势缩放与文本选择菜单。',
+      symbols: ['TerminalSession.java', 'TerminalEmulator.java', 'TerminalView.java', 'TerminalRenderer.java', 'KeyHandler.java'],
+      links: '由 TerminalScreen.kt 中的 RemoteTerminal 适配器桥接至 HeelerCore.terminalInput / terminalResize 与 onTerminalOutput。'
+    },
+    'heeler-core-kt': {
+      tag: 'L2 · JNI Kotlin', color: '#f59e0b', bg: 'rgba(245,158,11,0.16)',
+      title: 'HeelerCore.kt & HeelerListener',
+      path: 'android/app/app/src/main/java/dev/heeler/android/core/HeelerCore.kt',
+      files: '1', lines: '29',
+      desc: '极简 JNI 入口对象，静态加载 c++_shared、tailscale、heelerandroid 三个共享库，并声明 4 个 external 函数与 2 个主线程回调方法。',
+      symbols: ['start()', 'send()', 'terminalInput()', 'terminalResize()', 'onEvent()', 'onTerminalOutput()'],
+      links: '与 Packages/HeelerKit/Sources/HeelerAndroid/JNIBridge.swift 一一对应，签名由 R8 keep 规则保护。'
+    },
+    'jni-swift': {
+      tag: 'L2 · JNI Swift', color: '#f59e0b', bg: 'rgba(245,158,11,0.16)',
+      title: 'JNIBridge.swift',
+      path: 'Packages/HeelerKit/Sources/HeelerAndroid/JNIBridge.swift',
+      files: '1', lines: '163',
+      desc: '以 @_cdecl 导出标准 JNI 符号，所有调用均通过 DispatchQueue.main.async 投递至主线程；字符串强制使用 UTF-16 GetStringRegion/NewString，并在每次回调后手动 DeleteLocalRef。',
+      symbols: ['heelerCoreStart', 'heelerCoreSend', 'heelerCoreTerminalInput', 'heelerCoreTerminalResize', 'deliver()'],
+      links: '连接 Kotlin HeelerCore.kt 与 Swift @MainActor HeelerBridge；依赖 CHeelerAndroid 完成 Looper 挂接。'
+    },
+    'main-looper': {
+      tag: 'L2 · C 胶水层', color: '#f59e0b', bg: 'rgba(245,158,11,0.16)',
+      title: 'CHeelerAndroid / MainLooper.c',
+      path: 'Packages/HeelerKit/Sources/CHeelerAndroid/',
+      files: '2', lines: '97',
+      desc: '核心黑科技：通过 ALooper_addFd 将 libdispatch 主队列的 eventfd 注册到 Android 主线程 Looper，使 Swift @MainActor 直接运行在 UI 线程；同时将 stdout/stderr 重定向到 logcat (tag: HeelerCore)。',
+      symbols: ['heeler_attach_main_queue_to_looper', 'heeler_drain_main_queue', 'heeler_redirect_stdio_to_logcat'],
+      links: '仅在 Android 平台编译链接 libandroid 与 liblog；非 Android 平台编译为空实现。'
+    },
+    'heeler-bridge': {
+      tag: 'L3 · 组合根', color: '#f97316', bg: 'rgba(249,115,22,0.16)',
+      title: 'HeelerBridge 与 21 个 Bridge 模块',
+      path: 'Packages/HeelerKit/Sources/HeelerAndroid/',
+      files: '41', lines: '13,357',
+      desc: 'Android 端组合根（对应 iOS HeelerAppModel），分拆为 BridgeHosts、BridgeChats、BridgeBlocked、BridgeUsage、BridgeOverlays 等 21 个业务桥接文件，并负责把命令分发给各 @Observable Store。',
+      symbols: ['HeelerBridge.swift', 'BridgeHosts.swift', 'BridgeChats.swift', 'BridgeUsage.swift', 'BridgeHostDetail.swift', 'BridgeOverlays.swift'],
+      links: '可独立在 Linux glibc 上通过 test-bridge.sh 跑端到端测试；向下编排 HeelerDomain / Transport / Core。'
+    },
+    'snapshot-feed': {
+      tag: 'L3 · 响应式快照', color: '#f97316', bg: 'rgba(249,115,22,0.16)',
+      title: 'SnapshotFeed (Watch)',
+      path: 'Packages/HeelerKit/Sources/HeelerAndroid/SnapshotFeed.swift',
+      files: '1', lines: '60',
+      desc: '利用 Swift Observation 的 withObservationTracking 监听 Store 属性变化，在下一个 MainActor 回合合并高频变更，并与上一帧编码结果对比实现等值去重。',
+      symbols: ['Watch<Value: Equatable>', 'Resendable', 'feed()', 'resend()'],
+      links: '由 HeelerBridge.observe() 注册 14+ 条快照通道，向 Kotlin onEvent 推送状态。'
+    },
+    'persistence': {
+      tag: 'L3 · 持久化与安全', color: '#f97316', bg: 'rgba(249,115,22,0.16)',
+      title: 'SettingsFile & SealedSecretVault',
+      path: 'Packages/HeelerKit/Sources/HeelerAndroid/',
+      files: '2', lines: '155',
+      desc: '解决 Android 上 CoreFoundation UserDefaults 不落盘与无 Keychain 的问题：SettingsFile 用原子写入维护 defaults.plist 并带回读校验；SealedSecretVault 用 AES-GCM 加密保存主机密码与设备私钥。',
+      symbols: ['SettingsFile.restore()', 'SettingsFile.save()', 'SettingsFile.check()', 'SealedSecretVault'],
+      links: '在 HeelerBridge.init 最早期恢复；每条命令执行完毕后调用 saveSettings() 落盘。'
+    },
+    'heeler-domain': {
+      tag: 'L4 · Swift 领域层', color: '#fb7185', bg: 'rgba(251,113,133,0.16)',
+      title: 'HeelerDomain',
+      path: 'Packages/HeelerKit/Sources/HeelerDomain/',
+      files: '192', lines: '83,876',
+      desc: '应用级 Store 与业务编排层（ConsoleStore、HostStore、StartAgentStore、NewTerminalStore、HostRemovalStore、AgentUsageStore、VoiceInputSession 等），与 iOS App 完全共用。',
+      symbols: ['ConsoleStore', 'HostStore', 'StartAgentStore', 'AgentUsageStore', 'HostUpdatesStore', 'HostSystemMetricsStore'],
+      links: '上游被 HeelerAndroid 与 iOS Sources/Heeler 共同引用；下游依赖 Transport / ChatCore / Core。'
+    },
+    'heeler-core': {
+      tag: 'L4 · Swift 基础核心', color: '#fb7185', bg: 'rgba(251,113,133,0.16)',
+      title: 'HeelerCore',
+      path: 'Packages/HeelerKit/Sources/HeelerCore/',
+      files: '282', lines: '74,283',
+      desc: '基础领域模型、Hosts/Routes、Changes/Git diff、Terminal 会话模型、Transport 协议抽象、Usage 计费、Skills、PortPreview 与配对逻辑。',
+      symbols: ['Transport', 'Chat', 'Console', 'Hosts', 'Changes', 'Terminal', 'Usage', 'GitHub'],
+      links: '依赖 HeelerExtensionCore；在非 Apple 平台额外链接 _CryptoExtras 处理 RSA。'
+    },
+    'heeler-chatcore': {
+      tag: 'L4 · 多 Agent 解析', color: '#fb7185', bg: 'rgba(251,113,133,0.16)',
+      title: 'HeelerChatCore',
+      path: 'Packages/HeelerKit/Sources/HeelerChatCore/',
+      files: '104', lines: '37,925',
+      desc: '将 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Droid、Amp、Devin CLI 等 10 种 CLI Agent 的终端输出/日志还原为原生对话与阻塞审批卡片。',
+      symbols: ['BlockedDialog', 'ChatTimeline', 'Agy', 'Claude', 'Codex', 'Pi', 'OpenCode', 'Droid', 'Grok', 'Amp', 'Devin'],
+      links: '依托 HeelerPlatformCompat/Markdown.swift (swift-cmark) 实现与 Apple Foundation 一致的 Markdown 解析。'
+    },
+    'platform-compat': {
+      tag: 'L4 · 跨平台兼容层', color: '#fb7185', bg: 'rgba(251,113,133,0.16)',
+      title: 'HeelerPlatformCompat',
+      path: 'Packages/HeelerKit/Sources/HeelerPlatformCompat/',
+      files: '7', lines: '801',
+      desc: '非 Apple 平台通过编译器隐式注入的 Apple API 替身：swift-cmark Markdown、zlib NSData 压缩、os Logger/锁、CRLF split 修复、UTType，以及目前仅返回英文的 String(localized:) 桩。',
+      symbols: ['Markdown.swift', 'Compression.swift', 'Localization.swift', 'OS.swift', 'Foundation.swift', 'SwiftUI.swift'],
+      links: '仅在 .android / .linux 条件启用，Apple 平台完全不引入。'
+    },
+    'heeler-transport': {
+      tag: 'L5 · 传输协议层', color: '#10b981', bg: 'rgba(16,185,129,0.16)',
+      title: 'HeelerTransport',
+      path: 'Packages/HeelerKit/Sources/HeelerTransport/',
+      files: '49', lines: '29,248',
+      desc: '实现 Herdr Core framed socket、Tmux 3.3+ control mode、Rex WebSocket、Usage 读取与配对协议，构建于 HeelerSSH 之上。',
+      symbols: ['Rex (8,437 L)', 'Tmux (4,980 L)', 'HerdrCore (4,744 L)', 'WebSocket (953 L)', 'Hosts (1,053 L)'],
+      links: '上游服务 HeelerDomain；下游调用 HeelerSSH 建链与复用通道。'
+    },
+    'heeler-ssh': {
+      tag: 'L5 · 原生 SSH', color: '#10b981', bg: 'rgba(16,185,129,0.16)',
+      title: 'HeelerSSH',
+      path: 'Packages/HeelerSSH/',
+      files: '24', lines: '13,651',
+      desc: '基于 libssh2 的自研 SSH Swift 封装，支持密钥/密码认证、direct-streamlocal、SSH PTY 与外部流（Tailscale）。Android 端链接 SDK 自带 BoringSSL 避免双 libcrypto 冲突。',
+      symbols: ['COpenSSL / BoringSSL', 'CLibSSH2', 'CHeelerSSHSupport', 'SSHExternalStream'],
+      links: '支撑所有远端后端的加密传输；支持经 OverlayRouteDefaults 走 Tailscale 隧道。'
+    },
+    'tailscale': {
+      tag: 'L5 · 内置覆盖网络', color: '#10b981', bg: 'rgba(16,185,129,0.16)',
+      title: 'libtailscale.so (tsnet)',
+      path: 'android/scripts/build-overlay-native.sh & Overlay/',
+      files: '8', lines: '—',
+      desc: 'Go 编译的 arm64 动态库（17 MB），在 App 进程内以用户态 tsnet 加入 Tailnet，无需手机安装 Tailscale App 或占用系统 VPN 槽位。',
+      symbols: ['TailscaleRuntime.swift', 'TailscaleNetworks.swift', 'TailscaleNode.swift', 'CHeelerTailscale'],
+      links: '响应 NetworkMonitor 的默认网卡变化自动重绑；为 HeelerSSH 提供 OverlayDialedStream。'
+    },
+    'remote-herdr': {
+      tag: 'L6 · 远端后端', color: '#8b5cf6', bg: 'rgba(139,92,246,0.16)',
+      title: 'Herdr TUI & Herdr Core',
+      path: '远端主机 (macOS / Linux / Windows)',
+      files: '—', lines: '—',
+      desc: 'Herdr TUI 通过 stream-local 转发至 herdr.sock 走 JSON API，终端走 SSH PTY；Herdr Core 使用单条 framed socket 链接。',
+      symbols: ['herdr.sock', 'JSON API', 'Framed Link'],
+      links: '由 HeelerTransport 与 HeelerSSH 连接；搭配 plugin/ 提供通知与 Usage。'
+    },
+    'remote-tmux': {
+      tag: 'L6 · 远端后端', color: '#8b5cf6', bg: 'rgba(139,92,246,0.16)',
+      title: 'Tmux 3.3+',
+      path: '远端主机 (macOS / Linux)',
+      files: '—', lines: '—',
+      desc: '通过 Tmux Control Mode 按 Pane 并行附加，与桌面端共享会话；结合 Claude Code hooks、Pi/Oh My Pi 扩展和可选 Host Helper 获取 Agent 状态与 Usage。',
+      symbols: ['Control Mode', 'hooks', 'Host Helper'],
+      links: '由 HeelerTransport/Tmux 连接；可在 android/scripts/test-host.sh 启动容器测试主机。'
+    },
+    'remote-rex': {
+      tag: 'L6 · 远端后端', color: '#8b5cf6', bg: 'rgba(139,92,246,0.16)',
+      title: 'Rex Server',
+      path: '远端主机 (macOS / Linux / Windows)',
+      files: '—', lines: '—',
+      desc: '通过单条 WebSocket（Unix socket 或 Windows stdio 桥）连接运行中的 Rex server，每个打开的终端对应独立通道；Heeler 不代为启停 Rex 服务。',
+      symbols: ['WebSocket', 'Unix Socket', 'stdio bridge'],
+      links: '由 HeelerTransport/Rex 连接。'
+    },
+    'remote-plugin': {
+      tag: 'L6 · 伴生生态', color: '#8b5cf6', bg: 'rgba(139,92,246,0.16)',
+      title: 'Host Helper Plugin & Push Relay',
+      path: 'plugin/ · relay/ · integrations/',
+      files: '234', lines: '50,588',
+      desc: 'plugin/（48,105 L）打包为 assets/helper.zlib 随 App 携带并可按需安装至远端主机以提供 Usage 与状态上报；relay/（1,413 L）为 iOS APNs 端到端加密推送中继（Android 暂不使用）。',
+      symbols: ['helper.zlib', 'pack-helper.py', 'relay/src/worker.js', 'heeler.pair'],
+      links: 'Host Helper 由 HostHelper.kt / BridgeHostHelper.swift 管理安装、修复、开启 linger 与卸载。'
+    }
+  };
+
+  const insTag = document.getElementById('insTag');
+  const insTitle = document.getElementById('insTitle');
+  const insPath = document.getElementById('insPath');
+  const insFiles = document.getElementById('insFiles');
+  const insLines = document.getElementById('insLines');
+  const insDesc = document.getElementById('insDesc');
+  const insSymbols = document.getElementById('insSymbols');
+  const insLinks = document.getElementById('insLinks');
+
+  const nodeEls = Array.from(document.querySelectorAll('.arch-node'));
+  function selectNode(id) {
+    const d = nodes[id];
+    if (!d) return;
+    nodeEls.forEach(el => {
+      const match = el.dataset.id === id;
+      el.classList.toggle('selected', match);
+      el.classList.toggle('dimmed', !match);
+    });
+    insTag.textContent = d.tag;
+    insTag.style.background = d.bg;
+    insTag.style.color = d.color;
+    insTitle.textContent = d.title;
+    insPath.textContent = d.path;
+    insFiles.textContent = d.files;
+    insLines.textContent = d.lines;
+    insDesc.textContent = d.desc;
+    insSymbols.innerHTML = d.symbols.map(s => `<span class="chip mono">${s}</span>`).join('');
+    insLinks.textContent = d.links;
+  }
+  nodeEls.forEach(el => el.addEventListener('click', () => selectNode(el.dataset.id)));
+  selectNode('compose-ui');
+
+  // Flow tabs
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const panels = document.querySelectorAll('.flow-panel');
+  tabBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.flow;
+      tabBtns.forEach(b => b.classList.toggle('active', b === btn));
+      panels.forEach(p => p.classList.toggle('active', p.id === `flow-${target}`));
+    });
+  });
+
+  // Bridge Protocol Explorer data (exact verified commands & events)
+  const protoRows = [
+    { cat: 'app', ns: 'app / network / state / device', dir: 'K → S', items: 'app.foreground, app.background, network.path, state.resync, device.publicKey', src: 'HeelerBridge.swift' },
+    { cat: 'app', ns: 'ready / fatal / reply / warning', dir: 'S → K', items: 'ready, fatal, reply, warning (settingsNotPersisted)', src: 'HeelerBridge.swift / AppState.kt' },
+    { cat: 'host', ns: 'host.*', dir: 'K → S', items: 'host.listVisible, host.removal, host.remove, host.retry, host.seen, host.setupGuide, host.sort', src: 'BridgeHosts.swift' },
+    { cat: 'host', ns: 'hosts (snapshot)', dir: 'S → K', items: 'hosts, machines, sort (CPU/内存/磁盘 metrics、server chips)', src: 'BridgeHosts.swift' },
+    { cat: 'host', ns: 'onboarding.*', dir: 'K → S', items: 'back, choosePeer, close, connect, decline, dismissAlert, findLocal, finish, replaceKey, retryKey, scanAgain, set, setRoute, toggle, trust', src: 'BridgeNewHost.swift' },
+    { cat: 'host', ns: 'onboarding (snapshot)', dir: 'S → K', items: 'Add Host 三步向导快照（Connect / Trust / Servers）', src: 'BridgeNewHost.swift' },
+    { cat: 'host', ns: 'hostDetail.*', dir: 'K → S', items: 'addSavedMachine, cancelScan, dismissAlert, nameCheck, reconnect, remove, scan, serverOff, serverOn, stopConnecting, trust, trustNewKey', src: 'BridgeHostDetail.swift' },
+    { cat: 'host', ns: 'hostDetail (snapshot)', dir: 'S → K', items: 'Host 详情页完整文案、Servers、Routes、KeyReplacement', src: 'BridgeHostDetail.swift' },
+    { cat: 'host', ns: 'hostForm.*', dir: 'K → S', items: 'choosePeer, close, deleteRoute, discardNewRoute, dismissAlert, editRoutes, findLocal, moveRoute, newRoute, replaceKey, retryKey, save, saveNewRoute, set, setRoute', src: 'BridgeHostForm.swift' },
+    { cat: 'host', ns: 'hostForm (snapshot)', dir: 'S → K', items: 'Edit Host 表单与多路由编辑快照', src: 'BridgeHostForm.swift' },
+    { cat: 'host', ns: 'server.*', dir: 'K → S', items: 'cancelChecks, close, dismissAlert, pluginAction, runChecks, selectSession, start, trust, trustNewKey', src: 'BridgeServerPage.swift' },
+    { cat: 'host', ns: 'serverPage (snapshot)', dir: 'S → K', items: 'Server 独立详情页、检查项与插件状态快照', src: 'BridgeServerPage.swift' },
+    { cat: 'host', ns: 'localNetwork / bonjour', dir: '双向', items: 'K→S: bonjour.failed/found/resolved/waiting, localNetwork.close/pick/retry; S→K: bonjour, bonjourResolve, localNetwork', src: 'BridgeLocalNetwork.swift' },
+    { cat: 'agent', ns: 'agent.*', dir: 'K → S', items: 'agent.close, agent.pin, agent.rename', src: 'BridgeAgentDetail.swift' },
+    { cat: 'agent', ns: 'list.*', dir: 'K → S', items: 'clearHosts, clearStatuses, mode, search, toggleHost, toggleSection, toggleStatus (支持 list="terminals")', src: 'BridgeAgentList / BridgeTerminalList' },
+    { cat: 'agent', ns: 'console / agentList', dir: 'S → K', items: 'console (hosts/terminalWorkspaces/switcher), agentList', src: 'BridgeConsole / BridgeAgentList' },
+    { cat: 'agent', ns: 'newAgent.*', dir: 'K → S', items: 'newAgent.close, newAgent.detect, newAgent.open, newAgent.set, newAgent.start (+ newAgent 快照)', src: 'BridgeNewAgent.swift' },
+    { cat: 'agent', ns: 'chat.*', dir: 'K → S', items: 'chat.act, chat.choose, chat.close, chat.dismiss, chat.loadOlder, chat.loadOutput, chat.open, chat.send, chat.submitForm', src: 'BridgeChats / BridgeBlocked' },
+    { cat: 'agent', ns: 'chat (snapshot)', dir: 'S → K', items: '会话时间线、Markdown styled runs、blocked 审批卡片/表单', src: 'BridgeChats / BridgeTimeline' },
+    { cat: 'terminal', ns: 'terminal.*', dir: 'K → S', items: 'terminal.close, closePane, closeRow, new, open, renameTab, retry (+ terminal 快照)', src: 'BridgeTerminals.swift' },
+    { cat: 'terminal', ns: 'newTerminal.*', dir: 'K → S', items: 'newTerminal.close, newTerminal.create, newTerminal.open, newTerminal.set (+ newTerminal 快照)', src: 'BridgeNewTerminal.swift' },
+    { cat: 'terminal', ns: 'terminalList (snapshot)', dir: 'S → K', items: 'By Workspace / By Host 终端列表快照', src: 'BridgeTerminalList.swift' },
+    { cat: 'usage', ns: 'usage.*', dir: 'K → S', items: 'usage.metric, usage.open, usage.range, usage.refresh, usage.scope, usage.setChoice (+ usage 快照)', src: 'BridgeUsage.swift' },
+    { cat: 'overlay', ns: 'overlay.*', dir: 'K → S', items: 'add, cancelConnect, connect, disconnect, refresh, remove, signIn, signOut, update (+ overlays 快照)', src: 'BridgeOverlays.swift' },
+    { cat: 'overlay', ns: 'overlayPeers.*', dir: 'K → S', items: 'close, pick, query, retry, stop, style (+ overlayPeers 快照)', src: 'BridgeOverlayPeers.swift' },
+    { cat: 'overlay', ns: 'helper.*', dir: 'K → S', items: 'helper.install, helper.linger, helper.remove (+ hostHelper 快照)', src: 'BridgeHostHelper.swift' },
+    { cat: 'overlay', ns: 'updates.*', dir: 'K → S', items: 'updates.close, updates.open, updates.update, updates.updateAll (+ hostUpdates 快照)', src: 'BridgeHostUpdates.swift' }
+  ];
+
+  let activeCat = 'all';
+  const protoBody = document.getElementById('protoBody');
+  const protoSearch = document.getElementById('protoSearch');
+  const filterPills = document.querySelectorAll('.filter-pill');
+
+  function renderProto() {
+    const q = protoSearch.value.trim().toLowerCase();
+    const filtered = protoRows.filter(r => {
+      if (activeCat !== 'all' && r.cat !== activeCat) return false;
+      if (!q) return true;
+      return (r.ns + ' ' + r.items + ' ' + r.src + ' ' + r.dir).toLowerCase().includes(q);
+    });
+    if (!filtered.length) {
+      protoBody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--text-dim);padding:20px;">未匹配到相关命令或快照</td></tr>';
+      return;
+    }
+    protoBody.innerHTML = filtered.map(r => `
+      <tr>
+        <td class="mono" style="font-weight:600;">${r.ns}</td>
+        <td><span class="pill" style="padding:2px 8px;">${r.dir}</span></td>
+        <td class="mono" style="font-size:11.5px;color:var(--text-muted);">${r.items}</td>
+        <td class="mono" style="font-size:11.5px;color:var(--text-dim);">${r.src}</td>
+      </tr>
+    `).join('');
+  }
+  filterPills.forEach(pill => {
+    pill.addEventListener('click', () => {
+      activeCat = pill.dataset.cat;
+      filterPills.forEach(p => p.classList.toggle('active', p === pill));
+      renderProto();
+    });
+  });
+  protoSearch.addEventListener('input', renderProto);
+  renderProto();
+
+  // Active TOC highlight on scroll
+  const tocLinks = Array.from(document.querySelectorAll('#toc a'));
+  const sections = tocLinks.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  const observer = new IntersectionObserver(entries => {
+    const visible = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+    if (visible.length) {
+      const id = '#' + visible[0].target.id;
+      tocLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === id));
+    }
+  }, { rootMargin: '-20% 0px -65% 0px' });
+  sections.forEach(s => observer.observe(s));
+})();
+</script>
+</body>
+</html>

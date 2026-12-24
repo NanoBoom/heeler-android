@@ -46,3 +46,4 @@ __pycache__/
 
 # Lefthook per-developer overrides
 lefthook-local.yml
+.env

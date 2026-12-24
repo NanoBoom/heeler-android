@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "agents/dev__builder.toml",
+      "plugin": "dev",
+      "kind": "agents"
+    },
+    {
+      "path": "agents/dev__critic.toml",
+      "plugin": "dev",
+      "kind": "agents"
+    },
+    {
+      "path": "agents/dev__verifier.toml",
+      "plugin": "dev",
+      "kind": "agents"
+    }
+  ]
+}

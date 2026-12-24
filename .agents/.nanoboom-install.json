@@ -1,0 +1,99 @@
+{
+  "entries": [
+    {
+      "path": "agents/dev__builder.md",
+      "plugin": "dev",
+      "kind": "agents"
+    },
+    {
+      "path": "agents/dev__critic.md",
+      "plugin": "dev",
+      "kind": "agents"
+    },
+    {
+      "path": "agents/dev__verifier.md",
+      "plugin": "dev",
+      "kind": "agents"
+    },
+    {
+      "path": "skills/bro",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/correct",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/create-verification-skill",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/dev-orchestrator",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/grilling",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/handoff",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/improve-codebase-architecture",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/in-your-own-words",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/no-prose",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/reframe",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/retro",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/sharpen",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/tdd",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/to-spec",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/to-tickets",
+      "plugin": "dev",
+      "kind": "skills"
+    },
+    {
+      "path": "skills/wishful-empirical",
+      "plugin": "dev",
+      "kind": "skills"
+    }
+  ]
+}
