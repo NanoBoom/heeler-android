@@ -1,6 +1,7 @@
 package dev.heeler.android
 
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,6 +26,11 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         AppState.syncLocaleIfNeeded(this)
         AppState.send("app.foreground")
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        AppState.syncLocaleIfNeeded(this)
     }
 
     override fun onStop() {

@@ -101,8 +101,9 @@ object AppLocale {
 
     /**
      * Persists [language] if different from the current selection.
-     * Returns `true` when the selection changed; on API 33+, the system
-     * recreates the Activity automatically.
+     * Returns `true` when the selection changed; on API 33+, `LocaleManager`
+     * delivers a configuration change handled in-place by `MainActivity`
+     * without Window recreation, while API 28–32 uses [requiresManualRecreate].
      */
     fun applySelection(context: Context, language: AppLanguage): Boolean {
         if (selectedLanguage(context) == language) return false
