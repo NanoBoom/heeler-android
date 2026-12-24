@@ -20,6 +20,7 @@ package final class ChatTimelineModel {
         let isReady: Bool
     }
 
+    package let parsesMarkdownBlocks: Bool
     @ObservationIgnored private var builder: ChatRowBuilder
     @ObservationIgnored private var waiting: Request?
     @ObservationIgnored private var worker: Task<Void, Never>?
@@ -33,8 +34,9 @@ package final class ChatTimelineModel {
     @ObservationIgnored package private(set) var measuredHeights: [ChatRowID: ChatMeasuredHeight] = [:]
     @ObservationIgnored package private(set) var measuredConversationGeneration: Int?
 
-    package init() {
-        let builder = ChatRowBuilder()
+    package init(parsesMarkdownBlocks: Bool = true) {
+        self.parsesMarkdownBlocks = parsesMarkdownBlocks
+        let builder = ChatRowBuilder(parsesMarkdownBlocks: parsesMarkdownBlocks)
         self.builder = builder
         state = ChatTimelineState(rowBuilderEpoch: builder.epoch)
     }
@@ -122,7 +124,7 @@ package final class ChatTimelineModel {
         latestRequest = nil
         measuredHeights.removeAll()
         measuredConversationGeneration = nil
-        let builder = ChatRowBuilder()
+        let builder = ChatRowBuilder(parsesMarkdownBlocks: parsesMarkdownBlocks)
         self.builder = builder
         state = ChatTimelineState(rowBuilderEpoch: builder.epoch)
     }

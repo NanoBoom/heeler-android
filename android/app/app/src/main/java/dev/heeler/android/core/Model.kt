@@ -362,6 +362,8 @@ data class Message(
     val id: String, val role: Role, val text: String, val blocks: List<Block>, val tool: Tool?,
     val user: UserInfo? = null, val durationMs: Int? = null, val plan: PlanInfo? = null,
     val questions: List<Question> = emptyList(), val notice: NoticeInfo? = null, val divider: DividerInfo? = null,
+    /** Raw Markdown source parsed on Android off the main thread (`assistant`, `plan`). */
+    val markdown: String? = null,
 )
 
 /** One row of the timeline as iOS folds it, every header open; [parent] is the header that hides it when closed. */
@@ -400,6 +402,7 @@ data class Blocked(
 data class CardPiece(
     val kind: String, val text: String?, val command: Boolean, val lines: List<String>, val marks: Boolean,
     val blocks: List<Block>, val progress: String?, val review: List<Pair<String, String>>,
+    val markdown: String? = null,
 )
 
 /** `decision`, `list`, `check` or `previews` (BRIDGE.md). */
@@ -434,6 +437,7 @@ data class ChatState(
     val permissionMode: String?,
     val permissionTitle: String?,
     val hasOlder: Boolean,
+    val isFromCache: Boolean = false,
     val rows: List<TimelineRow>,
     val messages: List<Message>,
     /** What an open tool row says while its output was never read. */
@@ -789,6 +793,7 @@ object Parse {
                 p.optString("kind"), p.str("text"), p.optBoolean("command"), p.optJSONArray("lines").strings(),
                 p.optBoolean("marks"), p.optJSONArray("blocks").items(::block), p.str("progress"),
                 p.optJSONArray("review").items { it.optString("question") to it.optString("answer") },
+                markdown = p.str("markdown"),
             )
         },
         choices = b.obj("choices")?.let {
@@ -827,6 +832,7 @@ object Parse {
         permissionMode = o.str("permissionMode"),
         permissionTitle = o.str("permissionTitle"),
         hasOlder = o.optBoolean("hasOlder"),
+        isFromCache = o.optBoolean("isFromCache", false),
         messages = o.optJSONArray("messages").items { m ->
             Message(
                 id = m.optString("id"),
@@ -850,6 +856,7 @@ object Parse {
                     )
                 },
                 divider = m.obj("divider")?.let { DividerInfo(it.optString("kind"), it.str("detail")) },
+                markdown = m.str("markdown"),
             )
         },
         rows = o.optJSONArray("rows").items { r ->

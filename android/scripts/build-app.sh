@@ -15,9 +15,7 @@ if [ "${SKIP_JNI:-0}" != 1 ] && [ -x "$ANDROID_DIR/scripts/build-jni.sh" ]; then
   "$ANDROID_DIR/scripts/build-jni.sh"
 fi
 export JAVA_HOME="$JDK" GRADLE_USER_HOME="$WORK/gradle-home"
-printf 'sdk.dir=%s\n' "$WORK/android-sdk" >"$ANDROID_DIR/app/local.properties"
-# Google's build-tools zip unpacks as android-15; AGP looks for its version.
-[ -e "$WORK/android-sdk/build-tools/35.0.0" ] || ln -s android-15 "$WORK/android-sdk/build-tools/35.0.0"
+printf 'sdk.dir=%s\n' "$ANDROID_SDK" >"$ANDROID_DIR/app/local.properties"
 [ -f "$WORK/jniLibs/arm64-v8a/libheelerandroid.so" ] ||
   { echo "no $WORK/jniLibs/arm64-v8a/libheelerandroid.so; run build-jni.sh" >&2; exit 1; }
 # The Host Helper's files, packed as the iOS app packs them.

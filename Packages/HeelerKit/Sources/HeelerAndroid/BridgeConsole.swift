@@ -24,7 +24,7 @@ extension HeelerBridge {
             let card = presentations[agent.id]
             return .init(title: card?.headline ?? "", namesAgent: card?.cardNamesAgent ?? false)
         }
-        let hosts = core.hostStore.hosts.filter { $0.serverKind.isConfirmed }.map { host in
+        let hosts = core.hostStore.hosts.filter { HeelerBridge.isSupportedHost($0) }.map { host in
             ConsoleHost(
                 hostId: host.id.uuidString,
                 latency: HostTelemetryPresentation(

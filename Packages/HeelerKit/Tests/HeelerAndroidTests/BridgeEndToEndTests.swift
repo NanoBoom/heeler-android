@@ -196,7 +196,9 @@ struct BridgeEndToEndTests {
         }
         #expect(try await check(host.backend.serverKind, "")["footer"] as? String == "This server is already on.")
         #expect(try await check("herdrTUI", "no spaces")["refused"] as? Bool == true)
-        let free = try await check("tmux", "work")
+        #expect(try await check("tmux", "work")["refused"] as? Bool == true)
+        #expect(try await check("rex", "")["refused"] as? Bool == true)
+        let free = try await check("herdrCore", "work")
         #expect(free["refused"] as? Bool == false)
         #expect((free["footer"] as? String)?.contains("Scan Again") == true)
 
@@ -207,12 +209,12 @@ struct BridgeEndToEndTests {
         #expect(scanned[path: "page", "servers", "action", "title"] as? String == "Scan Again")
 
         let guide = try await bridge.call("host.setupGuide")
-        #expect(guide.objects("pages").count == 12)
-        let tmux = try #require(guide.objects("pages").first { $0["backend"] as? String == "tmux" && $0["platform"] as? String == "linux" })
-        #expect(tmux["title"] as? String == "Set Up Tmux")
-        #expect(tmux.objects("steps").map { $0["title"] as? String } == ["Install and Start Tmux", "Scan Again"])
-        let windows = try #require(guide.objects("pages").first { $0["backend"] as? String == "tmux" && $0["platform"] as? String == "windows" })
-        #expect(windows[path: "unsupported", "title"] as? String == "Tmux is not supported on native Windows")
+        #expect(guide.objects("pages").count == 3)
+        let core = try #require(guide.objects("pages").first { $0["backend"] as? String == "herdrCore" && $0["platform"] as? String == "linux" })
+        #expect(core["title"] as? String == "Set Up Herdr Core")
+        #expect(core.objects("steps").map { $0["title"] as? String } == ["Install and Start Herdr Core", "Scan Again"])
+        let windows = try #require(guide.objects("pages").first { $0["backend"] as? String == "herdrCore" && $0["platform"] as? String == "windows" })
+        #expect(windows[path: "unsupported"] == nil)
 
         // The test hosts save no herdr machines: Add has nothing to read.
         let saved = try await bridge.reply("hostDetail.addSavedMachine", ["machine": "none"])
@@ -895,7 +897,8 @@ struct BridgeEndToEndTests {
         #expect(messages.contains { $0["role"] as? String == "user" && $0["text"] as? String == "Use the Bash tool to run: echo heeler-probe" })
         let tool = try #require(messages.first { $0["role"] as? String == "tool" })
         #expect(tool[path: "tool", "name"] as? String == "Bash")
-        #expect(messages.contains { $0["role"] as? String == "assistant" && !($0.objects("blocks").isEmpty) })
+        #expect(messages.contains { $0["role"] as? String == "assistant" && !($0["markdown"] as? String ?? "").isEmpty && $0["blocks"] == nil })
+        #expect(first["isFromCache"] is Bool)
         // Each row with text carries what Copy and Select Text take; the
         // prompt selects in place, a call offers Copy and Select Text.
         let rows = first.objects("rows")
@@ -996,7 +999,7 @@ struct BridgeEndToEndTests {
 
         // A plan: its Markdown, approved by the decision's lead.
         let plan = try await card(after: "plan") { $0["kind"] as? String == "claudePlan" }
-        #expect(plan.objects("content").contains { $0["kind"] as? String == "plan" && !$0.objects("blocks").isEmpty })
+        #expect(plan.objects("content").contains { $0["kind"] as? String == "plan" && !($0["markdown"] as? String ?? "").isEmpty && $0["blocks"] == nil })
         #expect(plan[path: "entry", "kind"] as? String == "planFeedback")
         let lead = try #require(plan[path: "choices", "lead"] as? Int)
         try await bridge.call("chat.act", ["chat": chat, "action": "choose", "ordinal": lead])
@@ -1012,9 +1015,10 @@ struct BridgeEndToEndTests {
             snapshot.objects("messages").contains { ($0["text"] as? String)?.contains("That is all.") == true }
         }
         let notes = try #require(markdown.objects("messages").last { ($0["text"] as? String)?.contains("That is all.") == true })
-        let runs = notes.objects("blocks").flatMap { $0.objects("runs") }
-        #expect(runs.contains { $0["text"] as? String == "bold claim" && $0["styles"] as? [String] == ["strong"] })
-        #expect(notes.objects("blocks").contains { $0["kind"] as? String == "table" && $0["table"] is [String: Any] })
+        let md = try #require(notes["markdown"] as? String)
+        #expect(md.contains("**bold claim**"))
+        #expect(md.contains("|"))
+        #expect(notes["blocks"] == nil)
 
         try await bridge.call("chat.send", ["chat": chat, "text": "tools"])
         let tools = try await bridge.latest("chat") { snapshot in

@@ -8,7 +8,7 @@ import HeelerDomain
 extension HeelerBridge {
     func terminalListSnapshot(_ core: Core) -> Data {
         let console = core.console, store = core.terminalList
-        let hosts = core.hostStore.hosts.filter(\.serverKind.isConfirmed)
+        let hosts = HeelerBridge.supportedHosts(core.hostStore.hosts)
         let machines = HostMachine.grouped(hosts)
         let hostFilter = core.agentList.hostFilter
         let query = core.queries.terminals.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -62,7 +62,7 @@ extension HeelerBridge {
             if let workspaceID = arguments.workspaceId {
                 store.toggleCollapsed(TerminalWorkspaceGroup.ID(hostID: hostID, workspaceID: workspaceID))
             } else {
-                let machine = HostMachine.grouped(core.hostStore.hosts.filter(\.serverKind.isConfirmed)).first { $0.contains(hostID) }
+                let machine = HostMachine.grouped(HeelerBridge.supportedHosts(core.hostStore.hosts)).first { $0.contains(hostID) }
                 store.toggleCollapsed(machine?.servers.map(\.id) ?? [hostID])
             }
         default:

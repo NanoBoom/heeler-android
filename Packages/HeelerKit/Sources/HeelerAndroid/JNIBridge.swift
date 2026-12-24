@@ -17,6 +17,7 @@ private struct Listener: @unchecked Sendable {
     let object: jobject
     let onEvent: jmethodID
     let onTerminalOutput: jmethodID
+    let onChatDelta: jmethodID
 }
 
 @MainActor private var bridge: HeelerBridge?
@@ -39,13 +40,15 @@ public func heelerCoreStart(
         let global = functions.NewGlobalRef(env, kotlinListener),
         let type = functions.GetObjectClass(env, kotlinListener),
         let onEvent = functions.GetMethodID(env, type, "onEvent", "(Ljava/lang/String;)V"),
-        let onTerminalOutput = functions.GetMethodID(env, type, "onTerminalOutput", "(I[B)V")
+        let onTerminalOutput = functions.GetMethodID(env, type, "onTerminalOutput", "(I[B)V"),
+        let onChatDelta = functions.GetMethodID(env, type, "onChatDelta", "(I[B)V")
     else {
         clearException(env)
         return -11
     }
     functions.DeleteLocalRef(env, type)
-    let installed = Listener(vm: vm, object: global, onEvent: onEvent, onTerminalOutput: onTerminalOutput)
+    let installed = Listener(
+        vm: vm, object: global, onEvent: onEvent, onTerminalOutput: onTerminalOutput, onChatDelta: onChatDelta)
     let configuration = string(env, config)
     DispatchQueue.main.async {
         MainActor.assumeIsolated {
@@ -130,6 +133,15 @@ public func heelerCoreTerminalResize(
         }
         var arguments = [jvalue(i: jint(id)), jvalue(l: array)]
         functions.CallVoidMethodA(env, listener.object, listener.onTerminalOutput, &arguments)
+        functions.DeleteLocalRef(env, array)
+    case .chatDelta(let id, let data):
+        guard let array = functions.NewByteArray(env, jsize(data.count)) else { return clearException(env) }
+        data.withUnsafeBytes { buffer in
+            guard let base = buffer.baseAddress else { return }
+            functions.SetByteArrayRegion(env, array, 0, jsize(data.count), base.assumingMemoryBound(to: jbyte.self))
+        }
+        var arguments = [jvalue(i: jint(id)), jvalue(l: array)]
+        functions.CallVoidMethodA(env, listener.object, listener.onChatDelta, &arguments)
         functions.DeleteLocalRef(env, array)
     }
     clearException(env)

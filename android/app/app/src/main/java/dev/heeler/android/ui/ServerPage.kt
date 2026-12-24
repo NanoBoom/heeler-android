@@ -46,8 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import dev.heeler.android.core.AppState
-import dev.heeler.android.core.HooksRoot
-import dev.heeler.android.core.HooksSection
 import dev.heeler.android.core.HostHelpers
 import dev.heeler.android.core.PluginNotice
 import dev.heeler.android.core.PluginRow
@@ -120,17 +118,6 @@ fun ServerScreen(hostId: String, nav: NavHostController, onBack: () -> Unit, ope
             }
         }
         Preflight(page.preflight)
-        page.rex?.let { rex ->
-            IosSection(rex.header) {
-                rex.rows.forEach { line ->
-                    if (line.value != null) {
-                        valueRow(line.text, line.value)
-                    } else {
-                        row { IosRowFrame { Text(line.text, style = IosType.body, color = if (line.secondary) LocalIos.current.secondaryLabel else LocalIos.current.label) } }
-                    }
-                }
-            }
-        }
         page.start.forEach { start -> Start(start) { confirmingStart = start } }
         page.environment?.let { environment ->
             IosSection(environment.header, environment.footer) {
@@ -144,7 +131,6 @@ fun ServerScreen(hostId: String, nav: NavHostController, onBack: () -> Unit, ope
                 }
             }
         }
-        page.hooks?.let { Hooks(it) }
         page.usage?.let { usage ->
             Usage(usage) {
                 AppState.send("usage.scope", JSONObject().put("hostId", hostId))
@@ -293,90 +279,6 @@ private fun Start(start: StartSection, onStart: () -> Unit) {
                     SelectionContainer {
                         Text(start.command, style = IosType.callout, fontFamily = FontFamily.Monospace, color = ios.label, modifier = Modifier.testTag("server.${start.id}Start.command"))
                     }
-                }
-            }
-        }
-    }
-}
-
-/** ClaudeCodeHooksSection: each configuration root, and the change that adds or removes the hooks before it is written. */
-@Composable
-private fun Hooks(hooks: HooksSection) {
-    val ios = LocalIos.current
-    IosSection(hooks.header, hooks.footer) {
-        if (hooks.loading) {
-            row { Box(Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ios.secondaryLabel) } }
-        }
-        hooks.failure?.let { failure ->
-            row { Text(failure, style = IosType.footnote, color = ios.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("server.hooks.failure")) }
-            buttonRow(hooks.tryAgain, tag = "server.hooks.tryAgain") { AppState.send("server.hooks.load") }
-        }
-        hooks.roots.forEach { root -> row { HooksRootRow(root) } }
-        hooks.accountsUnreadable?.let { row { Text(it, style = IosType.footnote, color = ios.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) } }
-    }
-}
-
-@Composable
-private fun HooksRootRow(root: HooksRoot) {
-    val ios = LocalIos.current
-    fun send(command: String, adding: Boolean? = null) =
-        AppState.send(command, JSONObject().put("root", root.id).also { if (adding != null) it.put("adding", adding) })
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).testTag("server.hooks.root"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(root.title, style = IosType.body, color = ios.label)
-                Text(root.path, style = IosType.footnote, fontFamily = FontFamily.Monospace, color = ios.secondaryLabel)
-            }
-            root.status?.let { Text(it, style = IosType.body, color = ios.secondaryLabel, modifier = Modifier.testTag("server.hooks.status")) }
-        }
-        when (root.state) {
-            "busy" -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ios.secondaryLabel)
-            "read" -> Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                root.add?.let { HookButton(it, ios.accent, "server.hooks.add") { send("server.hooks.review", adding = true) } }
-                root.remove?.let { HookButton(it, ios.red, "server.hooks.remove") { send("server.hooks.review", adding = false) } }
-            }
-            "review" -> {
-                root.changePath?.let { path -> ChangeLines(path, root.lines.map { Triple(it.added, it.text, it.noNewline) }) }
-                root.folderPath?.let { path -> ChangeLines(path, root.folderFiles.map { Triple(true, it, null) }) }
-                Row {
-                    root.apply?.let { HookButton(it, ios.accent, "server.hooks.apply") { send("server.hooks.accept") } }
-                    Spacer(Modifier.weight(1f))
-                    root.cancel?.let { HookButton(it, ios.accent, "server.hooks.cancel", bold = true) { send("server.hooks.dismiss") } }
-                }
-            }
-            "message" -> {
-                root.message?.let { Text(it, style = IosType.footnote, color = ios.label, modifier = Modifier.testTag("server.hooks.failure")) }
-                root.ok?.let { HookButton(it, ios.accent, "server.hooks.ok") { send("server.hooks.dismiss") } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HookButton(title: String, tint: androidx.compose.ui.graphics.Color, tag: String, bold: Boolean = false, onClick: () -> Unit) {
-    Text(
-        title, style = IosType.body, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, color = tint,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).testTag(tag),
-    )
-}
-
-/** HarnessConfigChangeLines: the path, then each line as it goes away (red -) or comes (green +). */
-@Composable
-private fun ChangeLines(path: String, lines: List<Triple<Boolean, String, String?>>) {
-    val ios = LocalIos.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(path, style = IosType.footnote, fontFamily = FontFamily.Monospace, color = ios.secondaryLabel)
-        SelectionContainer {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                lines.forEach { (added, text, noNewline) ->
-                    Text(
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(color = if (added) ios.green else ios.red)) { append(if (added) "+ " else "- ") }
-                            append(text)
-                            noNewline?.let { withStyle(SpanStyle(color = ios.secondaryLabel)) { append(it) } }
-                        },
-                        style = IosType.footnote, fontFamily = FontFamily.Monospace, color = ios.label,
-                    )
                 }
             }
         }

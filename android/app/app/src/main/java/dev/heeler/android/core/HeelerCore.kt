@@ -9,6 +9,8 @@ interface HeelerListener {
     fun onEvent(json: String)
     /** Raw output of terminal [terminal]. Called on the main thread. */
     fun onTerminalOutput(terminal: Int, bytes: ByteArray)
+    /** Compact UTF-8 JSON delta for live streaming in chat [chat]. Called on the main thread. */
+    fun onChatDelta(chat: Int, bytes: ByteArray)
 }
 
 object HeelerCore {

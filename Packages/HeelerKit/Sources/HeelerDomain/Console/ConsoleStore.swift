@@ -697,6 +697,9 @@ package final class ConsoleStore {
     /// without Chat: not offered, not prefetched, and no reason to ask for
     /// its Host's platform.
     @ObservationIgnored private let chatAdapter: @Sendable (ChatProgram) -> ChatTranscriptAdapter?
+    /// Controls whether `AgentChatStore.timeline` parses Markdown blocks on Swift side.
+    /// Defaults to `true` for iOS; Android sets `false` and parses Markdown in Kotlin.
+    package var parsesTimelineMarkdownBlocks = true
     @ObservationIgnored private var chatStores: [ConsoleAgent.ID: AgentChatStore] = [:]
     @ObservationIgnored private var chatStoreRecency: [ConsoleAgent.ID: UInt64] = [:]
     @ObservationIgnored private var chatStoreAccessSequence: UInt64 = 0
@@ -2370,12 +2373,30 @@ package final class ConsoleStore {
         source.yieldBeforeBackgroundPublish = { [weak self] in
             await self?.yieldToActiveAgentListScroll()
         }
+        if let coreProjection = hostStates[hostID]?.projection as? HerdrCoreConsoleProjection {
+            let corePin = self.corePin(on: hostID)
+            source.liveStreamIO = ChatLiveStreamIO(
+                canOpen: { [weak coreProjection] in
+                    guard let coreProjection, coreProjection.admits(corePin),
+                        let record = coreProjection.terminalRecord(at: paneID)
+                    else { return false }
+                    return record.columns > 0 && record.rows > 0
+                },
+                open: { [weak coreProjection] in
+                    guard let coreProjection, coreProjection.admits(corePin),
+                        let record = coreProjection.terminalRecord(at: paneID),
+                        record.columns > 0, record.rows > 0
+                    else { throw TransportError.cancelled }
+                    let session = try await coreProjection.openChatViewer(at: paneID, as: .observe)
+                    return (session: session, columns: record.columns, rows: record.rows)
+                })
+        }
         let rawAgent =
             hostStates[hostID]?.projection.agentsByPane[paneID].map { applyingAgyAnnotationTitle(to: $0).agent }
             ?? agent.agent
         let store = AgentChatStore(
             agentID: agent.id, agent: rawAgent, program: program, source: source,
-            timing: chatTiming, now: chatNow)
+            timing: chatTiming, parsesMarkdownBlocks: parsesTimelineMarkdownBlocks, now: chatNow)
         let agentID = agent.id
         store.blocked.unsentAnswers = unsentText.text(of: agentID)
         store.blocked.onRecoverUnsentAnswer = { [weak self] text in

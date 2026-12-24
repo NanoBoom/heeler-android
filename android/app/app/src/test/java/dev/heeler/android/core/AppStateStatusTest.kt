@@ -154,7 +154,7 @@ class AppStateStatusTest {
                     machine = "m1",
                     name = "Host",
                     displayName = "Host",
-                    kind = "tmux",
+                    kind = "herdrCore",
                     sessionName = "main",
                     status = HostStatus(HostState.IDLE, null, null, keyIssue),
                 ),

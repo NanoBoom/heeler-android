@@ -198,4 +198,4 @@ internal fun AgentRow(agent: Agent) {
 const val NEW_TERMINAL = "new"
 
 /** Servers whose Hosts `terminal.new` can open a shell on (BRIDGE.md). */
-val NEW_TERMINAL_KINDS = setOf("tmux", "herdrTUI", "herdrCore")
+val NEW_TERMINAL_KINDS = setOf("herdrCore")

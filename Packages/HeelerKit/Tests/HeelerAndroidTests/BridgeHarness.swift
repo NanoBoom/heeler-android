@@ -54,7 +54,7 @@ struct TestHost {
     static let current: TestHost? = {
         let environment = ProcessInfo.processInfo.environment
         guard let address = environment["HEELER_ANDROID_TEST_HOST"], let key = environment["HEELER_ANDROID_TEST_HOST_KEY"],
-            let backend = Backend(rawValue: environment["HEELER_ANDROID_TEST_BACKEND"] ?? "tmux")
+            let backend = Backend(rawValue: environment["HEELER_ANDROID_TEST_BACKEND"] ?? "core")
         else { return nil }
         return TestHost(
             address: address, port: Int(environment["HEELER_ANDROID_TEST_PORT"] ?? "") ?? 22, hostKey: key, backend: backend,
@@ -70,6 +70,7 @@ final class BridgeHarness {
 
     private(set) var events: [JSON] = []
     private(set) var printed: [Int: Data] = [:]
+    private(set) var deltas: [Int: [JSON]] = [:]
     private var bridge: HeelerBridge?
     private var nextID = 1
 
@@ -110,6 +111,10 @@ final class BridgeHarness {
             events.append(object)
         case .terminalOutput(let terminal, let data):
             printed[terminal, default: Data()].append(data)
+        case .chatDelta(let chat, let data):
+            if let object = try? JSONSerialization.jsonObject(with: data) as? JSON {
+                deltas[chat, default: []].append(object)
+            }
         }
     }
 

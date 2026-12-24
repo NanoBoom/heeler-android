@@ -1,5 +1,13 @@
 package dev.heeler.android.ui
 
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -102,12 +110,16 @@ fun ChatSurface(
     hostId: String, paneId: String, onShowTerminal: () -> Unit,
     statusLine: @Composable (ChatState?) -> Unit = {},
     switcher: @Composable (keyboardUp: Boolean, toggleKeyboard: () -> Unit) -> Unit = { _, _ -> },
+    topOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val scope = rememberCoroutineScope()
     var number by remember { mutableStateOf<Int?>(null) }
     var openError by remember { mutableStateOf<String?>(null) }
     val chats by AppState.chats.collectAsState()
+    val chatStreams by AppState.chatStreams.collectAsState()
     val chat = number?.let { chats[it] }
+    val activeStream = number?.let { chatStreams[it] }
+    val hasActiveDraft = activeStream?.activeDraft != null
 
     DisposableEffect(hostId, paneId) {
         val job = scope.launch {
@@ -127,6 +139,7 @@ fun ChatSurface(
     }
 
     val ios = LocalIos.current
+    val hazeState = rememberHazeState()
     val composerFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -145,33 +158,37 @@ fun ChatSurface(
             }
         },
     )
-    Column(Modifier.fillMaxSize().background(ios.background)) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when {
-                openError != null -> EmptyState(stringResource(R.string.chat_unavailable), openError) {
-                    OutlinedButton(onClick = onShowTerminal) { Text(stringResource(R.string.agent_show_terminal)) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalHazeState provides hazeState) {
+        Box(Modifier.fillMaxSize().background(ios.background)) {
+            Box(Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+                when {
+                    openError != null -> EmptyState(stringResource(R.string.chat_unavailable), openError) {
+                        OutlinedButton(onClick = onShowTerminal) { Text(stringResource(R.string.agent_show_terminal)) }
+                    }
+                    chat == null || (chat.phase == ChatPhase.LOCATING && chat.rows.isEmpty() && !hasActiveDraft) -> Column(
+                        Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(24.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
+                        Spacer(Modifier.height(12.dp))
+                        Text(stringResource(R.string.chat_locating), style = IosType.subheadline, color = ios.secondaryLabel)
+                    }
+                    chat.phase == ChatPhase.UNAVAILABLE && chat.rows.isEmpty() && !hasActiveDraft -> EmptyState(chat.reason ?: stringResource(R.string.chat_unavailable), null) {
+                        OutlinedButton(onClick = onShowTerminal) { Text(stringResource(R.string.agent_show_terminal)) }
+                    }
+                    chat.rows.isEmpty() && chat.sending.isEmpty() && !hasActiveDraft ->
+                        EmptyState(stringResource(R.string.chat_no_messages_title), stringResource(R.string.chat_no_messages_message))
+                    else -> Timeline(chat, topOverlayPadding = topOverlayPadding, bottomOverlayPadding = 128.dp)
                 }
-                chat == null || (chat.phase == ChatPhase.LOCATING && chat.rows.isEmpty()) -> Column(
-                    Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    CircularProgressIndicator(Modifier.size(24.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
-                    Spacer(Modifier.height(12.dp))
-                    Text(stringResource(R.string.chat_locating), style = IosType.subheadline, color = ios.secondaryLabel)
-                }
-                chat.phase == ChatPhase.UNAVAILABLE && chat.rows.isEmpty() -> EmptyState(chat.reason ?: stringResource(R.string.chat_unavailable), null) {
-                    OutlinedButton(onClick = onShowTerminal) { Text(stringResource(R.string.agent_show_terminal)) }
-                }
-                chat.rows.isEmpty() && chat.sending.isEmpty() ->
-                    EmptyState(stringResource(R.string.chat_no_messages_title), stringResource(R.string.chat_no_messages_message))
-                else -> Timeline(chat)
             }
-        }
-        if (chat != null) {
-            val blocked = chat.blocked
-            // The bridge refuses chat.send until the conversation is found.
-            if (blocked != null) BlockedCard(chat.chat, blocked, chrome) else Composer(chat.chat, ready = chat.phase == ChatPhase.FOLLOWING, chrome, composerFocus)
-        } else {
-            ComposerCard(chrome = chrome) {}
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                if (chat != null) {
+                    val blocked = chat.blocked
+                    // The bridge refuses chat.send until the conversation is found.
+                    if (blocked != null) BlockedCard(chat.chat, blocked, chrome) else Composer(chat.chat, ready = chat.phase == ChatPhase.FOLLOWING, chrome, composerFocus)
+                } else {
+                    ComposerCard(chrome = chrome) {}
+                }
+            }
         }
     }
 }
@@ -183,11 +200,11 @@ class CardChrome(val top: @Composable () -> Unit, val bottom: @Composable () -> 
 @Composable
 fun ComposerCard(modifier: Modifier = Modifier, chrome: CardChrome? = null, content: @Composable ColumnScope.() -> Unit) {
     val ios = LocalIos.current
+    val shape = RoundedCornerShape(24.dp)
+    val glassFallback = ios.background.copy(alpha = 0.92f)
     Column(
         modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(ios.background).background(ios.label.copy(alpha = 0.04f))
-            .border(1.dp, ios.secondaryLabel.copy(alpha = 0.16f), RoundedCornerShape(24.dp)),
+            .liquidGlass(shape, glassFallback, ios.secondaryLabel.copy(alpha = 0.18f), LocalHazeState.current, blurRadius = 24.dp),
     ) {
         chrome?.let { Box(Modifier.padding(top = 10.dp)) { it.top() } }
         content()
@@ -198,10 +215,12 @@ fun ComposerCard(modifier: Modifier = Modifier, chrome: CardChrome? = null, cont
 @Composable
 private fun Composer(chat: Int, ready: Boolean, chrome: CardChrome, focus: FocusRequester) {
     val ios = LocalIos.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    var draft by remember { mutableStateOf("") }
+    val textState = rememberTextFieldState()
     var sending by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
+    val draft = textState.text.toString()
     val canSend = ready && draft.isNotBlank() && !sending
     ComposerCard(chrome = chrome) {
         failure?.let {
@@ -217,15 +236,15 @@ private fun Composer(chat: Int, ready: Boolean, chrome: CardChrome, focus: Focus
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
             Box(Modifier.weight(1f).heightIn(min = 44.dp).padding(vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
                 BasicTextField(
-                    draft, { draft = it },
+                    state = textState,
                     textStyle = IosType.body.copy(color = ios.label),
                     cursorBrush = SolidColor(ios.accent),
-                    maxLines = 6,
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("composer"),
-                    decorationBox = { field ->
+                    decorator = { innerTextField ->
                         Box {
-                            if (draft.isEmpty()) Text(stringResource(R.string.chat_composer_placeholder), style = IosType.body, color = ios.tertiaryLabel)
-                            field()
+                            if (textState.text.isEmpty()) Text(stringResource(R.string.chat_composer_placeholder), style = IosType.body, color = ios.tertiaryLabel)
+                            innerTextField()
                         }
                     },
                 )
@@ -233,16 +252,17 @@ private fun Composer(chat: Int, ready: Boolean, chrome: CardChrome, focus: Focus
             Spacer(Modifier.width(6.dp))
             Box(
                 Modifier.size(44.dp).clickable(enabled = canSend) {
-                    val text = draft
+                    val text = textState.text.toString()
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     sending = true
                     failure = null
-                    draft = ""
+                    textState.clearText()
                     scope.launch {
                         try {
                             AppState.request("chat.send", JSONObject().put("chat", chat).put("text", text))
                         } catch (error: BridgeException) {
                             failure = error.message
-                            if (draft.isEmpty()) draft = text
+                            if (textState.text.isEmpty()) textState.setTextAndPlaceCursorAtEnd(text)
                         } finally {
                             sending = false
                         }

@@ -20,8 +20,19 @@ MUSL_TRIPLE=aarch64-swift-linux-musl
 LINUX_IMAGE="${HEELER_LINUX_IMAGE:-heeler-swift-linux:$SWIFT_VERSION}"
 export ANDROID_NDK_HOME="$WORK/ndk/android-ndk-r30"
 NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64"
-BUILD_TOOLS="$WORK/android-sdk/build-tools/android-15"
-ANDROID_JAR="$WORK/android-sdk/platforms/android-35/android.jar"
+ANDROID_SDK="${HEELER_ANDROID_SDK:-$WORK/android-sdk}"
+if [ -d "$ANDROID_SDK/build-tools/36.0.0" ]; then
+  BUILD_TOOLS="$ANDROID_SDK/build-tools/36.0.0"
+elif [ -d "$ANDROID_SDK/build-tools" ]; then
+  BUILD_TOOLS="$(find "$ANDROID_SDK/build-tools" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) | sort -V | tail -1)"
+else
+  BUILD_TOOLS="$ANDROID_SDK/build-tools/36.0.0"
+fi
+if [ -f "$ANDROID_SDK/platforms/android-36/android.jar" ]; then
+  ANDROID_JAR="$ANDROID_SDK/platforms/android-36/android.jar"
+else
+  ANDROID_JAR="$ANDROID_SDK/platforms/android-35/android.jar"
+fi
 JDK="${HEELER_JDK:-/opt/homebrew/opt/openjdk@17}"
 mkdir -p "$WORK/logs"
 

@@ -64,6 +64,8 @@ package struct AgentChatSource: Sendable {
     /// Whether any Chat on this Host is currently visible on screen.
     package var hasVisibleChatOnHost: (@MainActor @Sendable () -> Bool)? = nil
     package var yieldBeforeBackgroundPublish: (@MainActor @Sendable () async -> Void)? = nil
+    /// Optional `herdr-core` `.observe` live PTY stream provider (nil on iOS / other backends).
+    package var liveStreamIO: ChatLiveStreamIO? = nil
 
     package init(
         hostID: Host.ID,
@@ -93,7 +95,8 @@ package struct AgentChatSource: Sendable {
         onWillPerformVisibleRead: (@MainActor @Sendable () -> Void)? = nil,
         yieldToVisibleChat: (@MainActor @Sendable () async -> Void)? = nil,
         hasVisibleChatOnHost: (@MainActor @Sendable () -> Bool)? = nil,
-        yieldBeforeBackgroundPublish: (@MainActor @Sendable () async -> Void)? = nil
+        yieldBeforeBackgroundPublish: (@MainActor @Sendable () async -> Void)? = nil,
+        liveStreamIO: ChatLiveStreamIO? = nil
     ) {
         self.hostID = hostID
         self.socketLocation = socketLocation
@@ -123,6 +126,7 @@ package struct AgentChatSource: Sendable {
         self.yieldToVisibleChat = yieldToVisibleChat
         self.hasVisibleChatOnHost = hasVisibleChatOnHost
         self.yieldBeforeBackgroundPublish = yieldBeforeBackgroundPublish
+        self.liveStreamIO = liveStreamIO
     }
 }
 
@@ -416,7 +420,10 @@ package final class AgentChatStore {
     package let program: ChatProgram
     /// Built timeline rows, Markdown memos, and measured row heights kept
     /// across surface mounts while this Agent's Chat store lives.
-    package let timeline = ChatTimelineModel()
+    package let timeline: ChatTimelineModel
+    /// Optional callback for compact live draft deltas emitted on `herdr-core`.
+    @ObservationIgnored package var onLiveDelta: (@MainActor (ChatLiveDelta) -> Void)?
+    @ObservationIgnored private var liveDraftController: HerdrCoreLiveDraftController?
     /// Pre-parsed Swarm Board Markdown memos and measured card heights kept
     /// across Swarm tab switches and sheet presentations.
     package let swarmBoard = ChatSwarmBoardModel()
@@ -1081,12 +1088,14 @@ package final class AgentChatStore {
         program: ChatProgram,
         source: AgentChatSource,
         timing: Timing = Timing(),
+        parsesMarkdownBlocks: Bool = true,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.agentID = agentID
         self.agent = agent
         self.program = program
         self.source = source
+        self.timeline = ChatTimelineModel(parsesMarkdownBlocks: parsesMarkdownBlocks)
         self.processIdentityCache = ProcessIdentityCache(serverInstance: source.coreScope)
         let keptFiles = source.fileCache.map {
             ChatImagePreviewReader.Kept(cache: $0, hostID: source.hostID, opener: agent.terminalID)
@@ -1106,6 +1115,13 @@ package final class AgentChatStore {
         conversation = ChatConversationSnapshot()
         blocked = BlockedCardStore(program: program, io: source.screen)
         sideNote = SideNote.isDrawn(by: program) ? SideNoteStore(io: source.screen, program: program) : nil
+        if let liveStreamIO = source.liveStreamIO {
+            liveDraftController = HerdrCoreLiveDraftController(
+                program: program,
+                io: liveStreamIO,
+                onWake: { [weak self] in self?.wakeForLiveActivity() },
+                onDelta: { [weak self] delta in self?.onLiveDelta?(delta) })
+        }
         if source.requiresIndependentInputSession, !program.pinsComposerToSession {
             blocked.captureSessionCheck = { [weak self] in
                 guard let self else { return nil }
@@ -1209,6 +1225,21 @@ package final class AgentChatStore {
         startLoop()
         blocked.show()
         sideNote?.show()
+        updateLiveDraftConditions()
+    }
+
+    /// Wakes the polling loop immediately when `.observe` detects PTY output activity (Step 1a).
+    package func wakeForLiveActivity() {
+        guard isVisible, isHostConnected, !hasEnded else { return }
+        wake()
+    }
+
+    private func updateLiveDraftConditions() {
+        liveDraftController?.updateConditions(
+            isVisible: isVisible,
+            isHostConnected: isHostConnected,
+            isWorking: agent.status == .working,
+            isBlocked: blocked.content != .none)
     }
 
     /// A Chat view left the screen. The last one out stops reading, saving
@@ -1224,6 +1255,7 @@ package final class AgentChatStore {
         startLoop(afterPause: true)
         blocked.hide()
         sideNote?.hide()
+        updateLiveDraftConditions()
     }
 
     /// The Chat views on screen, for a store that takes this one's place.
@@ -1273,6 +1305,8 @@ package final class AgentChatStore {
         swarmBoard.reset()
         blocked.end()
         sideNote?.end()
+        liveDraftController?.stop(emitClear: true)
+        liveDraftController = nil
         backgroundWork = ChatBackgroundWork()
         retiredStripWork.removeAll()
         retiredStripStepsOffset = nil
@@ -1572,6 +1606,7 @@ package final class AgentChatStore {
         processIdentityCache.invalidateAll()
         isHostConnected = isConnected
         refreshBackgroundWork()
+        updateLiveDraftConditions()
         guard isConnected else {
             if isWatchingWhileHidden { stopLoop() }
             return
@@ -4213,6 +4248,8 @@ package final class AgentChatStore {
             if case .following = next.phase, snapshot.readFailure == nil, !next.isFromCache, !next.hasUnreadRecords,
                next.readOffset > 0 { next.readOffset } else { nil }
         blocked.update(transcript: next.transcript, recordEnd: recordEnd)
+        liveDraftController?.observeTranscript(next.transcript)
+        updateLiveDraftConditions()
         if program == .agy, !hasUnresolvedAgySession, case .following(let path) = next.phase,
             let rootID = AgyTranscriptLocator.sessionID(ofTranscript: path)
         {
@@ -4989,6 +5026,7 @@ package final class AgentChatStore {
             busySpells.append((start: start, end: now()))
             busySince = nil
         }
+        updateLiveDraftConditions()
     }
 
     /// How long `send` has waited for its record by `date`: the time since

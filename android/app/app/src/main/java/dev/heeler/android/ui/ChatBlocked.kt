@@ -40,6 +40,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -166,7 +168,11 @@ private fun Piece(piece: CardPiece) {
             }
         }
         "plan" -> Box(Modifier.fillMaxWidth().clip(cardShape).background(ios.control).padding(horizontal = rowInset, vertical = 12.dp)) {
-            if (piece.blocks.isNotEmpty()) MarkdownView(piece.blocks) else Text(piece.text.orEmpty(), style = IosType.body, color = ios.label)
+            val planBlocks = remember(piece.blocks, piece.markdown) {
+                if (piece.blocks.isNotEmpty() || piece.markdown.isNullOrEmpty()) piece.blocks
+                else dev.heeler.android.chat.StreamingMarkdownParser.parse(piece.markdown, streaming = false)
+            }
+            if (planBlocks.isNotEmpty()) MarkdownView(planBlocks) else Text(piece.text.orEmpty(), style = IosType.body, color = ios.label)
         }
         "question" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             piece.progress?.let { Text(it, style = IosType.caption, fontWeight = FontWeight.Medium, color = ios.secondaryLabel) }
@@ -340,11 +346,15 @@ private fun CardButton(
     detail: String? = null, action: () -> Unit,
 ) {
     val ios = LocalIos.current
+    val haptic = LocalHapticFeedback.current
     Column(
         // Dimmed whole while it cannot act, fill and all, as iOS does.
         modifier.alpha(if (enabled) 1f else 0.45f).heightIn(min = if (compact) 40.dp else 46.dp).clip(cardShape)
             .background(if (tone == Tone.Filled) ios.accent else ios.control)
-            .clickable(enabled = enabled, onClick = action)
+            .clickable(enabled = enabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                action()
+            }
             .padding(horizontal = rowInset, vertical = if (compact) 6.dp else 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {

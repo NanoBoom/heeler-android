@@ -214,14 +214,16 @@ fun JumpControl(
         if (showsCollapse) {
             val collapseLabel = stringResource(R.string.chat_collapse_trajectory)
             Box(
-                Modifier.padding(end = 8.dp).size(36.dp).clip(CircleShape).background(ios.glass).border(1.dp, ios.glassRim, CircleShape)
+                Modifier.padding(end = 8.dp).size(36.dp)
+                    .liquidGlass(CircleShape, ios.glass, ios.glassRim, LocalHazeState.current, blurRadius = 18.dp)
                     .clickable(onClick = onCollapse).semantics { contentDescription = collapseLabel },
                 contentAlignment = Alignment.Center,
             ) { Icon(Glyphs.ArrowDownAndLineHorizontalAndArrowUp, null, Modifier.size(18.dp), tint = ios.label) }
         }
         if (showsUp || showsDown) {
             Column(
-                Modifier.width(36.dp).clip(RoundedCornerShape(18.dp)).background(ios.glass).border(1.dp, ios.glassRim, RoundedCornerShape(18.dp)),
+                Modifier.width(36.dp)
+                    .liquidGlass(RoundedCornerShape(18.dp), ios.glass, ios.glassRim, LocalHazeState.current, blurRadius = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (showsUp) JumpButton(Glyphs.ChevronUp, stringResource(R.string.chat_earlier_message), onUp, onTop)

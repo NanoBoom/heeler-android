@@ -57,48 +57,12 @@ data class PreflightSection(
     val footer: String?,
 )
 
-/** A value row when [value] is set, else a line of text. */
-data class RexRow(val text: String, val value: String?, val secondary: Boolean)
-
-data class RexSection(val header: String, val rows: List<RexRow>)
-
 data class StartButton(val title: String, val running: Boolean, val confirmation: Confirmation)
 
-/** A core's or tmux's Start, or what to run instead, and the last Start's [note]. */
+/** A core's Start, or what to run instead, and the last Start's [note]. */
 data class StartSection(val id: String, val button: StartButton?, val explanation: String?, val command: String?, val note: String?)
 
 data class EnvironmentSection(val header: String, val rows: List<Pair<String, String>>, val footer: String)
-
-data class HookLine(val added: Boolean, val text: String, val noNewline: String?)
-
-data class HooksRoot(
-    val id: String,
-    val title: String,
-    val path: String,
-    /** busy, read, review or message */
-    val state: String,
-    val status: String?,
-    val add: String?,
-    val remove: String?,
-    val changePath: String?,
-    val lines: List<HookLine>,
-    val folderPath: String?,
-    val folderFiles: List<String>,
-    val apply: String?,
-    val cancel: String?,
-    val message: String?,
-    val ok: String?,
-)
-
-data class HooksSection(
-    val header: String,
-    val footer: String,
-    val loading: Boolean,
-    val failure: String?,
-    val tryAgain: String,
-    val roots: List<HooksRoot>,
-    val accountsUnreadable: String?,
-)
 
 data class UsageRefreshNote(val title: String, val message: String, val note: String)
 
@@ -144,10 +108,8 @@ data class ServerPage(
     val keyReplacement: KeyReplacement?,
     val integration: ServerIntegration?,
     val preflight: PreflightSection,
-    val rex: RexSection?,
     val start: List<StartSection>,
     val environment: EnvironmentSection?,
-    val hooks: HooksSection?,
     val usage: ServerUsageSection?,
     val sessions: SessionsSection?,
     val signIn: SignInSection?,
@@ -189,9 +151,6 @@ object ServerPages {
                 preflight.optJSONArray("rows").items { PreflightRow(it.optString("title"), it.optString("status"), it.str("hint")) },
                 preflight.str("footer"),
             ),
-            rex = o.obj("rex")?.let { r ->
-                RexSection(r.optString("header"), r.optJSONArray("rows").items { RexRow(it.optString("text"), it.str("value"), it.optBoolean("secondary")) })
-            },
             start = o.optJSONArray("start").items { s ->
                 StartSection(
                     s.optString("id"),
@@ -202,7 +161,6 @@ object ServerPages {
             environment = o.obj("environment")?.let { e ->
                 EnvironmentSection(e.optString("header"), e.optJSONArray("rows").items { it.optString("name") to it.optString("breaks") }, e.optString("footer"))
             },
-            hooks = o.obj("hooks")?.let(::hooks),
             usage = o.obj("usage")?.let(::usage),
             sessions = o.obj("sessions")?.let { s ->
                 SessionsSection(
@@ -232,22 +190,6 @@ object ServerPages {
                 run?.str("title"), run?.str("footer"), run?.optBoolean("enabled", true) ?: true,
             )
         },
-    )
-
-    private fun hooks(h: JSONObject) = HooksSection(
-        h.optString("header"), h.optString("footer"), h.optBoolean("loading"), h.str("failure"), h.optString("tryAgain"),
-        h.optJSONArray("roots").items { r ->
-            val change = r.obj("change")
-            val folder = r.obj("folder")
-            HooksRoot(
-                r.optString("id"), r.optString("title"), r.optString("path"), r.optString("state"), r.str("status"),
-                r.str("add"), r.str("remove"), change?.str("path"),
-                change?.optJSONArray("lines").items { HookLine(it.optBoolean("added"), it.optString("text"), it.str("noNewline")) },
-                folder?.str("path"), folder?.optJSONArray("files").strings(),
-                r.str("apply"), r.str("cancel"), r.str("message"), r.str("ok"),
-            )
-        },
-        h.str("accountsUnreadable"),
     )
 
     private fun usage(u: JSONObject): ServerUsageSection {

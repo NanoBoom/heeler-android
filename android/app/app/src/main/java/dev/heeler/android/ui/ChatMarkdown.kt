@@ -1,10 +1,12 @@
 package dev.heeler.android.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
-import androidx.compose.ui.res.stringResource
-import dev.heeler.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +27,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,8 +40,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -50,15 +60,22 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import dev.heeler.android.R
+import dev.heeler.android.chat.StreamingCursor
+import dev.heeler.android.chat.StreamingMarkdownParser
+import dev.heeler.android.chat.StreamingTextEffects
+import dev.heeler.android.chat.TypewriterEngine
 import dev.heeler.android.core.Block
 import dev.heeler.android.core.MarkdownTable
 import dev.heeler.android.core.Run
+import kotlinx.coroutines.delay
 
 // Chat's Markdown as iOS's ChatMarkdownView draws it: one block at a time,
 // paragraphs and headings as styled text, list items after their markers,
-// quotes with a bar, code in a raised box, tables in equal columns that
-// scroll only when too wide. Blocks sit a line or a blank line apart where
-// Claude Code's terminal puts them; a heading keeps closer to what follows it.
+// quotes with a bar, IDE-grade syntax-highlighted code cards with copy action,
+// tables in equal columns that scroll only when too wide. Blocks sit a line or
+// a blank line apart where Claude Code's terminal puts them; a heading keeps
+// closer to what follows it.
 
 private val nextLineGap = 4.dp
 private val blankLineGap = 16.dp
@@ -67,14 +84,58 @@ private val belowHeadingGap = 12.dp
 private val listIndent = 18.dp
 private val minimumColumnWidth = 112.dp
 
-/** An assistant message or plan. [muted] draws it in the secondary color, as the process rather than the answer. */
+/**
+ * An assistant message or plan.
+ * - [muted] draws it in the secondary color, as the process rather than the answer.
+ * - [revealBudget] caps visible graphemes for 60/120Hz typewriter playback.
+ * - [isStreaming] enables the trailing 6-grapheme alpha fade and breathing cursor.
+ */
 @Composable
-fun MarkdownView(blocks: List<Block>, muted: Boolean = false, modifier: Modifier = Modifier) {
+fun MarkdownView(
+    blocks: List<Block>,
+    muted: Boolean = false,
+    modifier: Modifier = Modifier,
+    revealBudget: Int = Int.MAX_VALUE,
+    isStreaming: Boolean = false,
+) {
+    val ios = LocalIos.current
+    val unlimited = revealBudget == Int.MAX_VALUE
+    var remaining = revealBudget
     Column(modifier.fillMaxWidth()) {
-        blocks.forEachIndexed { index, block ->
+        for (index in blocks.indices) {
+            if (!unlimited && remaining <= 0) break
+            val block = blocks[index]
             if (index > 0) Spacer(Modifier.height(gapBefore(blocks, index)))
-            MarkdownBlock(block, muted)
+            val blockBudget = if (unlimited) Int.MAX_VALUE else remaining
+            val blockGraphemes = if (unlimited) 0 else blockGraphemeCount(block)
+            val isBoundary = !unlimited && blockGraphemes > remaining
+            val showCursor = isStreaming && (isBoundary || (index == blocks.lastIndex && blockGraphemes <= remaining))
+            MarkdownBlock(
+                block = block,
+                muted = muted,
+                revealBudget = if (isBoundary) remaining else Int.MAX_VALUE,
+                isStreamingEdge = isStreaming && isBoundary,
+                showCursor = showCursor,
+                cursorColor = if (muted) ios.secondaryLabel else ios.accent,
+            )
+            if (!unlimited) {
+                remaining -= blockGraphemes
+            }
         }
+        if (isStreaming && blocks.isEmpty()) {
+            StreamingCursor(color = if (muted) ios.secondaryLabel else ios.accent)
+        }
+    }
+}
+
+private fun blockGraphemeCount(block: Block): Int = when (block.kind) {
+    "table" -> block.table?.rows?.sumOf { row ->
+        row.sumOf { cell -> TypewriterEngine.graphemeCount(cell.joinToString("") { it.text }) }
+    } ?: 0
+    "thematicBreak" -> 1
+    else -> {
+        val text = block.runs?.joinToString("") { it.text } ?: block.text
+        TypewriterEngine.graphemeCount(text)
     }
 }
 
@@ -86,7 +147,14 @@ private fun gapBefore(blocks: List<Block>, index: Int) = when {
 }
 
 @Composable
-private fun MarkdownBlock(block: Block, muted: Boolean) {
+private fun MarkdownBlock(
+    block: Block,
+    muted: Boolean,
+    revealBudget: Int = Int.MAX_VALUE,
+    isStreamingEdge: Boolean = false,
+    showCursor: Boolean = false,
+    cursorColor: Color = LocalIos.current.accent,
+) {
     val ios = LocalIos.current
     val depth = block.depth ?: 0
     // A list item's marker sits one level out from its text; a paragraph
@@ -108,31 +176,150 @@ private fun MarkdownBlock(block: Block, muted: Boolean) {
                 }
             }
             .padding(start = (quotes * 11).dp),
-    ) { BlockContent(block, color) }
+    ) {
+        BlockContent(block, color, revealBudget, isStreamingEdge, showCursor, cursorColor)
+    }
 }
 
 @Composable
-private fun BlockContent(block: Block, color: Color) {
+private fun BlockContent(
+    block: Block,
+    color: Color,
+    revealBudget: Int,
+    isStreamingEdge: Boolean,
+    showCursor: Boolean,
+    cursorColor: Color,
+) {
     val ios = LocalIos.current
     when (block.kind) {
-        "heading" -> InlineText(block, headingStyle(block.level ?: 1), color)
+        "heading" -> InlineText(block, headingStyle(block.level ?: 1), color, revealBudget, isStreamingEdge, showCursor, cursorColor)
         "listItem" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Marker(block.marker ?: "•")
-            Box(Modifier.weight(1f)) { InlineText(block, IosType.body, color) }
+            Box(Modifier.weight(1f)) { InlineText(block, IosType.body, color, revealBudget, isStreamingEdge, showCursor, cursorColor) }
         }
-        "code" -> Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ios.raised).padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            block.language?.takeIf { it.isNotEmpty() }?.let {
-                Text(it, style = IosType.caption2, fontWeight = FontWeight.Medium, color = ios.secondaryLabel)
-            }
-            Text(block.text, style = IosType.footnote, fontFamily = FontFamily.Monospace, color = color)
+        "code" -> {
+            val shownCode = if (revealBudget == Int.MAX_VALUE) block.text else TypewriterEngine.sliceGraphemes(block.text, revealBudget)
+            CodeBlockCard(
+                code = shownCode,
+                fullCode = block.text,
+                language = block.language,
+                textColor = color,
+                showCursor = showCursor,
+                cursorColor = cursorColor,
+            )
         }
-        "table" -> block.table?.let { MarkdownTableView(it, color) }
+        "table" -> block.table?.let { MarkdownTableView(it, color, revealBudget) }
             ?: Text(block.text, style = IosType.body, color = color)
         "thematicBreak" -> Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(0.5.dp).background(ios.separator))
-        else -> InlineText(block, IosType.body, color)
+        else -> InlineText(block, IosType.body, color, revealBudget, isStreamingEdge, showCursor, cursorColor)
+    }
+}
+
+/** IDE-grade code block card with language header, syntax highlighting, horizontal scroll, and copy button. */
+@Composable
+private fun CodeBlockCard(
+    code: String,
+    fullCode: String,
+    language: String?,
+    textColor: Color,
+    showCursor: Boolean,
+    cursorColor: Color,
+) {
+    val ios = LocalIos.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    var copied by remember(fullCode) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_500)
+            copied = false
+        }
+    }
+    val highlights = remember(code, language, ios.dark) {
+        StreamingMarkdownParser.highlightCode(code, language, ios.dark)
+    }
+    val annotated = remember(code, highlights, textColor) {
+        buildAnnotatedString {
+            append(code)
+            for (span in highlights) {
+                val color = span.rgb?.let { rgb -> Color(rgb or 0xFF000000.toInt()) } ?: Color.Unspecified
+                addStyle(
+                    SpanStyle(
+                        color = color,
+                        fontWeight = if (span.bold) FontWeight.Bold else null,
+                    ),
+                    span.start.coerceIn(0, code.length),
+                    span.end.coerceIn(0, code.length),
+                )
+            }
+        }
+    }
+    val label = language?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_code_fallback_language)
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(ios.raised)
+            .border(0.5.dp, ios.separator.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .background(ios.tertiaryFill.copy(alpha = 0.55f))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                style = IosType.caption2,
+                fontWeight = FontWeight.Medium,
+                fontFamily = FontFamily.Monospace,
+                color = ios.secondaryLabel,
+                modifier = Modifier.weight(1f),
+            )
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("code", fullCode))
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        copied = true
+                    }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc,
+                    contentDescription = stringResource(if (copied) R.string.chat_code_copied else R.string.chat_code_copy),
+                    modifier = Modifier.size(12.dp),
+                    tint = if (copied) ios.green else ios.secondaryLabel,
+                )
+                Text(
+                    stringResource(if (copied) R.string.chat_code_copied else R.string.chat_code_copy),
+                    style = IosType.caption2,
+                    fontWeight = FontWeight.Medium,
+                    color = if (copied) ios.green else ios.secondaryLabel,
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(10.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Text(
+                text = annotated,
+                style = IosType.footnote,
+                fontFamily = FontFamily.Monospace,
+                color = textColor,
+                softWrap = false,
+            )
+            if (showCursor) {
+                Spacer(Modifier.width(3.dp))
+                StreamingCursor(color = cursorColor)
+            }
+        }
     }
 }
 
@@ -160,13 +347,36 @@ private fun Marker(marker: String) {
 }
 
 @Composable
-private fun InlineText(block: Block, style: TextStyle, color: Color) {
+private fun InlineText(
+    block: Block,
+    style: TextStyle,
+    color: Color,
+    revealBudget: Int = Int.MAX_VALUE,
+    isStreamingEdge: Boolean = false,
+    showCursor: Boolean = false,
+    cursorColor: Color = LocalIos.current.accent,
+) {
     val runs = block.runs
-    if (runs == null) {
-        Text(block.text, style = style, color = color)
-        return
+    val base = if (runs == null) AnnotatedString(block.text) else styledRuns(runs)
+    val shown = if (revealBudget == Int.MAX_VALUE) {
+        base
+    } else {
+        StreamingTextEffects.sliceWithTrailingFade(
+            source = base,
+            visibleGraphemes = revealBudget,
+            baseColor = color,
+            isStreaming = isStreamingEdge,
+        )
     }
-    Text(styledRuns(runs), style = style, color = color)
+    if (showCursor) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(shown, style = style, color = color, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(2.dp))
+            StreamingCursor(color = cursorColor)
+        }
+    } else {
+        Text(shown, style = style, color = color)
+    }
 }
 
 /** Runs as iOS styles them (ChatMarkdown.styled): strong bold, inline code monospaced on a fill, links in the tint. */
@@ -207,11 +417,23 @@ fun isWebLink(link: String): Boolean {
  * A table in equal columns at least 112 wide (ChatMarkdownTableLayout): the
  * header row semibold on the raised fill, hairlines between cells, a rounded
  * hairline frame. It scrolls sideways only when its columns do not fit.
+ * During typewriter playback, reveals whole rows to prevent column width jitter.
  */
 @Composable
-private fun MarkdownTableView(table: MarkdownTable, color: Color) {
+private fun MarkdownTableView(table: MarkdownTable, color: Color, revealBudget: Int = Int.MAX_VALUE) {
     val ios = LocalIos.current
     val columns = table.columns.size.coerceAtLeast(1)
+    val visibleRows = if (revealBudget == Int.MAX_VALUE) {
+        table.rows
+    } else {
+        var remaining = revealBudget
+        table.rows.takeWhile { row ->
+            val cost = row.sumOf { cell -> TypewriterEngine.graphemeCount(cell.joinToString("") { it.text }) }
+            val keep = remaining > 0
+            remaining -= cost
+            keep
+        }.ifEmpty { table.rows.take(1) }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val natural = minimumColumnWidth * columns
         val fits = natural <= maxWidth
@@ -219,7 +441,7 @@ private fun MarkdownTableView(table: MarkdownTable, color: Color) {
         val outer = if (fits) frame.fillMaxWidth() else frame.horizontalScroll(rememberScrollState())
         Column(outer.testTag("markdown-table")) {
             Column(if (fits) Modifier.fillMaxWidth() else Modifier.width(natural)) {
-                table.rows.forEachIndexed { rowIndex, row ->
+                visibleRows.forEachIndexed { rowIndex, row ->
                     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                         for (column in 0 until columns) {
                             val alignment = table.columns.getOrNull(column)

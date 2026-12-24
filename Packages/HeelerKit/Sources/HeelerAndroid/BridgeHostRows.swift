@@ -66,6 +66,16 @@ struct BridgeHostRow: Equatable {
         let rows = machine.servers.map { record in
             let status = statuses[record.id]
             let standingFailure = standingFailures[record.id]
+            if !HeelerBridge.isSupportedHost(record) {
+                return (
+                    record: record,
+                    row: ServerRow(
+                        group: .cannotConnect, tone: .unavailable,
+                        detail: HeelerBridge.unsupportedHostMessage, isProblem: true,
+                        trailing: nil, offersRetry: false, isDialing: false),
+                    isServerFailure: true
+                )
+            }
             return (
                 record: record,
                 row: ServerRow(
@@ -156,6 +166,19 @@ struct BridgeHostRow: Equatable {
         let isDialing: Bool
 
         init(
+            group: Group, tone: HostConnectionTone, detail: String, isProblem: Bool,
+            trailing: String?, offersRetry: Bool, isDialing: Bool
+        ) {
+            self.group = group
+            self.tone = tone
+            self.detail = detail
+            self.isProblem = isProblem
+            self.trailing = trailing
+            self.offersRetry = offersRetry
+            self.isDialing = isDialing
+        }
+
+        init(
             host: Host, status: EventsSessionStatus?, standingFailure: TransportError?,
             latency: Duration?, syncIssue: String?
         ) {
@@ -192,10 +215,6 @@ struct BridgeHostRow: Equatable {
                 if let endpoint = host.herdrEndpoint {
                     if !endpoint.session.isEmpty {
                         address += " · " + String(localized: "session \(endpoint.session)")
-                    }
-                } else if host.serverKind == .tmux {
-                    if host.tmuxSocketName != TmuxSocketName.defaultName {
-                        address += " · " + String(localized: "socket \(host.tmuxSocketName)")
                     }
                 } else if case .namedSession(let session) = host.socketLocation {
                     address += " · " + String(localized: "session \(session)")

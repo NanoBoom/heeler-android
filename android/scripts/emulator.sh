@@ -6,7 +6,7 @@
 # The emulator reaches the Mac's localhost as 10.0.2.2; `adb reverse` works too.
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
-SDK="$WORK/android-sdk"
+SDK="$ANDROID_SDK"
 export ANDROID_SDK_ROOT="$SDK" ANDROID_HOME="$SDK" ANDROID_AVD_HOME="$WORK/avd"
 DL="$WORK/downloads/android-sdk"
 GOOGLE="https://dl.google.com/android/repository"

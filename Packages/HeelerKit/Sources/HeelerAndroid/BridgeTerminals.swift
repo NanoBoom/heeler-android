@@ -34,6 +34,9 @@ extension HeelerBridge {
         case "terminal.open":
             let arguments = try BridgeWire.decode(TerminalOpen.self, from: data)
             let host = try record(arguments.hostId, core)
+            guard Self.isSupportedHost(host) else {
+                throw BridgeError(code: "refused", message: Self.unsupportedHostMessage)
+            }
             guard
                 let pane = core.console.terminals.first(where: { $0.hostID == host.id && $0.paneID == arguments.paneId })
             else {
@@ -46,12 +49,15 @@ extension HeelerBridge {
         case "terminal.new":
             let arguments = try BridgeWire.decode(TerminalNew.self, from: data)
             let host = try record(arguments.hostId, core)
+            guard Self.isSupportedHost(host) else {
+                throw BridgeError(code: "refused", message: Self.unsupportedHostMessage)
+            }
             let panes = core.console.terminals.filter { $0.hostID == host.id }
             guard
                 let workspaceID = arguments.workspaceId ?? panes.first?.workspaceID,
                 let cwd = arguments.cwd ?? panes.first(where: { $0.workspaceID == workspaceID })?.cwd
             else {
-                throw BridgeError(code: "refused", message: String(localized: "the host has no tmux session to open a window in"))
+                throw BridgeError(code: "refused", message: String(localized: "the host has no workspace to open a terminal in"))
             }
             let identity: ShellTerminalIdentity
             do {

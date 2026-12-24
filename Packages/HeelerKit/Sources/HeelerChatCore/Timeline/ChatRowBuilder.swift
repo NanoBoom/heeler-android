@@ -61,12 +61,15 @@ package actor ChatRowBuilder {
         var row: ChatRow
     }
 
+    private let parsesMarkdownBlocks: Bool
     private var entryMemos: [ChatRowID: Memo] = [:]
     private var pendingMemos: [ChatRowID: Memo] = [:]
     private var olderMemo: Memo?
     private var cachedEntriesRevision: Int?
 
-    package init() {}
+    package init(parsesMarkdownBlocks: Bool = true) {
+        self.parsesMarkdownBlocks = parsesMarkdownBlocks
+    }
     private var cachedEntryCount = 0
     private var cachedHasOlderRow = false
     private var cachedEntryRows: [ChatRow] = []
@@ -174,7 +177,7 @@ package actor ChatRowBuilder {
             return existing
         }
         lastRevision += 1
-        let blocks = Self.blocks(for: source, reusing: existing)
+        let blocks = parsesMarkdownBlocks ? Self.blocks(for: source, reusing: existing) : []
         let builtContent = Self.content(for: source, blocks: blocks)
         let markedText: AttributedString?
         let messageImages: [ChatImageLink.Reference]

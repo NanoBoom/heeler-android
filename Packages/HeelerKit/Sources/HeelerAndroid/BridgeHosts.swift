@@ -21,6 +21,9 @@ extension HeelerBridge {
             }
         case "host.retry":
             let host = try record(try BridgeWire.decode(HostReference.self, from: data).hostId, core)
+            guard Self.isSupportedHost(host) else {
+                throw BridgeError(code: "refused", message: Self.unsupportedHostMessage)
+            }
             await core.console.retryHost(host.id)
         case "host.removal":
             // The Hosts list's Remove asks first, in HostRemovalStore's words.
@@ -120,7 +123,7 @@ extension HeelerBridge {
                         hostId: server.id.uuidString, label: server.label, tone: server.tone.wire,
                         offersRetry: server.offersRetry, isDialing: server.isDialing)
                 },
-                chips: row.chips(unseen: discoveries.unseen(on: machine).map(\.key.badgeLabel)).map { chip in
+                chips: row.chips(unseen: discoveries.unseen(on: machine).filter { $0.key.kind == .herdrCore }.map(\.key.badgeLabel)).map { chip in
                     MachineSnapshot.Chip(text: chip.text, tone: chip.tone?.wire, found: chip.isFound ? true : nil)
                 },
                 metrics: row.systemMetrics.map(BridgeMetricFigure.line).flatMap { $0.isEmpty ? nil : $0 }?.map { figure in

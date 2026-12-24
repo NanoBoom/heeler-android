@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -58,10 +59,42 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.staticCompositionLocalOf
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import dev.heeler.android.R
 import dev.heeler.android.core.AgentMark
 import dev.heeler.android.core.AgentStatus
 import dev.heeler.android.core.Tone
+
+/** Optional Haze state for real-time Liquid Glass blur on API 31+ (with tinted fallback on API 28–30). */
+val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
+
+/** Applies Liquid Glass blur + subtle rim stroke when [hazeState] is provided; falls back cleanly otherwise. */
+fun Modifier.liquidGlass(
+    shape: Shape,
+    fallbackColor: Color,
+    rimColor: Color,
+    hazeState: HazeState?,
+    blurRadius: Dp = 20.dp,
+): Modifier {
+    val clipped = this.clip(shape)
+    val surface = if (hazeState != null) {
+        clipped.hazeEffect(
+            state = hazeState,
+            style = HazeStyle(
+                backgroundColor = fallbackColor,
+                tint = HazeTint(fallbackColor.copy(alpha = 0.72f)),
+                blurRadius = blurRadius,
+            ),
+        )
+    } else {
+        clipped.background(fallbackColor)
+    }
+    return surface.border(1.dp, rimColor, shape)
+}
 
 // The pieces of iOS chrome the screens share: the glass toolbar capsule and
 // circle, the large title, the search field, inset grouped cards, the
@@ -95,7 +128,7 @@ fun LargeTitle(title: String) {
 fun GlassCapsule(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val ios = LocalIos.current
     Row(
-        modifier.height(44.dp).clip(CircleShape).background(ios.glass).border(1.dp, ios.glassRim, CircleShape),
+        modifier.height(44.dp).liquidGlass(CircleShape, ios.glass, ios.glassRim, LocalHazeState.current),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
@@ -200,7 +233,8 @@ fun FloatingTabBar(selected: HomeTab, icons: (HomeTab) -> ImageVector, onSelect:
     val ios = LocalIos.current
     Row(
         modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 21.dp).padding(bottom = 12.dp)
-            .fillMaxWidth().height(61.dp).clip(CircleShape).background(ios.glass).border(1.dp, ios.glassRim, CircleShape)
+            .fillMaxWidth().height(61.dp)
+            .liquidGlass(CircleShape, ios.glass, ios.glassRim, LocalHazeState.current)
             .padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

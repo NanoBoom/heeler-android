@@ -137,6 +137,10 @@
     <string name="chat_earlier_message">Earlier message</string>
     <string name="chat_newer_message">Newer message</string>
     <string name="chat_markdown_checked">Checked</string>
+    <string name="chat_code_copy">Copy</string>
+    <string name="chat_code_copied">Copied</string>
+    <string name="chat_code_fallback_language">Code</string>
+    <string name="chat_thinking">Thinking…</string>
     <string name="chat_markdown_unchecked">Unchecked</string>
     <string name="chat_queued">Queued</string>
     <string name="chat_one_image">1 image</string>

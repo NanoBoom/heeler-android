@@ -19,6 +19,8 @@ package final class HeelerBridge {
         case event(String)
         /// Raw bytes for `onTerminalOutput`.
         case terminalOutput(Int, Data)
+        /// Compact UTF-8 JSON bytes for Direct JNI `onChatDelta`.
+        case chatDelta(Int, Data)
     }
 
     let emit: @MainActor (Output) -> Void
@@ -428,6 +430,8 @@ package final class HeelerBridge {
         // Usage is on, as iOS has it by default; earlier builds turned it off.
         console.setUsageEnabled(true)
         console.setGitHubEnabled(false)
+        // Android parses Markdown in Kotlin (StreamingMarkdownParser) off the main thread.
+        console.parsesTimelineMarkdownBlocks = false
         let removalDependencies = HostRemovalDependencies(
             forgetHostRecords: { [weak console] id in
                 await knownHosts.forgetHost(id)
@@ -446,15 +450,26 @@ package final class HeelerBridge {
             metrics: HostSystemMetricsStore(console: console))
     }
 
+    /// Only `herdr-core` servers are supported on Android; other server kinds
+    /// stay untouched in shared `HeelerDomain` / `HeelerTransport` for iOS.
+    nonisolated static func isSupportedHost(_ host: Host) -> Bool {
+        host.serverKind == .herdrCore
+    }
+
+    nonisolated static func supportedHosts(_ hosts: [Host]) -> [Host] {
+        hosts.filter(isSupportedHost)
+    }
+
+    nonisolated static var unsupportedHostMessage: String {
+        String(localized: "Android supports Herdr Core servers only.")
+    }
+
     /// What `HeelerAppModel.start()` does that applies here: hand the catalog
     /// to the Console, connect, and follow app activity, the network and
     /// declined 2FA prompts.
     private func start(_ core: Core) {
         let hostStore = core.hostStore, console = core.console, overlays = core.overlays
-        console.setHosts(hostStore.hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
-        console.onTmuxPathsResolved = { [weak hostStore] id, paths in
-            try? hostStore?.noteTmuxPaths(paths, for: id)
-        }
+        console.setHosts(Self.supportedHosts(hostStore.hosts), hostsOutOfSight: hostStore.hostsOutOfSight)
         Task { await console.resume() }
         Task {
             await ConsoleActivityDriver(
@@ -480,9 +495,10 @@ package final class HeelerBridge {
     private func observe(_ core: Core) {
         let hostStore = core.hostStore, console = core.console
         // The catalog drives the Console, as HeelerAppModel.observeStores does.
-        watch({ hostStore.hosts }) { [weak self] hosts in
-            console.setHosts(hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
-            core.agentList.pruneHostFilter(keeping: hosts.filter(\.serverKind.isConfirmed))
+        watch({ hostStore.hosts }) { [weak self] (hosts: [Host]) in
+            let supported = Self.supportedHosts(hosts)
+            console.setHosts(supported, hostsOutOfSight: hostStore.hostsOutOfSight)
+            core.agentList.pruneHostFilter(keeping: supported)
             // What looks found on a Host goes with it, as HostListView drops it.
             HostServerDiscoveryStore.shared.retain(hostStore.machines.map(\.id))
             self?.saveSettings()

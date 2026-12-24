@@ -81,7 +81,9 @@ extension HeelerBridge {
         let console = core.console
         _ = console.hostStatuses
         let known = Set(console.usageHosts.flatMap(\.records).map(\.id))
-        return console.agentUsageEntries(for: core.hostStore.integratedHosts.filter { known.contains($0.id) })
+        return console.agentUsageEntries(for: core.hostStore.integratedHosts.filter {
+            HeelerBridge.isSupportedHost($0) && known.contains($0.id)
+        })
     }
 
     /// The entry of the Host that `id` is a record of.

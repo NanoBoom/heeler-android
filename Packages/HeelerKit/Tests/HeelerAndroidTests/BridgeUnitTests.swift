@@ -69,7 +69,7 @@ struct SettingsFileTests {
         let folder = folder()
         nonisolated(unsafe) let defaults = InMemoryUserDefaults()
         let secrets = VolatileSecretStore()
-        let host = Host(address: "10.0.2.2", port: 2222, username: "heeler", serverKind: .tmux)
+        let host = Host(address: "10.0.2.2", port: 2222, username: "heeler", serverKind: .herdrCore)
         let pin = HostKeyFingerprint(digest: Data(repeating: 9, count: 32), algorithm: "ssh-ed25519")
 
         try HostStore(defaults: defaults, secrets: secrets).add(host)
@@ -102,68 +102,78 @@ struct SettingsFileTests {
 /// The Hosts list files a Host as iOS does (ADR 0058): one connected Server
 /// makes the Host connected, whatever its other Servers are doing.
 struct BridgeHostRowTests {
-    private let herdr = Host(address: "studio.local", port: 22, username: "me", serverKind: .herdrTUI)
-    private var tmux: HeelerCore.Host { Host(address: "studio.local", port: 22, username: "me", serverKind: .tmux) }
+    private let core = Host(address: "studio.local", port: 22, username: "me", serverKind: .herdrCore)
+    private var secondCore: HeelerCore.Host { Host(address: "studio.local", port: 22, username: "me", serverKind: .herdrCore, sessionName: "s2") }
 
     private func row(_ statuses: [HeelerCore.Host.ID: EventsSessionStatus], _ hosts: [HeelerCore.Host]) throws -> BridgeHostRow {
         let machine = try #require(HostMachine.grouped(hosts).first)
         return BridgeHostRow(
             machine: machine, statuses: statuses, standingFailures: [:],
-            latencies: [hosts[0].id: .milliseconds(12)], syncIssues: [:])
+            latencies: [hosts[0].id: .milliseconds(12)], systemMetrics: [:], syncIssues: [:])
     }
 
     @Test func aConnectedServerMakesTheHostConnectedBesideOneThatIsDown() throws {
-        let tmux = tmux
+        let second = secondCore
         let down = EventsSessionStatus.reconnecting(
-            attempt: 6, delay: .seconds(5), failure: .tmuxServerNotRunning(socketName: "default"))
-        let row = try row([herdr.id: .connected, tmux.id: down], [herdr, tmux])
-        #expect(HostMachine.grouped([herdr, tmux]).count == 1)
+            attempt: 6, delay: .seconds(5), failure: .herdrCoreNotRunning(socketPath: "/tmp/hc.sock", socketFilePresent: false))
+        let row = try row([core.id: .connected, second.id: down], [core, second])
+        #expect(HostMachine.grouped([core, second]).count == 1)
         #expect(row.group == .connected)
         #expect(row.tone == .connected)
         #expect(row.detail == "me@studio.local")
         #expect(row.trailing == "12 ms")
-        #expect(row.servers.map(\.label) == ["Herdr TUI", "Tmux"])
+        #expect(row.servers.count == 2)
         #expect(row.servers.map(\.tone) == [.connected, .reconnecting])
     }
 
     @Test func withNoServerConnectedTheOneThatMostNeedsTheUserFilesTheHost() throws {
-        let tmux = tmux
-        let row = try row([herdr.id: .connecting, tmux.id: .failed(.tmuxServerNotRunning(socketName: "default"))], [herdr, tmux])
+        let second = secondCore
+        let row = try row([core.id: .connecting, second.id: .failed(.herdrCoreNotRunning(socketPath: "/tmp/hc.sock", socketFilePresent: false))], [core, second])
         #expect(row.group == .cannotConnect)
         #expect(row.isProblem)
         #expect(row.servers.map(\.offersRetry) == [false, true])
     }
 
     @Test func aServerNotHeardFromYetIsTrying() throws {
-        #expect(try row([:], [herdr]).group == .trying)
-        #expect(try row([herdr.id: .suspended], [herdr]).group == .notConnected)
+        #expect(try row([:], [core]).group == .trying)
+        #expect(try row([core.id: .suspended], [core]).group == .notConnected)
+    }
+
+    @Test func nonHerdrCoreRecordsAreMarkedUnsupportedAndNotRetried() throws {
+        let tmux = Host(address: "studio.local", port: 22, username: "me", serverKind: .tmux)
+        let row = try row([tmux.id: .connected], [tmux])
+        #expect(row.group == .cannotConnect)
+        #expect(row.tone == .unavailable)
+        #expect(row.isProblem)
+        #expect(row.detail == HeelerBridge.unsupportedHostMessage)
+        #expect(row.servers.map(\.offersRetry) == [false])
     }
 
     /// iOS's chips: the four Servers that most need the user when there are
     /// more, kept in their order, then the count of the rest, then at most
     /// two found Servers, dashed, and the count of the others.
     @Test func chipsKeepTheServersThatNeedTheUserAndPointOutFoundOnes() throws {
-        let sockets = (1...5).map { Host(address: "studio.local", port: 22, username: "me", serverKind: .tmux, sessionName: "s\($0)") }
+        let sessions = (1...5).map { Host(address: "studio.local", port: 22, username: "me", serverKind: .herdrCore, sessionName: "s\($0)") }
         var statuses: [HeelerCore.Host.ID: EventsSessionStatus] = [:]
-        for host in sockets { statuses[host.id] = .connected }
-        statuses[sockets[4].id] = .failed(.tmuxServerNotRunning(socketName: "s5"))
-        let chips = try row(statuses, sockets).chips(unseen: ["Herdr TUI", "Rex", "Herdr Core"])
-        // The fourth connected socket gives way to the one that stopped.
+        for host in sessions { statuses[host.id] = .connected }
+        statuses[sessions[4].id] = .failed(.herdrCoreNotRunning(socketPath: "/tmp/hc.sock", socketFilePresent: false))
+        let chips = try row(statuses, sessions).chips(unseen: ["core-a", "core-b", "core-c"])
+        // The fourth connected session gives way to the one that stopped.
         #expect(chips.prefix(3).allSatisfy { $0.tone == .connected })
         #expect(chips[3].tone != .connected && chips[3].tone != nil)
         #expect(chips[4].text == "+1 more" && chips[4].tone == nil)
-        #expect(chips.suffix(3).map(\.text) == ["Herdr TUI", "Rex", "1 more"])
+        #expect(chips.suffix(3).map(\.text) == ["core-a", "core-b", "1 more"])
         #expect(chips.suffix(3).filter(\.isFound).count == 3)
     }
 
     /// The CPU, memory and disk line reads only the connected Server's, and
     /// turns orange from 80 % and red from 90 %, rounded as iOS rounds it.
     @Test func theMetricsLineComesFromTheConnectedServer() throws {
-        let tmux = tmux
-        let machine = try #require(HostMachine.grouped([herdr, tmux]).first)
+        let second = secondCore
+        let machine = try #require(HostMachine.grouped([core, second]).first)
         let row = BridgeHostRow(
-            machine: machine, statuses: [herdr.id: .connecting, tmux.id: .connected], standingFailures: [:],
-            latencies: [:], systemMetrics: [herdr.id: HostSystemMetrics(cpu: 0.1), tmux.id: HostSystemMetrics(cpu: 0.344, memory: 0.799, disk: 0.904)],
+            machine: machine, statuses: [core.id: .connecting, second.id: .connected], standingFailures: [:],
+            latencies: [:], systemMetrics: [core.id: HostSystemMetrics(cpu: 0.1), second.id: HostSystemMetrics(cpu: 0.344, memory: 0.799, disk: 0.904)],
             syncIssues: [:])
         let line = BridgeMetricFigure.line(try #require(row.systemMetrics))
         #expect(line.map(\.symbol) == ["cpu", "memorychip", "internaldrive"])
@@ -171,9 +181,31 @@ struct BridgeHostRowTests {
         #expect(line.map(\.level) == ["normal", "high", "critical"])
         #expect(line[0].spoken == "CPU 34%")
         let down = BridgeHostRow(
-            machine: machine, statuses: [herdr.id: .connecting, tmux.id: .connecting], standingFailures: [:],
-            latencies: [:], systemMetrics: [tmux.id: HostSystemMetrics(cpu: 0.3)], syncIssues: [:])
+            machine: machine, statuses: [core.id: .connecting, second.id: .connecting], standingFailures: [:],
+            latencies: [:], systemMetrics: [second.id: HostSystemMetrics(cpu: 0.3)], syncIssues: [:])
         #expect(down.systemMetrics == nil)
+    }
+}
+
+/// Android only accepts `herdr-core` servers at the bridge boundary.
+@MainActor
+struct BridgeHerdrCoreOnlyTests {
+    @Test func supportedHostsFilterDropsNonHerdrCoreRecords() {
+        let core = Host(address: "a.local", port: 22, username: "me", serverKind: .herdrCore)
+        let tmux = Host(address: "b.local", port: 22, username: "me", serverKind: .tmux)
+        let herdr = Host(address: "c.local", port: 22, username: "me", serverKind: .herdrTUI)
+        let rex = Host(address: "d.local", port: 22, username: "me", serverKind: .rex)
+        #expect(HeelerBridge.supportedHosts([core, tmux, herdr, rex]).map(\.id) == [core.id])
+    }
+
+    @Test func setupGuideOnlyListsHerdrCore() {
+        let guide = BridgeSetupGuide.guide()
+        #expect(guide.backends.map(\.id) == ["herdrCore"])
+        #expect(guide.pages.count == 3)
+        #expect(BridgeSetupGuide.backend(.herdrCore) == "herdrCore")
+        #expect(BridgeSetupGuide.backend(.tmux) == nil)
+        #expect(BridgeSetupGuide.backend(.herdrTUI) == nil)
+        #expect(BridgeSetupGuide.backend(.rex) == nil)
     }
 }
 
@@ -215,66 +247,15 @@ struct BridgeAgentCardTests {
     }
 }
 
-/// Chat's Markdown reaches the app as iOS's renderer reads it: blocks with
-/// their placement, and runs with their inline styles.
-struct BridgeMarkdownTests {
-    private func blocks(_ source: String) throws -> [[String: Any]] {
-        let data = BridgeWire.encode(ChatMarkdown.blocks(from: source).map(BridgeBlock.init))
-        return try #require(try JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-    }
-
-    private func runs(_ block: [String: Any]) -> [(String, [String], String?)] {
-        block.objects("runs").map { run in
-            (run["text"] as? String ?? "", run["styles"] as? [String] ?? [], run["link"] as? String)
-        }
-    }
-
-    @Test func inlineStylesAndLinksArriveAsRuns() throws {
-        let paragraph = try #require(try blocks(
-            "Plain **bold** *italic* ~~gone~~ `code` [site](https://example.com) [local](heeler://x)").first)
-        let runs = runs(paragraph)
-        #expect(runs.map(\.0).joined() == "Plain bold italic gone code site local")
-        #expect(runs.first { $0.0 == "bold" }?.1 == ["strong"])
-        #expect(runs.first { $0.0 == "italic" }?.1 == ["emphasis"])
-        #expect(runs.first { $0.0 == "gone" }?.1 == ["strikethrough"])
-        #expect(runs.first { $0.0 == "code" }?.1 == ["code"])
-        #expect(runs.first { $0.0 == "site" }?.2 == "https://example.com")
-        // A link Chat's policy refuses keeps its text and loses its link.
-        #expect(runs.contains { $0.0.contains("local") && $0.2 == nil })
-    }
-
-    @Test func blocksKeepTheirKindsMarkersAndPlacement() throws {
-        let source = """
-            # Title
-
-            - one
-              - nested
-
-            > quoted
-
-            ```swift
-            let x = 1
-            ```
-
-            | Name | Size |
-            | :--- | ---: |
-            | a | **1** |
-            """
-        let blocks = try blocks(source)
-        #expect(blocks.map { $0["kind"] as? String } == ["heading", "listItem", "listItem", "paragraph", "code", "table"])
-        #expect(blocks[0]["level"] as? Int == 1)
-        #expect(blocks[1]["marker"] as? String == "•")
-        #expect(blocks[2]["marker"] as? String == "◦")
-        #expect(blocks[2]["depth"] as? Int == 2)
-        #expect(blocks[1]["blankLineBefore"] as? Bool == true)
-        #expect(blocks[3]["quoteDepth"] as? Int == 1)
-        #expect(blocks[4]["language"] as? String == "swift")
-        #expect(blocks[4]["text"] as? String == "let x = 1")
-        let table = try #require(blocks[5]["table"] as? [String: Any])
-        #expect(table["columns"] as? [String] == ["left", "right"])
-        let rows = try #require(table["rows"] as? [[[[String: Any]]]])
-        #expect(rows.count == 2)
-        #expect(rows[1][1].first?["styles"] as? [String] == ["strong"])
+/// Chat's Markdown reaches the app as raw `markdown` source (parsed on Android
+/// in Kotlin via `StreamingMarkdownParser`); Swift no longer ships `blocks`.
+struct BridgeMarkdownContractTests {
+    @Test func chatLiveDeltaAndMarkdownContractAreRegistered() throws {
+        let delta = ChatLiveDelta(op: "replace", rowId: "streaming:1:0", seq: 1, text: "**bold**", phase: "streaming")
+        let data = BridgeWire.encode(delta)
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["text"] as? String == "**bold**")
+        #expect(object["op"] as? String == "replace")
     }
 }
 

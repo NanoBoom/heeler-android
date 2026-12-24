@@ -14,8 +14,6 @@ final class BridgeChat {
     let composer: AgentComposerStore
     let viewer = UUID()
     var watches: [any Resendable] = []
-    /// Markdown blocks by source text; a snapshot converts only what is new.
-    var blocks: [String: [BridgeBlock]] = [:]
     /// How many of the newest entries the timeline shows; Load Earlier
     /// Messages raises it.
     var window = HeelerBridge.chatWindowStep
@@ -75,6 +73,7 @@ extension HeelerBridge {
         case "chat.close":
             let chat = try chat(try BridgeWire.decode(ChatReference.self, from: data).chat)
             chats[chat.number] = nil
+            chat.store.onLiveDelta = nil
             for watch in chat.watches { dropWatch(watch) }
             chat.store.hide(chat.viewer)
         default:
@@ -96,6 +95,10 @@ extension HeelerBridge {
         let composer = console.composerSession(for: agent).composer
         let chat = BridgeChat(
             number: takeNumber(), agentID: agent.id, program: program, store: store, composer: composer)
+        let chatNumber = chat.number
+        store.onLiveDelta = { [weak self] delta in
+            self?.emit(.chatDelta(chatNumber, BridgeWire.encode(delta)))
+        }
         chats[chat.number] = chat
         composer.open()
         store.show(chat.viewer)
@@ -210,7 +213,8 @@ extension HeelerBridge {
             chat: chat.number, hostId: chat.agentID.hostID.uuidString, paneId: chat.agentID.paneID,
             phase: "locating", title: conversation.transcript.title,
             modelLine: settings.modelLine,
-            hasOlder: false)
+            hasOlder: false,
+            isFromCache: conversation.isFromCache)
         if let mode = settings.notablePermissionMode {
             snapshot.permissionMode = mode
             snapshot.permissionTitle = AgentSessionSettings.permissionTitle(mode)
@@ -328,6 +332,7 @@ extension HeelerBridge {
         var permissionMode: String?
         var permissionTitle: String?
         var hasOlder: Bool
+        var isFromCache: Bool
         var rows: [RowSnapshot] = []
         var messages: [MessageSnapshot] = []
         var missingOutputText = ""
@@ -346,6 +351,7 @@ extension HeelerBridge {
             try container.encodeIfPresent(permissionMode, forKey: .permissionMode)
             try container.encodeIfPresent(permissionTitle, forKey: .permissionTitle)
             try container.encode(hasOlder, forKey: .hasOlder)
+            try container.encode(isFromCache, forKey: .isFromCache)
             try container.encode(rows, forKey: .rows)
             try container.encode(messages, forKey: .messages)
             try container.encode(missingOutputText, forKey: .missingOutputText)
@@ -354,8 +360,8 @@ extension HeelerBridge {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case chat, hostId, paneId, phase, reason, title, modelLine, permissionMode, permissionTitle, hasOlder, rows
-            case messages, missingOutputText
+            case chat, hostId, paneId, phase, reason, title, modelLine, permissionMode, permissionTitle, hasOlder
+            case isFromCache, rows, messages, missingOutputText
             case blocked, sending
         }
     }

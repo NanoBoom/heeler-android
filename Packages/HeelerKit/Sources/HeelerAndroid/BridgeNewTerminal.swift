@@ -11,12 +11,18 @@ extension HeelerBridge {
         switch command {
         case "newTerminal.open":
             let arguments = try BridgeWire.decode(Open.self, from: data)
-            let all = core.hostStore.hosts
-            let hosts = all.filter(\.serverKind.isConfirmed)
+            let initialHostID: Host.ID? = try arguments.hostId.map {
+                let host = try record($0, core)
+                guard Self.isSupportedHost(host) else {
+                    throw BridgeError(code: "refused", message: Self.unsupportedHostMessage)
+                }
+                return host.id
+            }
+            let hosts = HeelerBridge.supportedHosts(core.hostStore.hosts)
                 .offeringNewItem(listsTerminals: true) { console.capabilities(for: $0) }
             let store = NewTerminalStore(
                 hosts: hosts,
-                initialHostID: try arguments.hostId.map { try record($0, core).id },
+                initialHostID: initialHostID,
                 initialWorkspaceID: arguments.workspaceId,
                 workspaces: { console.workspaces(for: $0) },
                 directory: { hostID, workspaceID in

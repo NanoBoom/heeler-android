@@ -105,6 +105,9 @@ extension HeelerBridge {
         case "onboarding.toggle":
             let server = try BridgeWire.decode(ServerChoice.self, from: data)
             guard let kind = ServerKind(rawValue: server.kind) else { throw BridgeError.badArguments("no server kind \(server.kind)") }
+            guard kind == .herdrCore else {
+                throw BridgeError(code: "refused", message: Self.unsupportedHostMessage)
+            }
             let key = HostServerKey(kind: kind, name: server.name)
             guard wizard.scan?.servers.contains(where: { $0.key == key }) == true, !wizard.isAlreadyOn(key) else {
                 throw BridgeError(code: "refused", message: "not a Server this look found off")
@@ -359,38 +362,40 @@ extension HeelerBridge {
     private func serversSection(_ wizard: NewHostWizard) -> NewHostSnapshot.Servers? {
         guard let scan = wizard.scan else { return nil }
         let platform = scan.isNativeWindows ? "windows" : "macOS"
+        let coreServers = scan.servers.filter { $0.key.kind == .herdrCore }
+        let coreMissing = scan.missing.filter { $0.kind == .herdrCore }
         let footer: String? =
-            if scan.servers.isEmpty { nil }
+            if coreServers.isEmpty { nil }
             else if let existing = wizard.existing, wizard.replacesTrustedKey {
                 String(localized: "\(existing.name) is already in Heeler. Checked servers are turned on there. Its host key changed, and the key from the Pairing Code replaces the one trusted before.")
             } else if let existing = wizard.existing {
                 String(localized: "\(existing.name) is already in Heeler. Checked servers are turned on there.")
             } else {
-                String(localized: "Servers are Herdr, Tmux, or Rex instances on this machine. Checked servers bring their Agents into Heeler; the rest stay switched off.")
+                String(localized: "Android connects to Herdr Core instances on this machine. Checked servers bring their Agents into Heeler; the rest stay switched off.")
             }
         return .init(
             header: String(localized: "Servers on \(wizard.address)"),
-            rows: scan.servers.map { server in
+            rows: coreServers.map { server in
                 let isOn = wizard.isAlreadyOn(server.key)
                 return .init(
                     kind: server.key.kind.rawValue, name: server.key.name, title: server.key.label,
                     subtitle: isOn ? String(localized: "Already on") : server.stateLine,
                     checked: isOn || wizard.checked.contains(server.key), alreadyOn: isOn)
             },
-            empty: scan.servers.isEmpty
+            empty: coreServers.isEmpty
                 ? .init(title: String(localized: "No servers found yet"), detail: lookedFor(scan)) : nil,
             footer: footer,
-            setUp: scan.servers.isEmpty
+            setUp: coreServers.isEmpty
                 ? .init(
                     header: String(localized: "Set One Up"),
-                    rows: scan.missing.map { missing in
+                    rows: coreMissing.map { missing in
                         .init(
                             title: missing.kind.displayName, note: missing.note,
                             guide: BridgeSetupGuide.backend(missing.kind).map {
                                 .init(title: String(localized: "Setup Guide"), backend: $0, platform: platform)
                             })
                     },
-                    footer: String(localized: "Install or start a server (Herdr, Tmux, or Rex) on the Host, then scan again."))
+                    footer: String(localized: "Install or start Herdr Core on the Host, then scan again."))
                 : nil,
             // A Host that is in the catalog keeps the name it has.
             name: wizard.existing == nil
@@ -414,11 +419,7 @@ extension HeelerBridge {
     /// `Heeler looked for Herdr TUI, herdr-core and tmux.` Corelibs
     /// Foundation has no list formatting: an English list.
     private func lookedFor(_ scan: HostServerScan) -> String {
-        let kinds = scan.missing.map(\.kind.displayName)
-        let list = kinds.count > 2
-            ? kinds.dropLast().joined(separator: ", ") + ", and " + (kinds.last ?? "")
-            : kinds.joined(separator: " and ")
-        return String(localized: "Heeler looked for \(list).")
+        return String(localized: "Heeler looked for \(ServerKind.herdrCore.displayName).")
     }
 
     // MARK: Wire types

@@ -77,7 +77,9 @@ extension HeelerBridge {
     /// The Server a Host's Helper is read through: the one Kotlin named when
     /// the Helper serves it, else a reachable one, else the first.
     private func helperRecord(on machine: HostMachine.ID, preferring id: Host.ID?, _ core: Core) -> Host? {
-        let records = core.hostStore.hosts.filter { HostMachine.Connection($0) == machine && $0.serverKind.usesHostHelper }
+        let records = core.hostStore.hosts.filter {
+            HostMachine.Connection($0) == machine && HeelerBridge.isSupportedHost($0) && $0.serverKind.usesHostHelper
+        }
         return records.first { $0.id == id }
             ?? records.first { core.console.canReachNotificationFiles($0.id) }
             ?? records.first
@@ -110,16 +112,13 @@ extension HeelerBridge {
                 }
                 let settings = SSHTransportSettings(
                     host: host, credentials: resolved, hostKeyPolicy: policy, overlays: overlays)
-                if host.serverKind == .tmux {
-                    return try await SSHTransportConnector().connectTmux(settings: settings)
-                }
                 return try await SSHTransportConnector().connectCore(settings: settings)
             },
             borrowConnection: { [weak console] in
                 await console?.liveHostHelperConnection(for: machine, preferring: await current()?.id)
             },
-            tmuxPaths: { current()?.storedTmuxPaths },
-            rexSocket: { current()?.rexSocket },
+            tmuxPaths: { nil },
+            rexSocket: { nil },
             bundle: core.helperBundle,
             undoEdits: { [weak console] services in
                 guard let id = current()?.id else { return nil }
@@ -139,7 +138,7 @@ extension HeelerBridge {
                 }
                 guard usageView.isOpen else { return }
                 let records = (hostStore?.hosts ?? []).filter {
-                    HostMachine.Connection($0) == machine && $0.serverKind.usesHostHelper
+                    HostMachine.Connection($0) == machine && HeelerBridge.isSupportedHost($0) && $0.serverKind.usesHostHelper
                 }
                 for record in records { await console.agentUsageStore(for: record.id).pullToRefresh() }
             }

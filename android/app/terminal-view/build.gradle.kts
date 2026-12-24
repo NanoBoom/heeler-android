@@ -5,12 +5,11 @@
 //   fallback glyphs under JetBrains Mono) at 1:1 aspect ratio and horizontally
 //   centered instead of stretching them, and draws full-cell underline and
 //   strikethrough bands so decorations remain continuous across adjacent cells.
-plugins { id("com.android.library") }
+plugins { alias(libs.plugins.android.library) }
 
 android {
     namespace = "com.termux.view"
-    compileSdk = 35
-    buildToolsVersion = "35.0.0"
+    compileSdk = 36
     defaultConfig { minSdk = 28 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -22,7 +21,7 @@ android {
 }
 
 dependencies {
-    implementation("androidx.annotation:annotation:1.9.1")
+    implementation(libs.androidx.annotation)
     api(project(":terminal-emulator"))
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
 }

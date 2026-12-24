@@ -1,11 +1,21 @@
 package dev.heeler.android.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import dev.heeler.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -66,6 +77,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.heeler.android.core.AppState
+import dev.heeler.android.chat.ShimmerText
+import dev.heeler.android.chat.StreamPhase
+import dev.heeler.android.chat.StreamingMarkdownParser
+import dev.heeler.android.chat.TypewriterEngine
+import dev.heeler.android.chat.rememberTypewriterBudget
 import dev.heeler.android.core.ChangedFile
 import dev.heeler.android.core.ChatState
 import dev.heeler.android.core.Message
@@ -99,7 +115,7 @@ private class Openings(val ids: Set<String>, val toggle: (String) -> Unit) {
 private const val CHAT_TEXT_SCALE = 15f / 17f
 
 @Composable
-fun Timeline(chat: ChatState) {
+fun Timeline(chat: ChatState, topOverlayPadding: Dp = 0.dp, bottomOverlayPadding: Dp = 0.dp) {
     var openIds by rememberSaveable(chat.chat) { mutableStateOf(setOf<String>()) }
     val openings = Openings(openIds) { id ->
         val opening = id !in openIds
@@ -113,6 +129,13 @@ fun Timeline(chat: ChatState) {
     }
     val messages = remember(chat.messages) { chat.messages.associateBy { it.id } }
     val byId = remember(chat.rows) { chat.rows.associateBy { it.id } }
+    val initialRowIds = remember(chat.chat) { chat.rows.mapTo(mutableSetOf()) { it.id } }
+    val streams by AppState.chatStreams.collectAsState()
+    val chatStream = streams[chat.chat]
+    val activeDraft = chatStream?.activeDraft
+    val committedHandoff = chatStream?.committedHandoff
+    // Track handoff start offsets so newly landed assistant rows inherit draft progress with zero replay.
+    val handoffOffsets = remember(chat.chat) { mutableMapOf<String, Int>() }
     // A row shows while every header above it is open; each is spaced from
     // the row shown above it (ChatRowBuilder.spacing).
     val shown = remember(chat.rows, openIds) {
@@ -120,25 +143,38 @@ fun Timeline(chat: ChatState) {
         visible.mapIndexed { index, row -> row to spacing(row.spacing, visible.getOrNull(index - 1)?.spacing) }
     }
 
+    // Visual top-to-bottom order: [historical rows...] -> [StreamingDraftItem] -> [PendingBubble rows...]
+    // In `reverseLayout = true` (index 0 = bottom), emit pending rows FIRST, then StreamingDraftItem, then history.
+    val pendingReversed = remember(shown) { shown.filter { it.first.kind == "pending" }.asReversed() }
+    val historyReversed = remember(shown) { shown.filter { it.first.kind != "pending" }.asReversed() }
+
     // Newest at the bottom: the list is reversed so it stays anchored there.
     val listState = rememberLazyListState()
-    // Follow new rows while the reader is at the newest end, as iOS's
-    // ChatFollowLatch does, and go there for a message just sent.
+    val isDragged by listState.interactionSource.collectIsDraggedAsState()
+    var userScrolledAway by remember(chat.chat) { mutableStateOf(false) }
+    val atLatest by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 24 } }
+    LaunchedEffect(isDragged, atLatest) {
+        if (atLatest) {
+            userScrolledAway = false
+        } else if (isDragged) {
+            userScrolledAway = true
+        }
+    }
+    // SmartFollowLatch: follow new rows & growing streaming draft while latched; never fight upward drag.
     val newest = shown.lastOrNull()?.first
-    var shownNewest by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(newest?.id) {
-        val previous = shownNewest
-        shownNewest = newest?.id
-        val arrived = previous?.let { id -> shown.asReversed().indexOfFirst { it.first.id == id } }?.takeIf { it >= 0 }
-        if (arrived == null || listState.firstVisibleItemIndex <= arrived || newest?.kind == "pending") listState.scrollToItem(0)
+    LaunchedEffect(newest?.id, activeDraft?.rowId, activeDraft?.text?.length) {
+        if (!userScrolledAway || newest?.kind == "pending") {
+            listState.scrollToItem(0)
+        }
     }
     val scope = rememberCoroutineScope()
-    val reversed = shown.asReversed()
+    val haptic = LocalHapticFeedback.current
+    val reversed = remember(pendingReversed, historyReversed) { pendingReversed + historyReversed }
     // The user's prompts, by their place in the reversed list: the jump control's stops.
     val prompts = remember(reversed) { reversed.withIndex().filter { it.value.first.spacing == "user" }.map { it.index } }
-    val atLatest by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 } }
     val canGoEarlier by remember { derivedStateOf { listState.canScrollForward } }
     val turnOpen = openIds.any { id -> byId[id]?.kind == "turn" }
+    val hasLiveDraftText = !activeDraft?.text.isNullOrBlank()
     Box(Modifier.fillMaxSize()) {
         // iOS sets the conversation two Dynamic Type steps below the system
         // (ChatTextSettings.defaultSizeOffset): body 15 pt at the default
@@ -149,11 +185,49 @@ fun Timeline(chat: ChatState) {
                 Modifier.fillMaxSize().testTag("chat-timeline"),
                 state = listState,
                 reverseLayout = true,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp + topOverlayPadding, bottom = 12.dp + bottomOverlayPadding),
             ) {
-                items(reversed, key = { it.first.id }) { (row, gap) ->
+                items(pendingReversed, key = { it.first.id }) { (row, gap) ->
                     RowFrame(row, gap) {
-                        RowTextMenus(row.copyText, row.selectsInPlace) { TimelineRowView(chat, row, row.message?.let(messages::get), openings) }
+                        RowTextMenus(row.copyText, row.selectsInPlace) {
+                            TimelineRowView(chat, row, row.message?.let(messages::get), openings, animateAssistant = false, initialGraphemes = Int.MAX_VALUE, showThinkingShimmer = false)
+                        }
+                    }
+                }
+                if (activeDraft != null && (activeDraft.text.isNotEmpty() || activeDraft.phase == StreamPhase.THINKING)) {
+                    item(key = "streaming-draft-slot") {
+                        StreamingDraftItem(chat.chat)
+                    }
+                }
+                items(historyReversed, key = { it.first.id }) { (row, gap) ->
+                    val message = row.message?.let(messages::get)
+                    val shouldAnimate = message?.role == Role.ASSISTANT &&
+                        TypewriterEngine.shouldAnimate(
+                            isFromCache = chat.isFromCache,
+                            wasPresentAtMount = row.id in initialRowIds,
+                            isLiveArrival = row.id == newest?.id,
+                        )
+                    val startOffset = if (shouldAnimate && message != null) {
+                        handoffOffsets[row.id] ?: if (committedHandoff?.targetRowId == row.id) {
+                            val normLen = StreamingMarkdownParser.normalizeForHandoff(committedHandoff.draftText).length
+                            val mapped = StreamingMarkdownParser.mapNormalizedOffsetToVisibleGraphemes(message.blocks, normLen)
+                            handoffOffsets[row.id] = mapped
+                            AppState.consumeCommittedHandoff(chat.chat, row.id)
+                            mapped
+                        } else 0
+                    } else 0
+                    RowFrame(row, gap) {
+                        RowTextMenus(row.copyText, row.selectsInPlace) {
+                            TimelineRowView(
+                                chat = chat,
+                                row = row,
+                                message = message,
+                                openings = openings,
+                                animateAssistant = shouldAnimate,
+                                initialGraphemes = startOffset,
+                                showThinkingShimmer = !hasLiveDraftText,
+                            )
+                        }
                     }
                 }
             }
@@ -161,21 +235,30 @@ fun Timeline(chat: ChatState) {
         JumpControl(
             showsUp = canGoEarlier || chat.hasOlder, showsDown = !atLatest, showsCollapse = turnOpen,
             onUp = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 val top = listState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: 0
                 val target = prompts.firstOrNull { it > top } ?: reversed.lastIndex
                 scope.launch { listState.showAtTop(target) }
             },
             onTop = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 scope.launch { listState.animateScrollToItem(reversed.lastIndex.coerceAtLeast(0)) }
                 if (chat.hasOlder) AppState.send("chat.loadOlder", JSONObject().put("chat", chat.chat))
             },
             onDown = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 val target = prompts.lastOrNull { it < listState.firstVisibleItemIndex }
                 scope.launch { if (target == null) listState.animateScrollToItem(0) else listState.showAtTop(target) }
             },
-            onLatest = { scope.launch { listState.animateScrollToItem(0) } },
-            onCollapse = { openIds = openIds.filter { id -> byId[id]?.kind != "turn" }.toSet() },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 8.dp),
+            onLatest = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                scope.launch { listState.animateScrollToItem(0) }
+            },
+            onCollapse = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                openIds = openIds.filter { id -> byId[id]?.kind != "turn" }.toSet()
+            },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 8.dp + bottomOverlayPadding),
         )
     }
 }
@@ -210,26 +293,112 @@ private fun RowFrame(row: TimelineRow, gap: Dp, content: @Composable () -> Unit)
     Box(Modifier.fillMaxWidth().then(nested).padding(top = gap)) { content() }
 }
 
+/**
+ * Isolated live streaming draft item subscribing directly to `AppState.chatStreams`
+ * so 200+ historical timeline rows do 0 recompositions during active streaming.
+ * SelectionContainer is intentionally omitted while animating and restored once settled.
+ */
 @Composable
-private fun TimelineRowView(chat: ChatState, row: TimelineRow, message: Message?, openings: Openings) {
-    when (row.kind) {
-        "pending" -> row.pending?.let { PendingBubble(it) }
-        "older" -> OlderRow(chat, row)
-        "turn" -> row.turn?.let { TurnHeaderRow(it, row.id in openings) { openings.toggle(row.id) } }
-        "group" -> row.group?.let { GroupRow(it, row.id in openings) { openings.toggle(row.id) } }
-        else -> message?.let { MessageView(chat, row, it, openings) }
+private fun StreamingDraftItem(chatId: Int) {
+    val ios = LocalIos.current
+    val streams by AppState.chatStreams.collectAsState()
+    val draft = streams[chatId]?.activeDraft ?: return
+    if (draft.text.isEmpty() && draft.phase == StreamPhase.THINKING) {
+        Box(Modifier.fillMaxWidth().padding(top = 10.dp).testTag("streaming-thinking")) {
+            ShimmerText(
+                text = stringResource(R.string.chat_thinking),
+                style = IosType.subheadline,
+                baseColor = ios.secondaryLabel,
+                highlightColor = ios.label.copy(alpha = 0.85f),
+            )
+        }
+        return
+    }
+    val blocks = remember(draft.text) {
+        StreamingMarkdownParser.parse(draft.text, streaming = true)
+    }
+    val targetGraphemes = remember(blocks) {
+        blocks.sumOf { block ->
+            when (block.kind) {
+                "table" -> block.table?.rows?.sumOf { r -> r.sumOf { c -> TypewriterEngine.graphemeCount(c.joinToString("") { it.text }) } } ?: 0
+                "thematicBreak" -> 1
+                else -> TypewriterEngine.graphemeCount(block.runs?.joinToString("") { it.text } ?: block.text)
+            }
+        }
+    }
+    val budget = rememberTypewriterBudget(
+        key = draft.rowId,
+        targetGraphemes = targetGraphemes,
+        animate = true,
+        initialGraphemes = 0,
+    )
+    Box(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("streaming-draft")) {
+        MarkdownView(
+            blocks = blocks,
+            revealBudget = budget,
+            isStreaming = true,
+        )
     }
 }
 
 @Composable
-private fun MessageView(chat: ChatState, row: TimelineRow, message: Message, openings: Openings) {
+private fun TimelineRowView(
+    chat: ChatState,
+    row: TimelineRow,
+    message: Message?,
+    openings: Openings,
+    animateAssistant: Boolean,
+    initialGraphemes: Int,
+    showThinkingShimmer: Boolean,
+) {
+    when (row.kind) {
+        "pending" -> row.pending?.let { PendingBubble(it) }
+        "older" -> OlderRow(chat, row)
+        "turn" -> row.turn?.let { TurnHeaderRow(it, row.id in openings, showThinkingShimmer) { openings.toggle(row.id) } }
+        "group" -> row.group?.let { GroupRow(it, row.id in openings) { openings.toggle(row.id) } }
+        else -> message?.let { MessageView(chat, row, it, openings, animateAssistant, initialGraphemes) }
+    }
+}
+
+@Composable
+private fun MessageView(
+    chat: ChatState,
+    row: TimelineRow,
+    message: Message,
+    openings: Openings,
+    animateAssistant: Boolean,
+    initialGraphemes: Int,
+) {
     val ios = LocalIos.current
     val open = row.id in openings
     when (message.role) {
         Role.USER -> UserMessage(message)
-        Role.ASSISTANT -> SelectionContainer {
-            if (message.blocks.isEmpty()) Text(message.text, style = IosType.body, color = if (row.muted) ios.secondaryLabel else ios.label)
-            else MarkdownView(message.blocks, muted = row.muted)
+        Role.ASSISTANT -> {
+            val blocks = remember(message.id, message.blocks, message.markdown) {
+                if (message.blocks.isNotEmpty() || message.markdown.isNullOrEmpty()) message.blocks
+                else StreamingMarkdownParser.parse(message.markdown, streaming = false)
+            }
+            val totalGraphemes = remember(blocks) {
+                blocks.sumOf { block ->
+                    when (block.kind) {
+                        "table" -> block.table?.rows?.sumOf { r -> r.sumOf { c -> TypewriterEngine.graphemeCount(c.joinToString("") { it.text }) } } ?: 0
+                        "thematicBreak" -> 1
+                        else -> TypewriterEngine.graphemeCount(block.runs?.joinToString("") { it.text } ?: block.text)
+                    }
+                }
+            }
+            val budget = rememberTypewriterBudget(
+                key = message.id,
+                targetGraphemes = totalGraphemes,
+                animate = animateAssistant && blocks.isNotEmpty(),
+                initialGraphemes = initialGraphemes,
+            )
+            val isTyping = animateAssistant && budget < totalGraphemes
+            val content: @Composable () -> Unit = {
+                if (blocks.isEmpty()) Text(message.text, style = IosType.body, color = if (row.muted) ios.secondaryLabel else ios.label)
+                else MarkdownView(blocks, muted = row.muted, revealBudget = budget, isStreaming = isTyping)
+            }
+            if (isTyping) content() else SelectionContainer { content() }
         }
         Role.REASONING -> ReasoningRow(message, open) { openings.toggle(row.id) }
         Role.TOOL -> message.tool?.let { tool ->
@@ -366,7 +535,7 @@ private fun StatusLabel(icon: ImageVector, text: String, color: Color, align: Te
 
 /** "Working for 1:05" while the turn runs; "Worked for 35s" over a finished turn's steps; a hairline under it (ChatTurnHeaderRow). */
 @Composable
-private fun TurnHeaderRow(turn: TurnHeader, open: Boolean, toggle: () -> Unit) {
+private fun TurnHeaderRow(turn: TurnHeader, open: Boolean, showThinkingShimmer: Boolean = false, toggle: () -> Unit) {
     val ios = LocalIos.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (turn.state == "working") {
@@ -377,11 +546,21 @@ private fun TurnHeaderRow(turn: TurnHeader, open: Boolean, toggle: () -> Unit) {
                     delay(1_000)
                 }
             }
+            val label = stringResource(R.string.chat_working_for, clock((now - (turn.since ?: now)) / 1_000))
             Box(Modifier.fillMaxWidth().heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
-                Text(
-                    stringResource(R.string.chat_working_for, clock((now - (turn.since ?: now)) / 1_000)),
-                    style = IosType.subheadline.copy(fontFeatureSettings = "tnum"), color = ios.secondaryLabel,
-                )
+                if (showThinkingShimmer) {
+                    ShimmerText(
+                        text = label,
+                        style = IosType.subheadline.copy(fontFeatureSettings = "tnum"),
+                        baseColor = ios.secondaryLabel,
+                        highlightColor = ios.label.copy(alpha = 0.85f),
+                    )
+                } else {
+                    Text(
+                        label,
+                        style = IosType.subheadline.copy(fontFeatureSettings = "tnum"), color = ios.secondaryLabel,
+                    )
+                }
             }
         } else {
             Row(
@@ -414,9 +593,14 @@ private fun duration(seconds: Double): String {
 
 @Composable
 private fun Chevron(open: Boolean, tint: Color) {
+    val angle by animateFloatAsState(
+        targetValue = if (open) 90f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+        label = "chevron-rotate",
+    )
     Icon(
         Glyphs.ChevronRight, null,
-        Modifier.size(14.dp).rotate(if (open) 90f else 0f), tint = tint,
+        Modifier.size(14.dp).rotate(angle), tint = tint,
     )
 }
 
@@ -496,7 +680,11 @@ private fun ReasoningRow(message: Message, open: Boolean, toggle: () -> Unit) {
             Text(title, style = IosType.subheadline, color = ios.secondaryLabel)
             if (message.text.isNotEmpty()) Chevron(open, ios.secondaryLabel)
         }
-        if (open) {
+        AnimatedVisibility(
+            visible = open,
+            enter = expandVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(),
+            exit = shrinkVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeOut(),
+        ) {
             SelectionContainer {
                 Text(message.text, style = IosType.subheadline, color = ios.secondaryLabel, modifier = Modifier.padding(start = detailIndent))
             }
@@ -534,7 +722,11 @@ private fun ToolRow(chat: ChatState, rowId: String, tool: Tool, open: Boolean, o
             if (canExpand) Chevron(open, ios.secondaryLabel)
             Spacer(Modifier.weight(0.001f))
         }
-        if (open && tool.expandable) {
+        AnimatedVisibility(
+            visible = open && tool.expandable,
+            enter = expandVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(),
+            exit = shrinkVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeOut(),
+        ) {
             Box(Modifier.padding(start = detailIndent)) { ToolDetails(chat, tool) }
         }
         if (!tool.showsDiffAsOutput && (tool.files.isNotEmpty() || tool.fileNotes.isNotEmpty())) {
@@ -732,7 +924,13 @@ private fun PlanRow(message: Message) {
             Text(stringResource(R.string.chat_plan), style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel, modifier = Modifier.weight(1f))
             plan?.let { StatusBadge(it.status, null, it.cardAnswer, false) }
         }
-        SelectionContainer { MarkdownView(message.blocks) }
+        SelectionContainer {
+            val planBlocks = remember(message.id, message.blocks, message.markdown) {
+                if (message.blocks.isNotEmpty() || message.markdown.isNullOrEmpty()) message.blocks
+                else StreamingMarkdownParser.parse(message.markdown, streaming = false)
+            }
+            MarkdownView(planBlocks)
+        }
         plan?.note?.takeIf { it.isNotEmpty() }?.let { StatusLabel(Glyphs.TextBubble, it, ios.secondaryLabel, style = IosType.footnote) }
     }
 }

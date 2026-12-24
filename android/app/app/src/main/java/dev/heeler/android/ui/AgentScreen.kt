@@ -164,22 +164,28 @@ fun AgentScreen(
 
     // The terminal's theme runs up under the header; Chat sits on the app's background.
     val palette = terminalPalette()
-    Box(Modifier.fillMaxSize().background(if (showChat) ios.background else palette.background)) {
-        Column(Modifier.fillMaxSize()) {
-            if (expanded) header(Modifier) else Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars))
-            Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) {
-                if (showChat) {
-                    ChatSurface(
-                        hostId, paneId, onShowTerminal = { choose(false) },
-                        statusLine = { state ->
-                            agent?.let {
-                                val permission = state?.permissionMode?.let { mode -> mode to (state.permissionTitle ?: mode) }
-                                AgentStatusLine(it, latency, permission)
-                            }
-                        },
-                        switcher = switcher,
-                    )
-                } else {
+    if (showChat) {
+        Box(Modifier.fillMaxSize().background(ios.background)) {
+            Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
+                ChatSurface(
+                    hostId, paneId, onShowTerminal = { choose(false) },
+                    statusLine = { state ->
+                        agent?.let {
+                            val permission = state?.permissionMode?.let { mode -> mode to (state.permissionTitle ?: mode) }
+                            AgentStatusLine(it, latency, permission)
+                        }
+                    },
+                    switcher = switcher,
+                    topOverlayPadding = if (expanded) 56.dp else 0.dp,
+                )
+            }
+            header(Modifier.align(Alignment.TopCenter))
+        }
+    } else {
+        Box(Modifier.fillMaxSize().background(palette.background)) {
+            Column(Modifier.fillMaxSize()) {
+                if (expanded) header(Modifier) else Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars))
+                Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) {
                     TerminalSurface(
                         hostId, paneId, agent = true, modifier = Modifier.fillMaxSize(),
                         above = {
@@ -192,8 +198,8 @@ fun AgentScreen(
                     )
                 }
             }
+            if (!expanded) header(Modifier.align(Alignment.TopEnd))
         }
-        if (!expanded) header(Modifier.align(Alignment.TopEnd))
     }
 }
 

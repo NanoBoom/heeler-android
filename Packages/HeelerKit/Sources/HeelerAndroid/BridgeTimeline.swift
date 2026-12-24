@@ -140,9 +140,9 @@ extension HeelerBridge {
             var message = MessageSnapshot(id: id, role: "user", text: user.displayText)
             message.user = UserSnapshot(user)
             return message
-        case .assistant(let source, let blocks):
-            var message = MessageSnapshot(id: id, role: "assistant", text: ChatMarkdown.plainText(source))
-            message.blocks = bridgeBlocks(source, blocks, chat)
+        case .assistant(let source, _):
+            var message = MessageSnapshot(id: id, role: "assistant", text: source)
+            message.markdown = source
             return message
         case .reasoning(let reasoning):
             var message = MessageSnapshot(id: id, role: "reasoning", text: reasoning.text)
@@ -152,9 +152,9 @@ extension HeelerBridge {
             var message = MessageSnapshot(id: id, role: "tool", text: tool.title)
             message.tool = ToolSnapshot(tool, diffs: row.precomputedInlineDiffs)
             return message
-        case .plan(let plan, let blocks):
-            var message = MessageSnapshot(id: id, role: "plan", text: ChatMarkdown.plainText(plan.text))
-            message.blocks = bridgeBlocks(plan.text, blocks, chat)
+        case .plan(let plan, _):
+            var message = MessageSnapshot(id: id, role: "plan", text: plan.text)
+            message.markdown = plan.text
             message.plan = PlanSnapshot(
                 status: plan.status.rawValue, cardAnswer: plan.cardAnswer.map(ToolSnapshot.answer), note: plan.note)
             return message
@@ -177,13 +177,6 @@ extension HeelerBridge {
         case .pending, .olderHistory, .turnHeader, .toolGroup:
             return nil
         }
-    }
-
-    private func bridgeBlocks(_ source: String, _ blocks: [ChatMarkdownBlock], _ chat: BridgeChat) -> [BridgeBlock] {
-        if let cached = chat.blocks[source] { return cached }
-        let converted = blocks.map(BridgeBlock.init)
-        chat.blocks[source] = converted
-        return converted
     }
 
     static func wireID(_ id: ChatRowID) -> String {
@@ -239,7 +232,8 @@ extension HeelerBridge {
         let id: String
         let role: String
         let text: String
-        var blocks: [BridgeBlock]?
+        /// Raw Markdown source for Kotlin-side parsing (`assistant` and `plan` rows).
+        var markdown: String?
         var tool: ToolSnapshot?
         var user: UserSnapshot?
         var durationMs: Int?

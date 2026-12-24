@@ -16,7 +16,7 @@ import HeelerDomain
 extension HeelerBridge {
     func agentListSnapshot(_ core: Core) -> Data {
         let console = core.console, list = core.agentList
-        let hosts = core.hostStore.hosts.filter(\.serverKind.isConfirmed)
+        let hosts = HeelerBridge.supportedHosts(core.hostStore.hosts)
         let machines = HostMachine.grouped(hosts)
         let hostFilter = list.hostFilter
         let query = core.queries.agents.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -117,7 +117,7 @@ extension HeelerBridge {
             core.queries.agents = try BridgeWire.decode(SearchArgument.self, from: data).query
         case "list.toggleHost":
             let hostID = try record(try BridgeWire.decode(HostArgument.self, from: data).hostId, core).id
-            let machines = HostMachine.grouped(core.hostStore.hosts.filter(\.serverKind.isConfirmed))
+            let machines = HostMachine.grouped(HeelerBridge.supportedHosts(core.hostStore.hosts))
             guard let machine = machines.first(where: { $0.contains(hostID) }) else { throw BridgeError.notFound("host \(hostID)") }
             list.toggleHostFilter(machine)
         case "list.clearHosts":
@@ -138,7 +138,7 @@ extension HeelerBridge {
             if let workspaceID = arguments.workspaceId {
                 list.toggleWorkspace(ConsoleWorkspaceSection.ID(hostID: hostID, workspaceID: workspaceID))
             } else {
-                let machine = HostMachine.grouped(core.hostStore.hosts.filter(\.serverKind.isConfirmed))
+                let machine = HostMachine.grouped(HeelerBridge.supportedHosts(core.hostStore.hosts))
                     .first { $0.contains(hostID) }
                 list.toggleCollapsed(machine?.servers.map(\.id) ?? [hostID])
             }

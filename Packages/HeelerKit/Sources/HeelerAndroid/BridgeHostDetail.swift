@@ -248,31 +248,31 @@ extension HeelerBridge {
     private func nameCheck(
         _ kind: ServerKind, _ name: String, _ page: BridgeHostDetail, _ machine: HostMachine
     ) -> NameCheck {
-        let server = HostServerKey(kind: kind, name: kind == .rex ? "" : name)
+        guard kind == .herdrCore else {
+            return NameCheck(footer: Self.unsupportedHostMessage, refused: true)
+        }
+        let server = HostServerKey(kind: kind, name: name)
         let refusal: String? =
             if let refusal = kind.sessionNameRefusal(name) { refusal }
-            else if page.scan?.isNativeWindows == true, kind == .herdrCore,
+            else if page.scan?.isNativeWindows == true,
                 let refusal = HerdrCoreSessionName.windowsRefusal(name) { refusal }
             else if machine.record(of: server) != nil { String(localized: "This server is already on.") }
             else { nil }
         if let refusal { return NameCheck(footer: refusal, refused: true) }
-        let footer =
-            kind == .rex
-            ? String(localized: "Turns on Rex for \(machine.name) so Heeler connects once Rex is running.")
-            : String(
-                localized:
-                    "For a session or socket that Scan Again does not list. Heeler connects to it by this name once it runs on \(machine.name).")
+        let footer = String(
+            localized:
+                "For a session that Scan Again does not list. Heeler connects to it by this name once it runs on \(machine.name).")
         return NameCheck(footer: footer, refused: false)
     }
 
     private func serverKey(_ kind: String, _ name: String) throws -> HostServerKey {
         let kind = try serverKind(kind)
-        return HostServerKey(kind: kind, name: kind == .rex ? "" : name)
+        return HostServerKey(kind: kind, name: name)
     }
 
     private func serverKind(_ name: String) throws -> ServerKind {
-        guard let kind = ServerKind(rawValue: name), kind.isConfirmed else {
-            throw BridgeError.badArguments("no server kind \(name)")
+        guard let kind = ServerKind(rawValue: name), kind == .herdrCore else {
+            throw BridgeError(code: "refused", message: Self.unsupportedHostMessage)
         }
         return kind
     }
@@ -333,7 +333,7 @@ extension HeelerBridge {
             addByName: .init(
                 title: String(localized: "Add by Name"), cancel: String(localized: "Cancel"),
                 turnOn: String(localized: "Turn On"), kind: String(localized: "Kind"),
-                kinds: [ServerKind.herdrTUI, .herdrCore, .tmux, .rex].map { kind in
+                kinds: [ServerKind.herdrCore].map { kind in
                     .init(kind: kind.rawValue, title: kind.displayName, placeholder: Self.namePlaceholder(kind))
                 }))
     }
@@ -349,7 +349,7 @@ extension HeelerBridge {
     /// Every Server known on the Host, in an order a switch does not
     /// disturb: by kind, a kind's default first, then by name.
     private func servers(_ page: BridgeHostDetail, _ machine: HostMachine, _ core: Core) -> HostDetailSnapshot.Servers {
-        let found = HostServerDiscoveryStore.shared.found(on: machine.id)
+        let found = HostServerDiscoveryStore.shared.found(on: machine.id).filter { $0.key.kind == .herdrCore }
         var listed: Set<HostServerKey> = []
         typealias Row = (id: String, key: HostServerKey, record: Host?, found: FoundServer?)
         var rows = machine.servers.compactMap { record -> Row? in
@@ -360,10 +360,11 @@ extension HeelerBridge {
         rows += found.filter { !listed.contains($0.key) }.map { server -> Row in
             (id: "\(server.key.kind.rawValue).\(server.key.name)", key: server.key, record: nil, found: server)
         }
-        let kinds: [ServerKind] = [.herdrTUI, .herdrCore, .tmux, .rex]
         rows.sort { lhs, rhs in
-            (kinds.firstIndex(of: lhs.key.kind) ?? kinds.count, lhs.key.distinguishingName ?? "", lhs.record?.id.uuidString ?? "")
-                < (kinds.firstIndex(of: rhs.key.kind) ?? kinds.count, rhs.key.distinguishingName ?? "", rhs.record?.id.uuidString ?? "")
+            let lhsSupported = lhs.key.kind == .herdrCore ? 0 : 1
+            let rhsSupported = rhs.key.kind == .herdrCore ? 0 : 1
+            return (lhsSupported, lhs.key.distinguishingName ?? "", lhs.record?.id.uuidString ?? "")
+                < (rhsSupported, rhs.key.distinguishingName ?? "", rhs.record?.id.uuidString ?? "")
         }
         let console = core.console, scanner = page.scanner
         var failure: HostDetailSnapshot.Failure?
@@ -388,26 +389,28 @@ extension HeelerBridge {
             failure: failure,
             placeholder: placeholder,
             rows: rows.map { row in
-                let state = row.record.map { record in
+                let unsupported = row.key.kind != .herdrCore
+                let state = unsupported ? nil : row.record.map { record in
                     HostServerStateLine(
                         found: row.found, status: console.hostStatuses[record.id],
                         standingFailure: console.hostStandingFailures[record.id],
                         syncIssue: console.hostSyncErrors[record.id], usesHerdrEndpoint: record.herdrEndpoint != nil)
                 }
-                let line = if let state { state.text } else { row.found?.stateLine ?? String(localized: "Off") }
+                let line = if unsupported { Self.unsupportedHostMessage }
+                    else if let state { state.text }
+                    else { row.found?.stateLine ?? String(localized: "Off") }
                 let busy = page.turningOn.contains(row.key)
                     || row.record.map { core.removalDependencies.inFlight.contains($0.id) } == true
                 return .init(
                     id: row.id, kind: row.key.kind.rawValue, name: row.key.name, title: row.key.label,
-                    line: line, problem: state?.isProblem == true,
+                    line: line, problem: unsupported || state?.isProblem == true,
                     newTag: row.record == nil && page.newServers.contains(row.key) ? String(localized: "New") : nil,
-                    hostId: row.record?.id.uuidString, on: row.record != nil, busy: busy)
+                    hostId: unsupported ? nil : row.record?.id.uuidString, on: row.record != nil, busy: busy)
             },
-            missing: (page.scan?.missing ?? []).map { missing in
+            missing: (page.scan?.missing ?? []).filter { $0.kind == .herdrCore }.map { missing in
                 let guide = BridgeSetupGuide.backend(missing.kind)
                 return .init(
-                    title: guide != nil && missing.kind != .rex
-                        ? String(localized: "\(missing.kind.displayName) not found") : missing.kind.displayName,
+                    title: guide != nil ? String(localized: "\(missing.kind.displayName) not found") : missing.kind.displayName,
                     note: missing.note,
                     guide: guide.map { .init(title: String(localized: "Setup Guide"), backend: $0, platform: platform) })
             },

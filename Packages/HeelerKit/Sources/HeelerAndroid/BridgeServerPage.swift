@@ -16,8 +16,6 @@ final class BridgeServerPage {
     var isOpen = true
     /// Why the last session choice could not be saved.
     var sessionSelectionError: String?
-    /// A connected tmux Server's Claude Code hooks, made as the section shows.
-    var hooks: ClaudeCodeHooksFlow?
     /// A passing check not yet acted on: it may dial the Console once
     /// (`HostOnboardingConsoleRecovery`).
     var isConsoleRecoveryArmed = false
@@ -34,8 +32,8 @@ extension HeelerBridge {
     func performServerPageCommand(_ command: String, _ data: Data, _ core: Core) async throws -> Data {
         if command == "server.open" {
             let host = try record(try BridgeWire.decode(PageReference.self, from: data).hostId, core)
-            guard host.serverKind.isConfirmed else {
-                throw BridgeError(code: "refused", message: "no Server is on this record")
+            guard Self.isSupportedHost(host) else {
+                throw BridgeError(code: "refused", message: Self.unsupportedHostMessage)
             }
             serverPage?.store.cancelChecks()
             let page = BridgeServerPage(hostID: host.id, store: onboardingStore(for: host, core))
@@ -70,9 +68,6 @@ extension HeelerBridge {
             if store.coreStartOffer == .start {
                 store.requestCoreStart()
                 await store.confirmCoreStart()
-            } else if store.tmuxStartOffer == .start {
-                store.requestTmuxStart()
-                await store.confirmTmuxStart()
             } else {
                 throw BridgeError(code: "refused", message: "nothing to start")
             }
@@ -93,18 +88,6 @@ extension HeelerBridge {
             await store.runPluginAction(action)
         case "server.dismissAlert":
             page.sessionSelectionError = nil
-        case "server.hooks.load":
-            await page.hooks?.load()
-        case "server.hooks.review", "server.hooks.accept", "server.hooks.dismiss":
-            let arguments = try BridgeWire.decode(HooksRoot.self, from: data)
-            guard let hooks = page.hooks, let root = hooks.roots.first(where: { $0.id == arguments.root }) else {
-                throw BridgeError.notFound("Claude Code root \(arguments.root)")
-            }
-            switch command {
-            case "server.hooks.review": await hooks.review(root, adding: arguments.adding ?? true)
-            case "server.hooks.accept": await hooks.accept(root)
-            default: await hooks.dismiss(root)
-            }
         default:
             throw BridgeError.unknownCommand(command)
         }
@@ -193,20 +176,6 @@ extension HeelerBridge {
             let usage = console.agentUsageStore(for: page.hostID)
             Task { await usage.refresh(userInitiated: true) }
         }
-        watch({ [weak self] () -> Bool in
-            guard let page = self?.openServerPage else { return false }
-            return page.store.host.serverKind == .tmux && console.hostStatuses[page.hostID] == .connected
-        }) { [weak self] shows in
-            guard let page = self?.openServerPage else { return }
-            guard shows else {
-                page.hooks = nil
-                return
-            }
-            guard page.hooks == nil else { return }
-            let hooks = console.claudeCodeHooksFlow(on: page.hostID)
-            page.hooks = hooks
-            Task { await hooks.loadIfNeeded() }
-        }
     }
 
     private var openServerPage: BridgeServerPage? {
@@ -251,16 +220,13 @@ extension HeelerBridge {
             keyReplacement: store.pendingHostKeyReplacement.map(BridgeKeyReplacement.init),
             integration: integration(store),
             preflight: preflight(store),
-            rex: host.serverKind == .rex ? rex(host, console) : nil,
             start: start(store),
             environment: console.hostCoreEnvironmentNotices[host.id].map { notice in
                 .init(
-                    header: host.serverKind == .tmux
-                        ? String(localized: "Tmux Environment") : String(localized: "Core Environment"),
+                    header: String(localized: "Core Environment"),
                     rows: notice.variables.map { .init(name: $0.name, breaks: $0.breaks) },
                     footer: HerdrCoreEnvironmentNotice.fix(for: host.serverKind))
             },
-            hooks: page.hooks.map(Self.hooks),
             usage: host.serverKind.hasHostIntegrations
                 ? serverUsage(host.id, name: host.displayName, store: console.agentUsageStore(for: host.id)) : nil,
             sessions: sessions(store, core),
@@ -380,122 +346,7 @@ extension HeelerBridge {
             }
             sections.append(section)
         }
-        if store.tmuxStartOffer != nil || store.tmuxStart.note != nil {
-            let running = store.tmuxStart == .running
-            var section = ServerPageSnapshot.Start(id: "tmux", note: store.tmuxStart.note)
-            switch store.tmuxStartOffer {
-            case .start:
-                section.button = .init(
-                    title: running ? String(localized: "Starting Tmux…") : String(localized: "Start Tmux"),
-                    running: running,
-                    confirmation: .init(
-                        title: String(localized: "Start Tmux?"),
-                        message: TmuxStartConfirmation(socket: host.tmuxSocketName).message,
-                        button: String(localized: "Start"), cancel: String(localized: "Cancel")))
-            case .instructions(let command):
-                section.explanation = store.tmuxStartOffer?.explanation
-                section.command = command
-            case nil:
-                break
-            }
-            sections.append(section)
-        }
         return sections
-    }
-
-    /// What a Rex Server offers this device. The banner line points at
-    /// notification settings Android does not have, so it is left out.
-    private func rex(_ host: Host, _ console: ConsoleStore) -> ServerPageSnapshot.Rex {
-        let capabilities = console.capabilities(for: host)
-        var rows: [ServerPageSnapshot.Rex.Row] = []
-        if let kernel = console.hostCoreKernels[host.id] {
-            rows.append(.init(text: String(localized: "Host System"), value: kernel == HerdrCoreLocator.macOSKernel ? "macOS" : kernel))
-            if let revision = capabilities.rexAPIRevision {
-                rows.append(.init(text: String(localized: "Negotiated API Revision"), value: String(revision)))
-            }
-            if capabilities.startsAgents {
-                rows.append(.init(text: String(localized: "New Agent can use a Workspace, a launch preset or a new Git worktree.")))
-            }
-            if capabilities.readsProjects {
-                rows.append(.init(text: String(localized: "Open Files and Changes from an Agent. Open Skills from its keyboard.")))
-            }
-            func names(_ programs: [ChatProgram]) -> String? {
-                let names = programs.compactMap { SupportedAgentKind(rawValue: $0.rawValue)?.displayName }
-                return names.isEmpty ? nil : names.formatted(.list(type: .and))
-            }
-            if let chat = names(ChatProgram.allCases.filter {
-                capabilities.offersChat(for: $0) && !capabilities.readOnlyChatPrograms.contains($0)
-            }) {
-                rows.append(.init(text: String(localized: "Native Chat"), value: chat))
-            }
-            if let readOnly = names(ChatProgram.allCases.filter(capabilities.readOnlyChatPrograms.contains)) {
-                rows.append(.init(text: String(localized: "Read-Only Chat"), value: readOnly))
-            }
-            rows.append(.init(
-                text: String(localized: "Use the terminal for other programs and unverified prompts. Manage splits and move blocks in Rex on the Host."),
-                secondary: true))
-        } else {
-            rows.append(.init(text: String(localized: "Connect to see the actions and Chat programs available on this Host.")))
-        }
-        return .init(header: String(localized: "Available on This Rex Server"), rows: rows)
-    }
-
-    /// `ClaudeCodeHooksSection`: each configuration root and the change that
-    /// adds or removes Heeler's hooks, shown before it is written.
-    private static func hooks(_ flow: ClaudeCodeHooksFlow) -> ServerPageSnapshot.Hooks {
-        var failure: String?
-        if case .failed(let message) = flow.phase { failure = message }
-        return .init(
-            header: String(localized: "Claude Code Hooks"),
-            footer: String(localized: "Claude Code Agents Heeler starts report their status already. Adding the hooks does the same for ones you start yourself."),
-            loading: flow.phase == .loading,
-            failure: failure, tryAgain: String(localized: "Try Again"),
-            roots: flow.phase == .loaded ? flow.roots.map { root in hooksRoot(root, flow) } : [],
-            accountsUnreadable: flow.phase == .loaded && flow.accountsUnreadable
-                ? String(localized: "Heeler couldn't read this Host's Accounts.") : nil)
-    }
-
-    private static func hooksRoot(_ root: ClaudeCodeHooksFlow.Root, _ flow: ClaudeCodeHooksFlow) -> ServerPageSnapshot.Hooks.Root {
-        var row = ServerPageSnapshot.Hooks.Root(
-            id: root.id, title: root.accountName ?? String(localized: "Default"), path: root.path, state: "busy")
-        switch flow.states[root.id] ?? .reading {
-        case .reading, .writing:
-            break
-        case .read(let presence):
-            row.state = "read"
-            row.status =
-                switch presence {
-                case .on: String(localized: "On")
-                case .partly: String(localized: "Incomplete")
-                case .off: String(localized: "Off")
-                case nil: String(localized: "Unknown")
-                }
-            if presence != .on { row.add = String(localized: "Add Hooks") }
-            if presence != .off { row.remove = String(localized: "Remove Hooks") }
-        case .review(let change, let adding):
-            row.state = "review"
-            row.change = .init(
-                path: change.path,
-                lines: change.shownLines.map { line in
-                    .init(
-                        added: line.kind == .added, text: line.text,
-                        noNewline: line.endsWithoutNewline ? String(localized: " (no newline)") : nil)
-                })
-            if adding, let folder = flow.scriptFolder {
-                row.folder = .init(
-                    path: folder,
-                    files: [ClaudeCodeHooks.scriptName, ClaudeCodeHooks.launchSettingsName].map {
-                        (RemoteFilePath.join(folder, $0) as NSString).lastPathComponent
-                    })
-            }
-            row.apply = String(localized: "Apply This Change")
-            row.cancel = String(localized: "Cancel")
-        case .refused(let message), .failed(let message):
-            row.state = "message"
-            row.message = message
-            row.ok = String(localized: "OK")
-        }
-        return row
     }
 
     /// Herdr's sessions on a Herdr TUI Server, the selected one checked.
@@ -554,10 +405,8 @@ extension HeelerBridge {
             let keyReplacement: BridgeKeyReplacement?
             let integration: Integration?
             let preflight: Preflight
-            let rex: Rex?
             let start: [Start]
             let environment: Environment?
-            let hooks: Hooks?
             let usage: ServerUsage?
             let sessions: Sessions?
             let signIn: SignIn?
@@ -649,7 +498,7 @@ extension HeelerBridge {
         }
 
         struct Start: Encodable {
-            /// `core` or `tmux`.
+            /// `core`.
             let id: String
             var button: Button? = nil
             var explanation: String? = nil

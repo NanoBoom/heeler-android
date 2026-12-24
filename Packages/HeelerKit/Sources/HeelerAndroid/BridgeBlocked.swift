@@ -188,10 +188,10 @@ extension HeelerBridge {
                     !$0.hasPrefix("Claude has written up a plan") && $0 != "Would you like to proceed?"
                 }
                 let plan = BlockedRequestMatch.claudePlanText(call: request?.summary, shownRows: shown)
-                pieces.append(.init(kind: "plan", text: plan, blocks: ChatMarkdown.blocks(from: plan).map(BridgeBlock.init)))
+                pieces.append(.init(kind: "plan", text: plan, markdown: plan))
             case .devinPlan, .droidSpec, .droidSpecAutonomy, .droidSpecFeedback:
                 let plan = request?.summary ?? dialog.body.joined(separator: "\n")
-                pieces.append(.init(kind: "plan", text: plan, blocks: ChatMarkdown.blocks(from: plan).map(BridgeBlock.init)))
+                pieces.append(.init(kind: "plan", text: plan, markdown: plan))
             case .claudeQuestion, .codexQuestion, .codexAsyncQuestion, .ompQuestion, .grokQuestion, .openCodeQuestion,
                 .agyQuestion:
                 var question = PieceSnapshot(kind: "question", text: subject.question ?? dialog.title)
@@ -353,14 +353,14 @@ extension HeelerBridge {
 
     struct PieceSnapshot: Encodable {
         /// `text`, `code` (with `command` for a shell command), `changes`
-        /// (`lines`, `marks`), `plan` (`text`, `blocks`), `question` (`text`,
+        /// (`lines`, `marks`), `plan` (`text`, `markdown`), `question` (`text`,
         /// `progress`) or `review`.
         let kind: String
         var text: String?
         var command: Bool?
         var lines: [String]?
         var marks: Bool?
-        var blocks: [BridgeBlock]?
+        var markdown: String?
         var progress: String?
         var review: [ReviewSnapshot]?
     }

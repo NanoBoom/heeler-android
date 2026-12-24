@@ -1,0 +1,12 @@
+# Baseline Profile rules for Heeler Android streaming chat hot paths.
+HSPLdev/heeler/android/chat/StreamingMarkdownParser;->**(**)**
+HSPLdev/heeler/android/chat/TypewriterEngine;->**(**)**
+HSPLdev/heeler/android/chat/PerChatStreamReducer;->**(**)**
+HSPLdev/heeler/android/chat/StreamingTextEffects;->**(**)**
+HSPLdev/heeler/android/ui/ChatMarkdownKt;->**(**)**
+HSPLdev/heeler/android/ui/ChatTimelineKt;->**(**)**
+HSPLdev/heeler/android/ui/ChatScreenKt;->**(**)**
+HSPLdev/heeler/android/ui/IosChromeKt;->liquidGlass**(**)**
+HSPLorg/intellij/markdown/parser/MarkdownParser;->**(**)**
+HSPLdev/snipme/highlights/Highlights;->**(**)**
+HSPLdev/chrisbanes/haze/**->**(**)**

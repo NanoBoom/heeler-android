@@ -15,11 +15,15 @@ extension HeelerBridge {
             if let hostId = arguments.besideHostId, let paneId = arguments.besidePaneId {
                 origin = StartAgentStore.LaunchOrigin(beside: try consoleAgent(.init(hostId: hostId, paneId: paneId), core), in: console)
             }
-            let hosts = core.hostStore.hosts.filter(\.serverKind.isConfirmed)
+            let hosts = HeelerBridge.supportedHosts(core.hostStore.hosts)
                 .newAgentDestinations { console.capabilities(for: $0) }
             let store = Self.startAgentStore(hosts: hosts, console: console, origin: origin)
             if let hostId = arguments.hostId, origin == nil {
-                let id = try record(hostId, core).id
+                let host = try record(hostId, core)
+                guard Self.isSupportedHost(host) else {
+                    throw BridgeError(code: "refused", message: Self.unsupportedHostMessage)
+                }
+                let id = host.id
                 if let choice = store.hostChoices.first(where: { $0.servers.contains { $0.id == id } }) {
                     store.selectHost(choice.id)
                 }

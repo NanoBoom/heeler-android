@@ -23,6 +23,8 @@ interface HeelerListener {
     fun onEvent(json: String)
     /** Raw output of terminal [terminal]. Called on the main thread. */
     fun onTerminalOutput(terminal: Int, bytes: ByteArray)
+    /** Compact UTF-8 JSON delta for live streaming in chat [chat]. Called on the main thread. */
+    fun onChatDelta(chat: Int, bytes: ByteArray)
 }
 
 object HeelerCore {
@@ -42,11 +44,26 @@ object HeelerCore {
 }
 ```
 
-The method names and signatures are fixed: Swift looks up `onEvent(Ljava/lang/String;)V`
-and `onTerminalOutput(I[B)V` on the listener's class, and exports
+The method names and signatures are fixed: Swift looks up `onEvent(Ljava/lang/String;)V`,
+`onTerminalOutput(I[B)V` and `onChatDelta(I[B)V` on the listener's class, and exports
 `Java_dev_heeler_android_core_HeelerCore_start`, `..._send`, `..._terminalInput`
 and `..._terminalResize`. Keep the listener's class and these members from R8
 (`-keep class * implements dev.heeler.android.core.HeelerListener { *; }`).
+
+### Live chat deltas (`onChatDelta`)
+
+During active `herdr-core` generation while Chat is visible, Swift streams compact
+UTF-8 JSON deltas over `onChatDelta(chat, bytes)` instead of re-emitting full
+`chat` snapshots:
+
+```json
+{"op":"replace|append|handoff|clear","rowId":"streaming:1:0","handoffTo":"entry-id","seq":42,"text":"...","phase":"thinking|streaming|settling"}
+```
+
+Android merges `chat` snapshots (carrying `isFromCache: Boolean` and raw `markdown`
+on `assistant`, `plan`, and blocked `plan` pieces instead of pre-parsed `blocks`)
+with `onChatDelta` through a serialized per-chat reducer. Non-`chat` events remain
+synchronous on the main thread.
 
 ## Start
 
@@ -164,8 +181,19 @@ content. Ignore fields you do not know; later versions add fields within
 protocol 1.
 
 IDs: `hostId` is a Host record's UUID string. `paneId` is the server's pane
-ID (`%3` on tmux, `w1:p2` on Herdr TUI, `t2` on Herdr Core). `terminal` and
-`chat` are integers Swift assigns, unique for the process.
+ID (`t2` on Herdr Core). `terminal` and `chat` are integers Swift assigns,
+unique for the process.
+
+## Backend scope (Android)
+
+Android supports **`herdr-core` servers only** (`serverKind == .herdrCore`).
+Tmux, Herdr TUI, and Rex are filtered out of `console.setHosts`, discovery,
+setup guides, and creation/connection commands at the `HeelerAndroid` bridge
+boundary (returning `error.code == "refused"` with `"Android supports Herdr
+Core servers only."`). Legacy persisted non-`herdr-core` records remain
+visible in `hosts` as unavailable/problem rows so users can remove them via
+`host.remove`. Shared `HeelerDomain` and `HeelerTransport` stay intact so
+upstream iOS builds and tests remain unaffected.
 
 ## Commands
 

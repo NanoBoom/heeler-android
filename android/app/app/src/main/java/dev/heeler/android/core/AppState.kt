@@ -4,6 +4,10 @@ import android.content.Context
 import android.system.Os
 import android.util.Log
 import dev.heeler.android.BuildConfig
+import dev.heeler.android.chat.ChatSnapshotDecoderPipeline
+import dev.heeler.android.chat.ChatStreamState
+import dev.heeler.android.chat.PerChatStreamReducer
+import dev.heeler.android.chat.StreamingMarkdownParser
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,6 +91,18 @@ object AppState : HeelerListener {
     val terminals: StateFlow<Map<Int, TerminalState>> = _terminals.asStateFlow()
     private val _chats = MutableStateFlow<Map<Int, ChatState>>(emptyMap())
     val chats: StateFlow<Map<Int, ChatState>> = _chats.asStateFlow()
+    private val streamReducer = PerChatStreamReducer()
+    /** Per-chat live streaming draft & handoff state merged with `"chat"` snapshots. */
+    val chatStreams: StateFlow<Map<Int, ChatStreamState>> = streamReducer.streams
+    /** Enriches decoded `ChatState` with off-main-thread Markdown AST blocks. */
+    internal var chatMarkdownEnricher: (ChatState) -> ChatState = StreamingMarkdownParser::enrich
+    private val chatDecoder = ChatSnapshotDecoderPipeline(
+        decode = { rawJson -> chatMarkdownEnricher(Parse.chat(JSONObject(rawJson))) },
+        onDecoded = { state ->
+            streamReducer.onSnapshotCommitted(state.chat, state.rows.mapTo(mutableSetOf()) { it.id })
+            _chats.update { it + (state.chat to state) }
+        },
+    )
     private val _usage = MutableStateFlow<UsageState?>(null)
     /** The Usage tab, as the core writes it (BRIDGE.md, "Usage"). */
     val usage: StateFlow<UsageState?> = _usage.asStateFlow()
@@ -261,8 +277,31 @@ object AppState : HeelerListener {
         if (queue.sumOf { it.size } < 4 shl 20) queue.add(bytes)
     }
 
+    private val chatIdRegex = Regex(""""chat"\s*:\s*(\d+)""")
+
+    override fun onChatDelta(chat: Int, bytes: ByteArray) {
+        val delta = PerChatStreamReducer.decodeDelta(bytes) ?: return
+        streamReducer.applyDelta(chat, delta)
+    }
+
+    /** Detects top-level `"chat"` events without allocating a full `JSONObject` tree on the main thread. */
+    private fun extractChatEventId(json: String): Int? {
+        val isChat = json.endsWith(""","type":"chat"}""") ||
+            json.startsWith("""{"type":"chat",""") ||
+            json.startsWith("""{"type": "chat",""")
+        if (!isChat) return null
+        val match = chatIdRegex.find(json.take(512)) ?: chatIdRegex.find(json)
+        return match?.groupValues?.get(1)?.toIntOrNull()
+    }
+
     override fun onEvent(json: String) {
         if (BuildConfig.DEBUG) Log.d(TAG, json.take(400))
+        // Fast path: only large `"chat"` snapshots go through per-chat conflated
+        // background decoding; every other event stays synchronous on the main thread.
+        extractChatEventId(json)?.let { chatId ->
+            chatDecoder.submit(chatId, json)
+            return
+        }
         val event = JSONObject(json)
         when (event.optString("type")) {
             "reply" -> synchronized(pending) { pending.remove(event.optInt("id")) }?.complete(event)
@@ -290,7 +329,11 @@ object AppState : HeelerListener {
             "terminal" -> Parse.terminal(event).let { state ->
                 _terminals.update { if (state.status == TerminalStatus.CLOSED) it - state.terminal else it + (state.terminal to state) }
             }
-            "chat" -> Parse.chat(event).let { state -> _chats.update { it + (state.chat to state) } }
+            "chat" -> {
+                val state = chatMarkdownEnricher(Parse.chat(event))
+                streamReducer.onSnapshotCommitted(state.chat, state.rows.mapTo(mutableSetOf()) { it.id })
+                _chats.update { it + (state.chat to state) }
+            }
             "overlays" -> Overlays.onSnapshot(event)
             "hostHelper" -> HostHelpers.onSnapshot(event)
             "hostDetail" -> HostDetails.onSnapshot(event)
@@ -313,6 +356,15 @@ object AppState : HeelerListener {
 
     fun dismissWarning(code: String) = _warnings.update { it - code }
 
+    /** Consumes a committed handoff once the UI typewriter engine adopts its offset. */
+    fun consumeCommittedHandoff(chat: Int, targetRowId: String) {
+        streamReducer.consumeCommittedHandoff(chat, targetRowId)
+    }
+
     /** Forgets a chat's last snapshot once its screen closed it. */
-    fun forgetChat(chat: Int) = _chats.update { it - chat }
+    fun forgetChat(chat: Int) {
+        chatDecoder.forget(chat)
+        streamReducer.forgetChat(chat)
+        _chats.update { it - chat }
+    }
 }

@@ -5,16 +5,14 @@
 # checking that every callback arrives on the main thread. Then it kills the
 # app and starts it again: the Host must still be there and connect with its
 # pinned key. Reports logcat tag BridgeSmoke, then uninstalls the app.
-# usage: smoke-bridge.sh [tmux|herdr|core]   the test host (default tmux);
+# usage: smoke-bridge.sh [core]   the herdr-core test host (Android supports herdr-core only);
 #        uses $WORK/jniLibs from build-jni.sh
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
-BACKEND="${1:-tmux}"
+BACKEND="${1:-core}"
 case "$BACKEND" in
-  tmux) PORT=2222 ;;
-  herdr) PORT=2224 ;;
   core) PORT=2225 ;;
-  *) echo "usage: $0 [tmux|herdr|core]" >&2; exit 2 ;;
+  *) echo "usage: $0 [core]  (Android supports herdr-core only)" >&2; exit 2 ;;
 esac
 APP="$ANDROID_DIR/smoke-bridge"
 OUT="$WORK/smoke-bridge"
