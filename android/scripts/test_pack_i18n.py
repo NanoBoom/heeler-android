@@ -65,7 +65,7 @@ class PackI18nTests(unittest.TestCase):
         })
         dest = self.root / "assets"
 
-        outputs = self.mod.pack_i18n(dest, ["zh-Hans"], catalog_path)
+        outputs = self.mod.pack_i18n(dest, ["zh-Hans"], catalog_path, root=self.root)
         out_path = dest / "i18n" / "zh-Hans.json"
         self.assertEqual(outputs, [out_path])
         self.assertTrue(out_path.is_file())
@@ -85,7 +85,7 @@ class PackI18nTests(unittest.TestCase):
 
         # Second run is idempotent and leaves no stray temp files
         mtime_before = out_path.stat().st_mtime_ns
-        self.mod.pack_i18n(dest, ["zh-Hans"], catalog_path)
+        self.mod.pack_i18n(dest, ["zh-Hans"], catalog_path, root=self.root)
         self.assertEqual(out_path.stat().st_mtime_ns, mtime_before)
         self.assertEqual(sorted(p.name for p in out_path.parent.iterdir()), ["zh-Hans.json"])
 
@@ -97,7 +97,7 @@ class PackI18nTests(unittest.TestCase):
         })
         dest = self.root / "out"
         result = subprocess.run(
-            [sys.executable, "-I", str(SCRIPT), str(dest), "--langs", "zh-Hans,ja", "--catalog", str(catalog_path)],
+            [sys.executable, "-I", str(SCRIPT), str(dest), "--langs", "zh-Hans,ja", "--catalog", str(catalog_path), "--root", str(self.root)],
             capture_output=True,
             text=True,
         )
@@ -130,7 +130,7 @@ class PackI18nTests(unittest.TestCase):
             "SkipNew": {"localizations": {"zh-Hans": translated("新词", state="new")}},
         })
         dest = self.root / "assets"
-        self.mod.pack_i18n(dest, ["zh-Hans"], catalog_path)
+        self.mod.pack_i18n(dest, ["zh-Hans"], catalog_path, root=self.root)
         parsed = json.loads((dest / "i18n" / "zh-Hans.json").read_text(encoding="utf-8"))
         self.assertEqual(parsed, {"Keep": "保留"})
 
@@ -336,6 +336,54 @@ class PackI18nTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("zh-Hans", result.stdout)
+        self.assertIn("bridge zh-Hans:", result.stdout)
+
+    def test_bridge_overlay_merges_and_validates(self):
+        catalog_path = self.root / "Localizable.xcstrings"
+        write_catalog(catalog_path, {
+            "Settings": {"localizations": {"zh-Hans": translated("设置")}},
+        })
+        overlay_path = self.root / "android/i18n/bridge-zh-Hans.json"
+        overlay_path.parent.mkdir(parents=True, exist_ok=True)
+        overlay_path.write_text(json.dumps({
+            "Add Host with 1 Server": "添加主机及 1 个服务器",
+            "settings are not saved to %@: %@": "设置未保存到 %1$@：%2$@",
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        out = io.StringIO()
+        errors = self.mod.check_all(self.root, ["zh-Hans"], catalog_path, out=out)
+        self.assertEqual(errors, [], errors)
+        self.assertIn("bridge zh-Hans: 2 overlay entries checked", out.getvalue())
+
+        dest = self.root / "assets"
+        self.mod.pack_i18n(dest, ["zh-Hans"], catalog_path, root=self.root)
+        packed = json.loads((dest / "i18n" / "zh-Hans.json").read_text(encoding="utf-8"))
+        self.assertEqual(packed, {
+            "Add Host with 1 Server": "添加主机及 1 个服务器",
+            "Settings": "设置",
+            "settings are not saved to %@: %@": "设置未保存到 %1$@：%2$@",
+        })
+
+    def test_bridge_overlay_rejects_duplicate_empty_and_bad_placeholders(self):
+        catalog_path = self.root / "Localizable.xcstrings"
+        write_catalog(catalog_path, {
+            "Settings": {"localizations": {"zh-Hans": translated("设置")}},
+        })
+        overlay_path = self.root / "android/i18n/bridge-zh-Hans.json"
+        overlay_path.parent.mkdir(parents=True, exist_ok=True)
+        overlay_path.write_text(json.dumps({
+            "Settings": "重复设置",
+            "Empty": "",
+            "Bad %@ %lld": "错误 %1$lld %2$@",
+        }, ensure_ascii=False), encoding="utf-8")
+
+        errors = self.mod.check_all(self.root, ["zh-Hans"], catalog_path, out=io.StringIO())
+        joined = "\n".join(errors)
+        self.assertIn("duplicate key 'Settings'", joined)
+        self.assertIn("value for 'Empty'", joined)
+        self.assertIn("placeholder mismatch for 'Bad %@ %lld'", joined)
+        with self.assertRaises(ValueError):
+            self.mod.pack_i18n(self.root / "assets", ["zh-Hans"], catalog_path, root=self.root)
 
 
 if __name__ == "__main__":

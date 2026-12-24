@@ -1,0 +1,21 @@
+{
+  "%@ could not be read, so this run saves nothing: %@": "无法读取 %1$@，因此本次运行不会保存任何更改：%2$@",
+  "Add Host with 1 Server": "添加主机及 1 个服务器",
+  "Chat is not available for this agent": "此 Agent 不支持对话",
+  "Check the spelling or try a new search.": "请检查拼写或尝试新的搜索。",
+  "Direct uses this device's own network connection. Add a Tailscale network above to reach Hosts outside your local network.": "直连使用此设备自身的网络连接。在上方添加 Tailscale 网络以访问本地网络之外的主机。",
+  "Enter a name.": "请输入名称。",
+  "Route 1": "线路 1",
+  "Turn On 1 Server": "开启 1 个服务器",
+  "settings are not saved to %@: %@": "设置未保存到 %1$@：%2$@",
+  "the agent shows no dialog with that option": "该 Agent 未显示包含此选项的对话框",
+  "the chat is no longer saved": "该对话已不再保存",
+  "the host has no tmux session to open a window in": "此主机没有可打开窗口的 tmux 会话",
+  "the message cannot be sent now": "当前无法发送该消息",
+  "the message was not delivered": "消息未能送达",
+  "this Host cannot close terminals": "此主机无法关闭终端",
+  "this Host cannot close the agent": "此主机无法关闭该 Agent",
+  "this Host cannot rename the agent": "此主机无法重命名该 Agent",
+  "this Host cannot rename the tab": "此主机无法重命名该标签页",
+  "this Host cannot rename the workspace": "此主机无法重命名该工作区"
+}
