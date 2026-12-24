@@ -142,4 +142,39 @@ struct LiveDraftExtractorTests {
         let score = ChatStreamNormalizer.handoffOverlapScore(draft: draft, committedMarkdown: markdown)
         #expect(score >= 0.9)
     }
+
+    @Test func miniStyledScreenHandlesFirstPaintSyncUpdateRepAndIch() {
+        var screen = MiniStyledScreen(columns: 40, rows: 10)
+        // CAN + DECSTR soft reset, cursor home, paint lines, REP, ICH, exact cursor CUP, win32 marker.
+        let firstPaint = "\u{18}\u{1B}[!p\u{1B}[1;1Hline1\r\n-\u{1B}[4b\r\nABCD\u{1B}[1;2H\u{1B}[2@\u{1B}[3;1H\u{1B}[?9001h"
+        screen.feed(Data(firstPaint.utf8))
+        #expect(screen.didFinishFirstPaint == true)
+        let snap1 = screen.snapshot()
+        #expect(snap1.screen.rows[0].text == "l  ine1")
+        #expect(snap1.screen.rows[1].text == "-----")
+
+        // Overwrite at exact preserved cursor (row 3, col 1) inside synchronized update block.
+        screen.feed(Data("\u{1B}[?2026hX".utf8))
+        #expect(screen.inSynchronizedUpdate == true)
+        screen.feed(Data("YZ\u{1B}[?2026l".utf8))
+        #expect(screen.inSynchronizedUpdate == false)
+        #expect(screen.snapshot().screen.rows[2].text == "XYZD")
+    }
+
+    @Test func scrollingLongCodexReplyKeepsSegmentIdStable() {
+        var screen = MiniStyledScreen(columns: 80, rows: 12)
+        screen.feed(Data("\u{1B}[1;2m› write a report\u{1B}[0m\r\n".utf8))
+        var seenIDs: Set<Int> = []
+        for i in 1...55 {
+            let prefix = i == 1 ? "• " : "  "
+            screen.feed(Data("\(prefix)Paragraph line \(i) from Codex.\r\n".utf8))
+            var frame = screen
+            frame.feed(Data("\u{1B}[1m› \u{1B}[0m\r\n".utf8))
+            if case .draft(let draft) = LiveDraftExtractor.extract(program: .codex, buffer: frame.snapshot()) {
+                seenIDs.insert(draft.segmentID)
+            }
+        }
+        #expect(seenIDs.count == 1)
+        #expect(seenIDs.first == 0)
+    }
 }

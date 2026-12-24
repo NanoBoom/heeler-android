@@ -40,10 +40,6 @@ package struct RollingScrollAccumulator: Sendable {
     }
 
     package mutating func append(_ row: ScreenRow) {
-        // Avoid duplicating an identical consecutive blank line storm.
-        if row.isBlank, rows.last?.isBlank == true {
-            return
-        }
         rows.append(ScreenRow(index: rows.count, runs: row.runs))
         trimToCapacity()
     }
@@ -108,6 +104,10 @@ package struct MiniStyledScreen: Sendable {
     package private(set) var columns: Int
     package private(set) var rows: Int
     package private(set) var isAlternateScreen = false
+    /// True while inside a DEC synchronized output block (`CSI ?2026h` .. `CSI ?2026l`).
+    package private(set) var inSynchronizedUpdate = false
+    /// True once `herdr-core`'s first-paint win32 marker (`CSI ?9001h` / `?9001l`) has arrived.
+    package private(set) var didFinishFirstPaint = false
 
     private var grid: [[Cell]]
     private var cursorRow = 0
@@ -122,6 +122,7 @@ package struct MiniStyledScreen: Sendable {
     private var scrollback: RollingScrollAccumulator
     private var escapeState: EscapeState = .ground
     private var utf8Buffer = Data()
+    private var lastPrintedScalar: Unicode.Scalar?
 
     package init(columns: Int, rows: Int, scrollbackCapacity: Int = 1000) {
         self.columns = max(1, columns)
@@ -268,6 +269,10 @@ package struct MiniStyledScreen: Sendable {
     // MARK: VT State Machine
 
     private mutating func consume(_ scalar: Unicode.Scalar) {
+        if scalar.value == 0x18 || scalar.value == 0x1A { // CAN / SUB abort any active escape sequence.
+            escapeState = .ground
+            return
+        }
         switch escapeState {
         case .ground:
             consumeGround(scalar)
@@ -405,6 +410,7 @@ package struct MiniStyledScreen: Sendable {
             lineFeed()
         }
         grid[cursorRow][cursorCol] = Cell(character: ch, style: style, width: UInt8(clamping: w))
+        lastPrintedScalar = scalar
         if w == 2, cursorCol + 1 < columns {
             grid[cursorRow][cursorCol + 1] = Cell(character: " ", style: style, width: 0)
         }
@@ -472,6 +478,19 @@ package struct MiniStyledScreen: Sendable {
     // MARK: CSI Execution
 
     private mutating func executeCSI(_ rawParams: String, final: Unicode.Scalar) {
+        if rawParams == "!", final == "p" { // DECSTR soft terminal reset (start of herdr-core first_paint).
+            style = .plain
+            scrollTop = 0
+            scrollBottom = rows - 1
+            cursorRow = 0
+            cursorCol = 0
+            pendingWrap = false
+            isAlternateScreen = false
+            inSynchronizedUpdate = false
+            lastPrintedScalar = nil
+            clearAll(clearScrollback: false)
+            return
+        }
         let isPrivate = rawParams.hasPrefix("?")
         let stripped = isPrivate ? String(rawParams.dropFirst()) : rawParams
         // Remove intermediate bytes (0x20...0x2F) when parsing numeric parameters.
@@ -493,12 +512,20 @@ package struct MiniStyledScreen: Sendable {
                     if v == 1049 || v == 47 || v == 1047 {
                         isAlternateScreen = true
                         clearAll(clearScrollback: false)
+                    } else if v == 2026 {
+                        inSynchronizedUpdate = true
+                    } else if v == 9001 {
+                        didFinishFirstPaint = true
                     }
                 }
             case "l":
                 for v in values.compactMap({ $0 }) {
                     if v == 1049 || v == 47 || v == 1047 {
                         isAlternateScreen = false
+                    } else if v == 2026 {
+                        inSynchronizedUpdate = false
+                    } else if v == 9001 {
+                        didFinishFirstPaint = true
                     }
                 }
             default:
@@ -585,6 +612,22 @@ package struct MiniStyledScreen: Sendable {
             if count > 0 {
                 grid[cursorRow].removeSubrange(cursorCol..<(cursorCol + count))
                 grid[cursorRow].append(contentsOf: Array(repeating: Cell.blank, count: count))
+            }
+        case "@": // ICH
+            let count = min(arg(0, default: 1), columns - cursorCol)
+            if count > 0 {
+                let blanks = Array(repeating: Cell(character: " ", style: style, width: 1), count: count)
+                grid[cursorRow].insert(contentsOf: blanks, at: cursorCol)
+                if grid[cursorRow].count > columns {
+                    grid[cursorRow].removeSubrange(columns..<grid[cursorRow].count)
+                }
+            }
+        case "b": // REP
+            if let scalar = lastPrintedScalar {
+                let count = min(arg(0, default: 1), columns * rows)
+                for _ in 0..<count {
+                    putScalar(scalar)
+                }
             }
         case "X": // ECH
             clearRow(cursorRow, from: cursorCol, to: min(cursorCol + arg(0, default: 1), columns))

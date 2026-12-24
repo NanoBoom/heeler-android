@@ -51,4 +51,13 @@ class TypewriterEngineTest {
         val total = TypewriterEngine.graphemeCount(StreamingMarkdownParser.extractPlainText(blocks))
         assertTrue("mapped=$mapped should be > 0 and < total=$total", mapped in 1 until total)
     }
+
+    @Test
+    fun commonPrefixGraphemesMeasuresSharedPrefixSafely() {
+        assertEquals(0, TypewriterEngine.commonPrefixGraphemes("", "abc"))
+        assertEquals(0, TypewriterEngine.commonPrefixGraphemes("abc", "xyz"))
+        assertEquals(3, TypewriterEngine.commonPrefixGraphemes("你好🚀世界", "你好🚀测试"))
+        assertEquals(4, TypewriterEngine.commonPrefixGraphemes("abc\n", "abc\ndef"))
+        assertEquals(TypewriterEngine.graphemeCount("👩🏽‍💻ok"), TypewriterEngine.commonPrefixGraphemes("👩🏽‍💻ok!", "👩🏽‍💻ok?"))
+    }
 }

@@ -5,8 +5,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.first
 import java.text.BreakIterator
 
 /**
@@ -37,6 +40,30 @@ object TypewriterEngine {
 
     /** Counts total Unicode grapheme clusters in [text]. */
     fun graphemeCount(text: String): Int = graphemeBoundaries(text).size
+
+    /** Counts matching leading Unicode grapheme clusters shared by [a] and [b]. */
+    fun commonPrefixGraphemes(a: String, b: String): Int {
+        if (a.isEmpty() || b.isEmpty()) return 0
+        val boundsA = graphemeBoundaries(a)
+        val boundsB = graphemeBoundaries(b)
+        val limit = minOf(boundsA.size, boundsB.size)
+        var startA = 0
+        var startB = 0
+        var matched = 0
+        for (i in 0 until limit) {
+            val endA = boundsA[i]
+            val endB = boundsB[i]
+            val lenA = endA - startA
+            val lenB = endB - startB
+            if (lenA != lenB || !a.regionMatches(startA, b, startB, lenA)) {
+                break
+            }
+            matched += 1
+            startA = endA
+            startB = endB
+        }
+        return matched
+    }
 
     /** Slices [text] to at most [maxGraphemes] complete Unicode grapheme clusters. */
     fun sliceGraphemes(text: String, maxGraphemes: Int): String {
@@ -87,20 +114,29 @@ fun rememberTypewriterBudget(
     initialGraphemes: Int = 0,
 ): Int {
     if (!animate) return Int.MAX_VALUE
-    var revealed by remember(key) { mutableFloatStateOf(initialGraphemes.coerceAtLeast(0).toFloat()) }
-    LaunchedEffect(key, targetGraphemes) {
-        if (revealed >= targetGraphemes.toFloat()) {
-            revealed = targetGraphemes.toFloat()
-            return@LaunchedEffect
-        }
+    val latestTarget by rememberUpdatedState(targetGraphemes)
+    var revealed by remember(key) {
+        mutableFloatStateOf(initialGraphemes.coerceIn(0, targetGraphemes.coerceAtLeast(0)).toFloat())
+    }
+    LaunchedEffect(key) {
         var lastNanos = 0L
-        while (revealed < targetGraphemes.toFloat()) {
+        while (true) {
+            val target = latestTarget
+            if (revealed > target.toFloat()) {
+                revealed = target.toFloat()
+                lastNanos = 0L
+            }
+            if (revealed >= target.toFloat()) {
+                lastNanos = 0L
+                snapshotFlow { latestTarget }.first { it != target }
+                continue
+            }
             withFrameNanos { nanos ->
                 val dt = if (lastNanos == 0L) 1f / 60f else (nanos - lastNanos) / 1_000_000_000f
                 lastNanos = nanos
-                revealed = TypewriterEngine.computeAdvance(revealed, targetGraphemes, dt)
+                revealed = TypewriterEngine.computeAdvance(revealed, latestTarget, dt)
             }
         }
     }
-    return revealed.toInt().coerceIn(0, targetGraphemes)
+    return revealed.toInt().coerceIn(0, targetGraphemes.coerceAtLeast(0))
 }

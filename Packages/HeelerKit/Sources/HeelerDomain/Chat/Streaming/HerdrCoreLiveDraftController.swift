@@ -59,10 +59,20 @@ package final class HerdrCoreLiveDraftController {
     private var streamTask: Task<Void, Never>?
     private var wakeTask: Task<Void, Never>?
     private var extractTask: Task<Void, Never>?
+    private var firstPaintFallbackTask: Task<Void, Never>?
+    private var deferredExtractTask: Task<Void, Never>?
     private var activeSession: TerminalAttachSession?
-    private var paint = HerdrCoreFirstPaint()
     private var styledScreen: MiniStyledScreen?
     private var isSeeded = false
+
+    private var syncWaitSince: ContinuousClock.Instant?
+    private var uncertainSince: ContinuousClock.Instant?
+    private var pendingShrinkText: String?
+    private var pendingShrinkSince: ContinuousClock.Instant?
+
+    private static let syncWaitTimeout: Duration = .milliseconds(250)
+    private static let uncertainGrace: Duration = .milliseconds(450)
+    private static let shrinkGrace: Duration = .milliseconds(350)
 
     private var seq = 0
     private var generation = 0
@@ -150,6 +160,10 @@ package final class HerdrCoreLiveDraftController {
         wakeTask = nil
         extractTask?.cancel()
         extractTask = nil
+        firstPaintFallbackTask?.cancel()
+        firstPaintFallbackTask = nil
+        deferredExtractTask?.cancel()
+        deferredExtractTask = nil
         hasPendingExtraction = false
         if let session = activeSession {
             activeSession = nil
@@ -157,7 +171,7 @@ package final class HerdrCoreLiveDraftController {
         }
         styledScreen = nil
         isSeeded = false
-        paint = HerdrCoreFirstPaint()
+        syncWaitSince = nil
         if emitClear, let rowId = currentRowId {
             emit(ChatLiveDelta(op: "clear", rowId: rowId, seq: nextSeq(), phase: "settling"))
         }
@@ -167,9 +181,12 @@ package final class HerdrCoreLiveDraftController {
     private func start() {
         isRunning = true
         generation += 1
-        paint = HerdrCoreFirstPaint()
         isSeeded = false
         styledScreen = nil
+        syncWaitSince = nil
+        uncertainSince = nil
+        pendingShrinkText = nil
+        pendingShrinkSince = nil
         let io = self.io
         streamTask = Task { [weak self] in
             guard let opened = try? await io.open() else {
@@ -210,15 +227,25 @@ package final class HerdrCoreLiveDraftController {
     private func handleChunk(_ chunk: Data) {
         guard isRunning, !chunk.isEmpty else { return }
         scheduleWake()
+        styledScreen?.feed(chunk)
         if !isSeeded {
-            if let screen = paint.receive(chunk) {
-                styledScreen?.seed(from: screen)
+            if styledScreen?.didFinishFirstPaint == true {
                 isSeeded = true
+                firstPaintFallbackTask?.cancel()
+                firstPaintFallbackTask = nil
                 scheduleExtraction()
+            } else if firstPaintFallbackTask == nil {
+                firstPaintFallbackTask = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !Task.isCancelled, let self else { return }
+                    self.firstPaintFallbackTask = nil
+                    guard self.isRunning, !self.isSeeded else { return }
+                    self.isSeeded = true
+                    self.scheduleExtraction()
+                }
             }
             return
         }
-        styledScreen?.feed(chunk)
         scheduleExtraction()
     }
 
@@ -248,17 +275,50 @@ package final class HerdrCoreLiveDraftController {
         }
     }
 
+    private func scheduleDeferredExtract(milliseconds: Int) {
+        guard deferredExtractTask == nil else { return }
+        deferredExtractTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(milliseconds))
+            guard !Task.isCancelled, let self else { return }
+            self.deferredExtractTask = nil
+            guard self.isRunning else { return }
+            self.extractAndEmit()
+        }
+    }
+
     private func extractAndEmit() {
-        guard isRunning, let buffer = styledScreen?.snapshot() else { return }
+        guard isRunning, let screen = styledScreen else { return }
+        let now = ContinuousClock.now
+        if screen.inSynchronizedUpdate {
+            let start = syncWaitSince ?? now
+            syncWaitSince = start
+            if start.duration(to: now) < Self.syncWaitTimeout {
+                scheduleDeferredExtract(milliseconds: 40)
+                return
+            }
+        } else {
+            syncWaitSince = nil
+        }
+        let buffer = screen.snapshot()
         switch LiveDraftExtractor.extract(program: program, buffer: buffer, anchor: anchor) {
         case .uncertain:
-            if let rowId = currentRowId {
-                emit(ChatLiveDelta(op: "clear", rowId: rowId, seq: nextSeq(), phase: "thinking"))
-                resetDraftState()
+            if buffer.isAlternateScreen {
+                if let rowId = currentRowId {
+                    emit(ChatLiveDelta(op: "clear", rowId: rowId, seq: nextSeq(), phase: "thinking"))
+                    resetDraftState()
+                }
+                return
             }
+            handleTransientLoss(now: now)
         case .empty:
-            emitThinkingIfIdle()
+            if currentRowId == nil {
+                uncertainSince = nil
+                emitThinkingIfIdle()
+            } else {
+                handleTransientLoss(now: now)
+            }
         case .draft(let draft):
+            uncertainSince = nil
             if let prevSegment = currentSegmentID, prevSegment != draft.segmentID {
                 // Tool call boundary split the turn: start a fresh draft row.
                 if let rowId = currentRowId {
@@ -272,7 +332,29 @@ package final class HerdrCoreLiveDraftController {
                 currentSegmentID = draft.segmentID
             }
             guard let rowId = currentRowId else { return }
-            if draft.text == emittedText { return }
+            if draft.text == emittedText {
+                pendingShrinkText = nil
+                pendingShrinkSince = nil
+                return
+            }
+            // Anti-shrink guard within the same segment: transient mid-redraw truncation must persist before shrinking.
+            if !emittedText.isEmpty,
+                !draft.text.hasPrefix(emittedText),
+                draft.text.count < Int(Double(emittedText.count) * 0.75)
+            {
+                if pendingShrinkText != draft.text {
+                    pendingShrinkText = draft.text
+                    pendingShrinkSince = now
+                    scheduleDeferredExtract(milliseconds: 160)
+                    return
+                }
+                if let since = pendingShrinkSince, since.duration(to: now) < Self.shrinkGrace {
+                    scheduleDeferredExtract(milliseconds: 160)
+                    return
+                }
+            }
+            pendingShrinkText = nil
+            pendingShrinkSince = nil
             if !emittedText.isEmpty, draft.text.hasPrefix(emittedText) {
                 let suffix = String(draft.text.dropFirst(emittedText.count))
                 emittedText = draft.text
@@ -294,6 +376,18 @@ package final class HerdrCoreLiveDraftController {
         }
     }
 
+    private func handleTransientLoss(now: ContinuousClock.Instant) {
+        guard let rowId = currentRowId else { return }
+        let start = uncertainSince ?? now
+        uncertainSince = start
+        if start.duration(to: now) < Self.uncertainGrace {
+            scheduleDeferredExtract(milliseconds: 150)
+            return
+        }
+        emit(ChatLiveDelta(op: "clear", rowId: rowId, seq: nextSeq(), phase: "thinking"))
+        resetDraftState()
+    }
+
     private func emitThinkingIfIdle() {
         guard currentRowId == nil else { return }
         let rowId = "streaming:\(generation):thinking"
@@ -308,6 +402,9 @@ package final class HerdrCoreLiveDraftController {
         currentRowId = nil
         currentSegmentID = nil
         emittedText = ""
+        uncertainSince = nil
+        pendingShrinkText = nil
+        pendingShrinkSince = nil
     }
 
     private func nextSeq() -> Int {

@@ -132,29 +132,38 @@ package enum LiveDraftExtractor {
 
         // Walk upward to the newest boundary: user prompt, tool call/result, or committed assistant tail.
         var start = 0
-        var boundariesSeen = 0
+        var toolBoundaryIndex: Int?
         var foundAnchor = false
         for idx in stride(from: cut - 1, through: 0, by: -1) {
             let row = allRows[idx]
-            if isClaudePastPrompt(row) || isClaudeToolBoundary(row) {
+            if isClaudeToolBoundary(row) {
                 start = idx + 1
-                boundariesSeen = idx + 1
+                toolBoundaryIndex = idx
+                foundAnchor = true
+                break
+            }
+            if isClaudePastPrompt(row) {
+                start = idx + 1
                 foundAnchor = true
                 break
             }
             if let prompt = anchor.lastUserPrompt, matchesNormalizedLine(row, anchorText: prompt) {
                 start = idx + 1
-                boundariesSeen = idx + 1
                 foundAnchor = true
                 break
             }
             if let tail = anchor.lastCommittedAssistantTail, matchesNormalizedLine(row, anchorText: tail) {
                 start = idx + 1
-                boundariesSeen = idx + 1
                 foundAnchor = true
                 break
             }
         }
+        let segmentID = computeSegmentID(
+            allRows: allRows,
+            toolBoundaryIndex: toolBoundaryIndex,
+            isPrompt: isClaudePastPrompt,
+            isToolBoundary: isClaudeToolBoundary,
+            anchor: anchor)
         // If we hit a leading `⏺ ` on the active assistant block, strip just the bullet marker.
         var slice = Array(allRows[start..<cut])
         while let first = slice.first, first.isBlank { slice.removeFirst() }
@@ -182,7 +191,7 @@ package enum LiveDraftExtractor {
         }
         let draft = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !draft.isEmpty else { return .empty }
-        return .draft(LiveDraft(text: draft, segmentID: boundariesSeen))
+        return .draft(LiveDraft(text: draft, segmentID: segmentID))
     }
 
     private static func isClaudePastPrompt(_ row: ScreenRow) -> Bool {
@@ -237,25 +246,33 @@ package enum LiveDraftExtractor {
         }
         guard cut > 0 else { return .empty }
         var start = 0
-        var boundariesSeen = 0
+        var toolBoundaryIndex: Int?
         for idx in stride(from: cut - 1, through: 0, by: -1) {
             let row = allRows[idx]
-            if isCodexPastPrompt(row) || isCodexToolBoundary(row) {
+            if isCodexToolBoundary(row) {
                 start = idx + 1
-                boundariesSeen = idx + 1
+                toolBoundaryIndex = idx
+                break
+            }
+            if isCodexPastPrompt(row) {
+                start = idx + 1
                 break
             }
             if let prompt = anchor.lastUserPrompt, matchesNormalizedLine(row, anchorText: prompt) {
                 start = idx + 1
-                boundariesSeen = idx + 1
                 break
             }
             if let tail = anchor.lastCommittedAssistantTail, matchesNormalizedLine(row, anchorText: tail) {
                 start = idx + 1
-                boundariesSeen = idx + 1
                 break
             }
         }
+        let segmentID = computeSegmentID(
+            allRows: allRows,
+            toolBoundaryIndex: toolBoundaryIndex,
+            isPrompt: isCodexPastPrompt,
+            isToolBoundary: isCodexToolBoundary,
+            anchor: anchor)
         var slice = Array(allRows[start..<cut])
         while let first = slice.first, first.isBlank { slice.removeFirst() }
         guard !slice.isEmpty else { return .empty }
@@ -266,7 +283,7 @@ package enum LiveDraftExtractor {
         }
         let draft = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !draft.isEmpty else { return .empty }
-        return .draft(LiveDraft(text: draft, segmentID: boundariesSeen))
+        return .draft(LiveDraft(text: draft, segmentID: segmentID))
     }
 
     private static func isCodexPastPrompt(_ row: ScreenRow) -> Bool {
@@ -307,25 +324,33 @@ package enum LiveDraftExtractor {
         }
         guard cut > 0 else { return .empty }
         var start = 0
-        var boundariesSeen = 0
+        var toolBoundaryIndex: Int?
         for idx in stride(from: cut - 1, through: 0, by: -1) {
             let row = allRows[idx]
-            if isAgyPastPrompt(row) || isAgyToolBoundary(row) {
+            if isAgyToolBoundary(row) {
                 start = idx + 1
-                boundariesSeen = idx + 1
+                toolBoundaryIndex = idx
+                break
+            }
+            if isAgyPastPrompt(row) {
+                start = idx + 1
                 break
             }
             if let prompt = anchor.lastUserPrompt, matchesNormalizedLine(row, anchorText: prompt) {
                 start = idx + 1
-                boundariesSeen = idx + 1
                 break
             }
             if let tail = anchor.lastCommittedAssistantTail, matchesNormalizedLine(row, anchorText: tail) {
                 start = idx + 1
-                boundariesSeen = idx + 1
                 break
             }
         }
+        let segmentID = computeSegmentID(
+            allRows: allRows,
+            toolBoundaryIndex: toolBoundaryIndex,
+            isPrompt: isAgyPastPrompt,
+            isToolBoundary: isAgyToolBoundary,
+            anchor: anchor)
         var slice = Array(allRows[start..<cut])
         while let first = slice.first, first.isBlank { slice.removeFirst() }
         guard !slice.isEmpty else { return .empty }
@@ -336,7 +361,7 @@ package enum LiveDraftExtractor {
         }
         let draft = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !draft.isEmpty else { return .empty }
-        return .draft(LiveDraft(text: draft, segmentID: boundariesSeen))
+        return .draft(LiveDraft(text: draft, segmentID: segmentID))
     }
 
     private static func isAgyPastPrompt(_ row: ScreenRow) -> Bool {
@@ -355,6 +380,36 @@ package enum LiveDraftExtractor {
     }
 
     // MARK: Helpers
+
+    /// Computes a scroll-invariant segment ID: `0` when no tool boundary sits
+    /// between the user prompt (or start of buffer) and the active prose, or a
+    /// positive FNV-1a fingerprint of `(toolBoundaryCount, normalizedBoundaryRow)`.
+    private static func computeSegmentID(
+        allRows: [ScreenRow],
+        toolBoundaryIndex: Int?,
+        isPrompt: (ScreenRow) -> Bool,
+        isToolBoundary: (ScreenRow) -> Bool,
+        anchor: Anchor
+    ) -> Int {
+        guard let boundaryIdx = toolBoundaryIndex else { return 0 }
+        var count = 0
+        for idx in stride(from: boundaryIdx, through: 0, by: -1) {
+            let row = allRows[idx]
+            if isPrompt(row) { break }
+            if let prompt = anchor.lastUserPrompt, matchesNormalizedLine(row, anchorText: prompt) { break }
+            if let tail = anchor.lastCommittedAssistantTail, matchesNormalizedLine(row, anchorText: tail) { break }
+            if isToolBoundary(row) { count += 1 }
+        }
+        let normalized = ChatStreamNormalizer.normalizeForHandoff(allRows[boundaryIdx].trimmedText)
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        let prime: UInt64 = 1_099_511_628_211
+        for byte in "\(count):\(normalized)".utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* prime
+        }
+        let masked = Int(hash & 0x7FFF_FFFF)
+        return masked == 0 ? 1 : masked
+    }
 
     private static func stripLeadingMarker(_ text: String, markers: [String]) -> String {
         for marker in markers {

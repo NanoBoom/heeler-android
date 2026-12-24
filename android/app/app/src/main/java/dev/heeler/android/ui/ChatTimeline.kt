@@ -163,7 +163,9 @@ fun Timeline(chat: ChatState, topOverlayPadding: Dp = 0.dp, bottomOverlayPadding
     // SmartFollowLatch: follow new rows & growing streaming draft while latched; never fight upward drag.
     val newest = shown.lastOrNull()?.first
     LaunchedEffect(newest?.id, activeDraft?.rowId, activeDraft?.text?.length) {
-        if (!userScrolledAway || newest?.kind == "pending") {
+        if ((!userScrolledAway || newest?.kind == "pending") &&
+            (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)
+        ) {
             listState.scrollToItem(0)
         }
     }
@@ -298,6 +300,12 @@ private fun RowFrame(row: TimelineRow, gap: Dp, content: @Composable () -> Unit)
  * so 200+ historical timeline rows do 0 recompositions during active streaming.
  * SelectionContainer is intentionally omitted while animating and restored once settled.
  */
+private class DraftProgressMemo(
+    var rowId: String = "",
+    var plainText: String = "",
+    var revealed: Int = 0,
+)
+
 @Composable
 private fun StreamingDraftItem(chatId: Int) {
     val ios = LocalIos.current
@@ -317,6 +325,9 @@ private fun StreamingDraftItem(chatId: Int) {
     val blocks = remember(draft.text) {
         StreamingMarkdownParser.parse(draft.text, streaming = true)
     }
+    val plainText = remember(blocks) {
+        StreamingMarkdownParser.extractPlainText(blocks)
+    }
     val targetGraphemes = remember(blocks) {
         blocks.sumOf { block ->
             when (block.kind) {
@@ -326,12 +337,22 @@ private fun StreamingDraftItem(chatId: Int) {
             }
         }
     }
+    // Preserve visible progress across transient rowId transitions that share a leading prefix.
+    val memo = remember(chatId) { DraftProgressMemo() }
+    val seedGraphemes = remember(draft.rowId) {
+        if (memo.rowId.isNotEmpty() && memo.rowId != draft.rowId && memo.revealed > 0) {
+            minOf(memo.revealed, TypewriterEngine.commonPrefixGraphemes(memo.plainText, plainText))
+        } else 0
+    }
     val budget = rememberTypewriterBudget(
         key = draft.rowId,
         targetGraphemes = targetGraphemes,
         animate = true,
-        initialGraphemes = 0,
+        initialGraphemes = seedGraphemes,
     )
+    memo.rowId = draft.rowId
+    memo.plainText = plainText
+    memo.revealed = budget
     Box(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("streaming-draft")) {
         MarkdownView(
             blocks = blocks,
