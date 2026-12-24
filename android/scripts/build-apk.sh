@@ -35,7 +35,7 @@ open(path, "w").write(src)
 PY2
 reset_stale_module_cache "$WORK/build-apk-swift"
 "$TC/swift" build --build-system native --package-path "$KIT" --scratch-path "$WORK/build-apk-swift" \
-  --swift-sdk "$ANDROID_SDK_NAME" --triple "$ANDROID_TRIPLE" --static-swift-stdlib \
+  "${SWIFT_SDK_PATH_ARGS[@]+"${SWIFT_SDK_PATH_ARGS[@]}"}" --swift-sdk "$ANDROID_SDK_NAME" --triple "$ANDROID_TRIPLE" --static-swift-stdlib \
   -Xswiftc -static-stdlib -Xswiftc -resource-dir -Xswiftc "$ANDROID_RESOURCES/swift_static-aarch64" \
   -Xlinker -lssl -Xlinker -z -Xlinker defs \
   --product heelerjni -c release >"$WORK/logs/apk-swift.log" 2>&1

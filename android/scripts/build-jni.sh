@@ -24,7 +24,7 @@ TAILSCALE="$WORK/overlay-native/android-arm64"
 reset_stale_module_cache "$WORK/build-jni"
 if ! "$TC/swift" build --build-system native --package-path "$WORK/pkgs-android/HeelerKit" \
   --scratch-path "$WORK/build-jni" \
-  --swift-sdk "$ANDROID_SDK_NAME" --triple "$ANDROID_TRIPLE" --static-swift-stdlib \
+  "${SWIFT_SDK_PATH_ARGS[@]+"${SWIFT_SDK_PATH_ARGS[@]}"}" --swift-sdk "$ANDROID_SDK_NAME" --triple "$ANDROID_TRIPLE" --static-swift-stdlib \
   -Xswiftc -static-stdlib -Xswiftc -resource-dir -Xswiftc "$ANDROID_RESOURCES/swift_static-aarch64" \
   -Xlinker -lssl -Xlinker -z -Xlinker defs -Xlinker -L"$TAILSCALE" \
   ${HEELER_SWIFT_JOBS:+-j "$HEELER_SWIFT_JOBS"} --product heelerandroid -c "$CONFIG" >"$LOG" 2>&1; then

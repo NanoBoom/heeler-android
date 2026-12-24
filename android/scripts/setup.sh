@@ -13,13 +13,16 @@ if [ ! -x "$TC/swift" ]; then
   pkgutil --check-signature "$DL/swift.pkg" | grep -q 'Swift Open Source'
   installer -pkg "$DL/swift.pkg" -target CurrentUserHomeDirectory
 fi
-if ! "$TC/swift" sdk list | grep -qx "$ANDROID_SDK_NAME"; then
-  "$TC/swift" sdk install "$SWIFT_DL/android-sdk/swift-$SWIFT_VERSION-RELEASE/${ANDROID_SDK_NAME}.artifactbundle.tar.gz" \
+if [ "$SWIFT_SDKS" != "$HOME/Library/org.swift.swiftpm/swift-sdks" ]; then
+  mkdir -p "$SWIFT_SDKS"
+fi
+if ! "$TC/swift" sdk list "${SWIFT_SDK_PATH_ARGS[@]+"${SWIFT_SDK_PATH_ARGS[@]}"}" | grep -qx "$ANDROID_SDK_NAME"; then
+  "$TC/swift" sdk install "${SWIFT_SDK_PATH_ARGS[@]+"${SWIFT_SDK_PATH_ARGS[@]}"}" "$SWIFT_DL/android-sdk/swift-$SWIFT_VERSION-RELEASE/${ANDROID_SDK_NAME}.artifactbundle.tar.gz" \
     --checksum a78839edf4ec161e03b9f1e22a0ef94e565ece3f3ce5c03e3c79246c6b71f0a9
 fi
-if ! "$TC/swift" sdk list | grep -qx "$MUSL_SDK_NAME"; then
+if ! "$TC/swift" sdk list "${SWIFT_SDK_PATH_ARGS[@]+"${SWIFT_SDK_PATH_ARGS[@]}"}" | grep -qx "$MUSL_SDK_NAME"; then
   curl -fSL -o "$DL/musl.tar.gz" "$SWIFT_DL/static-sdk/swift-$SWIFT_VERSION-RELEASE/${MUSL_SDK_NAME}.artifactbundle.tar.gz"
-  "$TC/swift" sdk install "$DL/musl.tar.gz" --checksum 529e6982974de78793c8348c1459105a772f54b464a51edf074e5b9c4bfe7c73
+  "$TC/swift" sdk install "${SWIFT_SDK_PATH_ARGS[@]+"${SWIFT_SDK_PATH_ARGS[@]}"}" "$DL/musl.tar.gz" --checksum 529e6982974de78793c8348c1459105a772f54b464a51edf074e5b9c4bfe7c73
 fi
 if [ ! -d "$ANDROID_NDK_HOME" ]; then
   curl -fSL -o "$DL/ndk.zip" "$GOOGLE/android-ndk-r30-darwin.zip"

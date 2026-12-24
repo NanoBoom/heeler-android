@@ -108,7 +108,9 @@ let package = Package(
         // thin JNI layer (Android only).
         .target(
             name: "HeelerAndroid",
-            dependencies: nonAppleShims + [
+            dependencies: [
+                .product(name: "Crypto", package: "swift-crypto", condition: nonApple),
+                "HeelerPlatformCompat",
                 "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",
@@ -230,7 +232,9 @@ let package = Package(
         ),
         .testTarget(
             name: "HeelerAndroidTests",
-            dependencies: nonAppleShims + [
+            dependencies: [
+                .product(name: "Crypto", package: "swift-crypto", condition: nonApple),
+                "HeelerPlatformCompat",
                 "HeelerExtensionCore",
                 "HeelerCore",
                 "HeelerChatCore",

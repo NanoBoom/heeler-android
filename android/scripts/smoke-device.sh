@@ -10,7 +10,7 @@ DIR=/data/local/tmp/heeler-smoke
 reset_stale_module_cache "$WORK/build-smoke-android"
 HEELER_ANDROID_PKGS="$WORK/pkgs-android" "$TC/swift" build --build-system native \
   --package-path "$ANDROID_DIR/smoke-android" --scratch-path "$WORK/build-smoke-android" \
-  --swift-sdk "$ANDROID_SDK_NAME" --triple "$ANDROID_TRIPLE" --static-swift-stdlib -Xlinker -lssl \
+  "${SWIFT_SDK_PATH_ARGS[@]+"${SWIFT_SDK_PATH_ARGS[@]}"}" --swift-sdk "$ANDROID_SDK_NAME" --triple "$ANDROID_TRIPLE" --static-swift-stdlib -Xlinker -lssl \
   >"$WORK/logs/smoke-android.log" 2>&1
 HTTP_DIR="$(mktemp -d)"; echo heeler-http-ok >"$HTTP_DIR/heeler-http-check.txt"
 /usr/bin/python3 -m http.server 8088 --bind 127.0.0.1 --directory "$HTTP_DIR" >/dev/null 2>&1 &

@@ -17,7 +17,7 @@ extension HeelerBridge {
             return done()
         case "agent.close":
             guard BridgeAgentMenu.offers(agent, console).close else {
-                throw BridgeError(code: "refused", message: "this Host cannot close the agent")
+                throw BridgeError(code: "refused", message: String(localized: "this Host cannot close the agent"))
             }
             let request = console.closeRequest(for: agent)
             let confirmed = try BridgeWire.decode(AgentClose.self, from: data).confirmed ?? false
@@ -26,7 +26,7 @@ extension HeelerBridge {
             }
             if request == .removeSavedChat {
                 guard console.removeSavedChat(agent) else {
-                    throw BridgeError(code: "refused", message: "the chat is no longer saved")
+                    throw BridgeError(code: "refused", message: String(localized: "the chat is no longer saved"))
                 }
                 return BridgeWire.encode(CloseResult(closed: true))
             }
@@ -43,7 +43,7 @@ extension HeelerBridge {
             let store = try renameStore(rename.subject, agent, console)
             store.input = rename.name
             guard store.canSubmit else {
-                throw BridgeError(code: "refused", message: store.validationMessage ?? "Enter a name.")
+                throw BridgeError(code: "refused", message: store.validationMessage ?? String(localized: "Enter a name."))
             }
             await store.submit()
             if case .failed(let message) = store.state { throw BridgeError(code: "failed", message: message) }
@@ -77,8 +77,12 @@ extension HeelerBridge {
             return RenameStore(subject: .tab, currentValue: agent.tabLabel ?? "") { label in
                 try await console.renameTab(agent.agent.tabID, label: label ?? "", on: hostID, keepingTo: core)
             }
-        case "agent", "workspace", "tab":
-            throw BridgeError(code: "refused", message: "this Host cannot rename the \(subject)")
+        case "agent":
+            throw BridgeError(code: "refused", message: String(localized: "this Host cannot rename the agent"))
+        case "workspace":
+            throw BridgeError(code: "refused", message: String(localized: "this Host cannot rename the workspace"))
+        case "tab":
+            throw BridgeError(code: "refused", message: String(localized: "this Host cannot rename the tab"))
         default:
             throw BridgeError.badArguments("subject must be agent, workspace or tab")
         }
