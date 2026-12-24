@@ -33,12 +33,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import dev.heeler.android.R
 import dev.heeler.android.core.Agent
 import dev.heeler.android.core.AgentList
 import dev.heeler.android.core.AgentStatus
@@ -64,14 +66,14 @@ fun AgentsTab(nav: NavHostController, modifier: Modifier) {
     val agents = console.flatMap { it.agents }.associateBy { it.hostId to it.paneId }
     val items = list?.items.orEmpty().filter { it.kind != "agent" || (it.hostId to it.paneId) in agents }
     ConsoleTab(
-        "Agents", nav, modifier,
+        stringResource(R.string.tab_agents), nav, modifier,
         toolbar = { AgentsToolbar(list, nav) },
         header = {
             item(key = "search") {
                 SearchField(query, {
                     query = it
                     AppState.send("list.search", JSONObject().put("query", it))
-                }, "Search Agents")
+                }, stringResource(R.string.agents_search_placeholder))
             }
         },
         empty = if (items.isNotEmpty()) null else {
@@ -141,24 +143,24 @@ private fun AgentsToolbar(list: AgentList?, nav: NavHostController) {
     val terminals by AppState.terminalList.collectAsState()
     GlassCapsule {
         Box {
-            ToolbarButton("Filter Agents", { menu = "filter" }) { FilterGlyph(list?.isFiltered == true) }
+            ToolbarButton(stringResource(R.string.agents_filter), { menu = "filter" }) { FilterGlyph(list?.isFiltered == true) }
             IosMenu(
                 menu == "filter", { menu = null },
                 listOfNotNull(
                     list?.hostChoices?.takeIf { it.isNotEmpty() }?.let { hosts ->
                         MenuSection(
-                            listOf(MenuItem("All Hosts", checked = hosts.none { it.selected }, keepsOpen = true) { AppState.send("list.clearHosts") }) +
+                            listOf(MenuItem(stringResource(R.string.agents_all_hosts), checked = hosts.none { it.selected }, keepsOpen = true) { AppState.send("list.clearHosts") }) +
                                 hosts.map { host ->
                                     MenuItem(host.title, checked = host.selected, keepsOpen = true) {
                                         AppState.send("list.toggleHost", JSONObject().put("hostId", host.id))
                                     }
                                 },
-                            title = "Host",
+                            title = stringResource(R.string.agents_host),
                         )
                     },
                     MenuSection(
                         listOf(
-                            MenuItem("All Status", checked = list?.statusChoices?.none { it.selected } != false, keepsOpen = true) {
+                            MenuItem(stringResource(R.string.agents_all_status), checked = list?.statusChoices?.none { it.selected } != false, keepsOpen = true) {
                                 AppState.send("list.clearStatuses")
                             },
                         ) + list?.statusChoices.orEmpty().map { status ->
@@ -166,13 +168,13 @@ private fun AgentsToolbar(list: AgentList?, nav: NavHostController) {
                                 AppState.send("list.toggleStatus", JSONObject().put("status", status.id))
                             }
                         },
-                        title = "Agent Status",
+                        title = stringResource(R.string.agents_status_section),
                     ),
                 ),
             )
         }
         Box {
-            GlassButton(modeIcon(list?.mode ?: "flat"), "Presentation") { menu = "mode" }
+            GlassButton(modeIcon(list?.mode ?: "flat"), stringResource(R.string.agents_presentation)) { menu = "mode" }
             IosMenu(
                 menu == "mode", { menu = null },
                 listOf(
@@ -186,14 +188,14 @@ private fun AgentsToolbar(list: AgentList?, nav: NavHostController) {
         }
         if (list?.offersNew != false) {
             Box {
-                GlassButton(Glyphs.Plus, "New") { menu = "new" }
+                GlassButton(Glyphs.Plus, stringResource(R.string.common_new)) { menu = "new" }
                 IosMenu(
                     menu == "new", { menu = null },
                     listOf(
                         MenuSection(
                             listOfNotNull(
-                                MenuItem("New Agent", Glyphs.Plus) { nav.navigate(Routes.newAgent()) },
-                                MenuItem("New Terminal", Glyphs.Terminal) { nav.navigate(Routes.newTerminal()) }
+                                MenuItem(stringResource(R.string.agent_new), Glyphs.Plus) { nav.navigate(Routes.newAgent()) },
+                                MenuItem(stringResource(R.string.terminals_new), Glyphs.Terminal) { nav.navigate(Routes.newTerminal()) }
                                     .takeIf { terminals?.offersNew == true },
                             ),
                         ),
@@ -215,7 +217,7 @@ private fun AgentsEmpty(empty: ListEmpty?, machines: List<Machine>, nav: NavHost
         else -> null
     }
     Column {
-        EmptyState(empty?.title ?: "No Agents", empty?.message, Modifier.heightIn(min = 240.dp)) {
+        EmptyState(empty?.title ?: stringResource(R.string.agents_empty_title), empty?.message, Modifier.heightIn(min = 240.dp)) {
             if (action != null && empty?.actionTitle != null) Button(onClick = action) { Text(empty.actionTitle) }
         }
         if (empty?.action == "newAgent") {
@@ -224,7 +226,7 @@ private fun AgentsEmpty(empty: ListEmpty?, machines: List<Machine>, nav: NavHost
                     ToneBadge(machine.tone)
                     Spacer(Modifier.width(8.dp))
                     Text(machine.name, style = IosType.subheadline, color = ios.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(machine.readiness(), style = IosType.footnote, color = ios.secondaryLabel)
+                    Text(stringResource(machine.readinessRes()), style = IosType.footnote, color = ios.secondaryLabel)
                 }
             }
         }

@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -212,7 +214,7 @@ fun IosConfirmation(title: String, message: String?, button: String, onConfirm: 
                     }
                 }
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ios.card)) {
-                    SheetButton("Cancel", ios.accent, FontWeight.SemiBold, "confirm-cancel", onDismiss)
+                    SheetButton(stringResource(R.string.common_cancel), ios.accent, FontWeight.SemiBold, "confirm-cancel", onDismiss)
                 }
             }
         }
@@ -266,7 +268,7 @@ fun IosTextPrompt(
             ) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Cancel", style = IosType.body, color = if (saving) ios.tertiaryLabel else ios.accent,
+                        stringResource(R.string.common_cancel), style = IosType.body, color = if (saving) ios.tertiaryLabel else ios.accent,
                         modifier = Modifier.clip(CircleShape).clickable(enabled = !saving, onClick = onDismiss).padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                     Text(title, style = IosType.headline, color = ios.label, textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1)
@@ -275,7 +277,7 @@ fun IosTextPrompt(
                             CircularProgressIndicator(Modifier.size(18.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
                         } else {
                             Text(
-                                "Save", style = IosType.body, fontWeight = FontWeight.SemiBold,
+                                stringResource(R.string.common_save), style = IosType.body, fontWeight = FontWeight.SemiBold,
                                 color = if (canSave) ios.accent else ios.tertiaryLabel,
                                 modifier = Modifier.clip(CircleShape).clickable(enabled = canSave) { submitted = text }
                                     .testTag("prompt-save").padding(horizontal = 12.dp, vertical = 8.dp),
@@ -302,7 +304,7 @@ fun IosTextPrompt(
                     )
                     if (text.isNotEmpty() && !saving) {
                         Icon(
-                            Glyphs.XmarkCircleFill, "Clear text", Modifier.size(28.dp).clip(CircleShape).clickable { text = "" }.padding(4.dp),
+                            Glyphs.XmarkCircleFill, stringResource(R.string.common_clear_text), Modifier.size(28.dp).clip(CircleShape).clickable { text = "" }.padding(4.dp),
                             tint = ios.tertiaryLabel,
                         )
                     }

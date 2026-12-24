@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import dev.heeler.android.R
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.HostGroup
@@ -101,7 +103,7 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
         ToolbarRow(leading = {
             sort?.let { sort ->
                 Box {
-                    GlassCircle(Glyphs.ArrowUpArrowDown, "Sort Hosts") { sorting = true }
+                    GlassCircle(Glyphs.ArrowUpArrowDown, stringResource(R.string.hosts_sort)) { sorting = true }
                     IosMenu(
                         sorting, { sorting = false },
                         listOf(
@@ -109,7 +111,7 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
                                 sort.orders.map { (order, title) ->
                                     MenuItem(title, checked = order == sort.order) { AppState.send("host.sort", JSONObject().put("order", order)) }
                                 },
-                                title = "Sort By",
+                                title = stringResource(R.string.hosts_sort_by),
                             ),
                         ),
                     )
@@ -117,21 +119,21 @@ fun HostsTab(nav: NavHostController, modifier: Modifier) {
             }
         }) {
             GlassCapsule {
-                GlassButton(Glyphs.Key, "Device Key") { nav.navigate(Routes.DEVICE_KEY) }
-                GlassButton(Glyphs.Plus, "Add Host") { openAddHost() }
+                GlassButton(Glyphs.Key, stringResource(R.string.hosts_device_key)) { nav.navigate(Routes.DEVICE_KEY) }
+                GlassButton(Glyphs.Plus, stringResource(R.string.hosts_add_host)) { openAddHost() }
             }
-            GlassCircle(Glyphs.Gearshape, "Settings") { nav.navigate(SettingsRoutes.ROOT) }
+            GlassCircle(Glyphs.Gearshape, stringResource(R.string.settings_title)) { nav.navigate(SettingsRoutes.ROOT) }
         }
         if (machines.isEmpty()) {
-            LargeTitle("Hosts")
-            EmptyState("No Hosts", "Add a machine that runs Herdr, Tmux or Rex to get started.") {
-                Button(onClick = ::openAddHost) { Text("Add Host") }
+            LargeTitle(stringResource(R.string.tab_hosts))
+            EmptyState(stringResource(R.string.hosts_empty_title), stringResource(R.string.hosts_empty_message)) {
+                Button(onClick = ::openAddHost) { Text(stringResource(R.string.hosts_add_host)) }
             }
             return@Column
         }
         val grouped = machines.groupBy { it.group }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = ListUnderTabBar) {
-            item(key = "title") { LargeTitle("Hosts") }
+            item(key = "title") { LargeTitle(stringResource(R.string.tab_hosts)) }
             for (group in HostGroup.entries) {
                 val rows = grouped[group] ?: continue
                 val isCollapsed = group.name in collapsed
@@ -161,7 +163,7 @@ private fun GroupHeader(group: HostGroup, count: Int, collapsed: Boolean, onTogg
         Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(group.title, style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel)
+        Text(stringResource(group.titleRes), style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel)
         Spacer(Modifier.width(6.dp))
         Text("$count", style = IosType.footnote, fontWeight = FontWeight.Medium, color = ios.tertiaryLabel)
         Spacer(Modifier.weight(1f))
@@ -212,12 +214,12 @@ private fun HostListRow(machine: Machine, nav: NavHostController) {
             AppState.send("host.seen", JSONObject().put("hostId", machine.hostId))
             nav.navigate(Routes.host(machine.hostId))
         },
-        trailing = listOf(SwipeAction("Remove", Glyphs.Trash, ios.red) { askToRemove() }),
+        trailing = listOf(SwipeAction(stringResource(R.string.common_remove), Glyphs.Trash, ios.red) { askToRemove() }),
         menu = listOf(
             MenuSection(
                 listOf(
-                    MenuItem("Edit", Glyphs.Pencil) { editing = true },
-                    MenuItem("Remove Host", Glyphs.Trash, destructive = true) { askToRemove() },
+                    MenuItem(stringResource(R.string.common_edit), Glyphs.Pencil) { editing = true },
+                    MenuItem(stringResource(R.string.hosts_remove_host), Glyphs.Trash, destructive = true) { askToRemove() },
                 ),
             ),
         ),
@@ -241,9 +243,9 @@ private fun HostListRow(machine: Machine, nav: NavHostController) {
     failure?.let {
         AlertDialog(
             onDismissRequest = { failure = null },
-            title = { Text("Could Not Remove Host") },
+            title = { Text(stringResource(R.string.hosts_could_not_remove)) },
             text = { Text(it) },
-            confirmButton = { TextButton(onClick = { failure = null }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { failure = null }) { Text(stringResource(R.string.common_ok)) } },
         )
     }
 }
@@ -277,10 +279,11 @@ private fun HostRow(machine: Machine) {
             Text(it, style = IosType.caption2, color = ios.tertiaryLabel, maxLines = 1)
         }
         if (retry.isNotEmpty()) {
+            val retryLabel = stringResource(R.string.common_retry)
             Box(
                 Modifier.size(44.dp).clickable {
                     retry.forEach { server -> scope.launch { runCatching { AppState.request("host.retry", JSONObject().put("hostId", server.hostId)) } } }
-                }.semantics { contentDescription = "Retry" },
+                }.semantics { contentDescription = retryLabel },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(

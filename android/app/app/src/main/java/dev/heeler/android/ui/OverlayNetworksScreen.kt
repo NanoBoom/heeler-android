@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import dev.heeler.android.R
 import dev.heeler.android.core.Overlays
 
 // Settings › Overlay Networks: the iOS app's OverlayNetworksSettingsView,
@@ -73,9 +75,9 @@ fun OverlayNetworksScreen(nav: NavHostController, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     PollOverlays()
     GroupedScreen(
-        "Overlay Networks", snackbar,
+        stringResource(R.string.settings_overlay_networks), snackbar,
         navigation = { BackButton(onBack) },
-        actions = { IconButton(onClick = { nav.navigate(OverlayRoutes.ADD) }) { Icon(Glyphs.Plus, "Add Network") } },
+        actions = { IconButton(onClick = { nav.navigate(OverlayRoutes.ADD) }) { Icon(Glyphs.Plus, stringResource(R.string.overlay_add_network)) } },
     ) {
         if (networks.isEmpty()) {
             Column(
@@ -84,21 +86,18 @@ fun OverlayNetworksScreen(nav: NavHostController, onBack: () -> Unit) {
             ) {
                 Icon(Glyphs.Point3FilledConnectedTrianglepathDotted, null, Modifier.size(44.dp), tint = ios.secondaryLabel)
                 Spacer(Modifier.height(12.dp))
-                Text("No Networks", style = IosType.title2, color = ios.label)
+                Text(stringResource(R.string.overlay_no_networks), style = IosType.title2, color = ios.label)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Reach a machine outside your local network through Tailscale. Heeler joins on its own, without a VPN.",
+                    stringResource(R.string.overlay_empty_message),
                     style = IosType.subheadline, color = ios.secondaryLabel, textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(16.dp))
-                OutlinedButton(onClick = { nav.navigate(OverlayRoutes.ADD) }, shape = CircleShape) { Text("Add Network") }
+                OutlinedButton(onClick = { nav.navigate(OverlayRoutes.ADD) }, shape = CircleShape) { Text(stringResource(R.string.overlay_add_network)) }
             }
             return@GroupedScreen
         }
-        Section(
-            footer = "Hosts connect their network on their own; the switch keeps one connected. Heeler joins without " +
-                "turning on a VPN, and a network stays connected only while Heeler is open.",
-        ) {
+        Section(footer = stringResource(R.string.overlay_list_footer)) {
             networks.forEachIndexed { index, network ->
                 if (index > 0) RowSeparator(start = 58.dp)
                 CardRow(

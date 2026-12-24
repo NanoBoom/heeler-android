@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -118,10 +120,10 @@ fun AgentStatusLine(agent: Agent, latency: String?, permission: Pair<String, Str
     val git = agent.git
     val totals = agent.changes
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("agent-status-line"), verticalAlignment = Alignment.CenterVertically) {
-        status.label()?.let { title ->
+        status.labelRes()?.let { titleRes ->
             StatusDot(status, 7.dp)
             Spacer(Modifier.width(4.dp))
-            Text(title, style = IosType.caption2, fontWeight = FontWeight.Medium, color = status.ink(), maxLines = 1)
+            Text(stringResource(titleRes), style = IosType.caption2, fontWeight = FontWeight.Medium, color = status.ink(), maxLines = 1)
             if (git != null || permission != null) StatusDivider()
         }
         permission?.let { (mode, title) ->
@@ -221,14 +223,14 @@ fun AgentSwitcherRow(hostId: String, paneId: String, onSwitch: (SwitcherChip) ->
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 164.dp),
                             color = if (isSelected) ios.label else ios.secondaryLabel,
                         )
-                        if (chip.pinned) Icon(Glyphs.PinFill, "Pinned", Modifier.size(11.dp), tint = ios.secondaryLabel)
+                        if (chip.pinned) Icon(Glyphs.PinFill, stringResource(R.string.agent_pinned), Modifier.size(11.dp), tint = ios.secondaryLabel)
                     }
                     IosMenu(
                         expanded = pinning == chip, onDismiss = { pinning = null },
                         sections = listOf(
                             MenuSection(
                                 listOf(
-                                    MenuItem(if (chip.pinned) "Unpin" else "Pin", if (chip.pinned) Glyphs.PinSlash else Glyphs.Pin) {
+                                    MenuItem(stringResource(if (chip.pinned) R.string.agent_unpin else R.string.agent_pin), if (chip.pinned) Glyphs.PinSlash else Glyphs.Pin) {
                                         AppState.send("agent.pin", JSONObject().put("hostId", chip.hostId).put("paneId", chip.paneId))
                                     },
                                 ),
@@ -256,7 +258,11 @@ fun SwitcherButton(icon: androidx.compose.ui.graphics.vector.ImageVector, descri
 /** The switcher's keyboard toggle: show the keyboard, or dismiss it while it is up. */
 @Composable
 fun KeyboardToggle(up: Boolean, onToggle: () -> Unit) {
-    SwitcherButton(if (up) Glyphs.KeyboardChevronCompactDown else Glyphs.Keyboard, if (up) "Dismiss keyboard" else "Show keyboard", onToggle)
+    SwitcherButton(
+        if (up) Glyphs.KeyboardChevronCompactDown else Glyphs.Keyboard,
+        stringResource(if (up) R.string.agent_dismiss_keyboard else R.string.agent_show_keyboard),
+        onToggle,
+    )
 }
 
 /** What the "…" menu asks of the screen around it. */
@@ -329,11 +335,13 @@ fun AgentActionSheets(actions: AgentActions) {
     actions.renaming?.let { (subject, title, offer) ->
         IosTextPrompt(
             title = title, initial = offer.value,
-            placeholder = when (subject) {
-                "agent" -> "e.g. reviewer"
-                "workspace" -> "Workspace label"
-                else -> "Tab name"
-            },
+            placeholder = stringResource(
+                when (subject) {
+                    "agent" -> R.string.agent_rename_placeholder_agent
+                    "workspace" -> R.string.agent_rename_placeholder_workspace
+                    else -> R.string.agent_rename_placeholder_tab
+                },
+            ),
             hint = offer.hint, allowsEmpty = subject == "agent",
             onSave = { name -> actions.saveRename(subject, name) },
             onDismiss = { actions.renaming = null },
@@ -348,9 +356,9 @@ fun AgentActionSheets(actions: AgentActions) {
     actions.failure?.let {
         AlertDialog(
             onDismissRequest = { actions.failure = null },
-            title = { Text("Couldn't Close Agent") },
+            title = { Text(stringResource(R.string.agent_could_not_close)) },
             text = { Text(it) },
-            confirmButton = { TextButton(onClick = { actions.failure = null }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { actions.failure = null }) { Text(stringResource(R.string.common_ok)) } },
         )
     }
 }
@@ -363,24 +371,28 @@ fun AgentMoreMenu(agent: Agent, host: AgentMenuHost, anchor: @Composable (open: 
     val actions = rememberAgentActions(agent, onClosed = host.onBack)
     val menu = agent.menu
 
+    val renameTabTitle = stringResource(R.string.agent_rename_tab)
+    val renameAgentTitle = stringResource(R.string.agent_rename_agent)
+    val renameWorkspaceTitle = stringResource(R.string.agent_rename_workspace)
+
     Box {
         anchor { expanded = true }
         IosMenu(
             expanded, { expanded = false },
             listOf(
-                MenuSection(listOf(MenuItem("Back to Console", Glyphs.ChevronLeft, onClick = host.onBack))),
+                MenuSection(listOf(MenuItem(stringResource(R.string.agent_back_to_console), Glyphs.ChevronLeft, onClick = host.onBack))),
                 MenuSection(
                     listOfNotNull(
-                        menu.renameTab?.let { MenuItem("Rename Tab", Glyphs.RectangleAndPencilAndEllipsis) { actions.rename("tab", "Rename Tab", it) } },
-                        menu.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Glyphs.Number, subtitle = id) { copyText(context, "Pane ID", id) } },
+                        menu.renameTab?.let { MenuItem(renameTabTitle, Glyphs.RectangleAndPencilAndEllipsis) { actions.rename("tab", renameTabTitle, it) } },
+                        menu.copyPaneId?.let { id -> MenuItem(stringResource(R.string.agent_copy_pane_id), Glyphs.Number, subtitle = id) { copyText(context, context.getString(R.string.agent_clipboard_pane_id), id) } },
                         Submenu(
-                            "Agent", Glyphs.EllipsisCircle,
+                            stringResource(R.string.agent_label), Glyphs.EllipsisCircle,
                             listOf(
-                                MenuSection(listOfNotNull(host.onNewAgent?.takeIf { menu.newAgent }?.let { MenuItem("New Agent", Glyphs.Plus, onClick = it) })),
+                                MenuSection(listOfNotNull(host.onNewAgent?.takeIf { menu.newAgent }?.let { MenuItem(stringResource(R.string.agent_new), Glyphs.Plus, onClick = it) })),
                                 MenuSection(
                                     listOfNotNull(
-                                        menu.renameAgent?.let { MenuItem("Rename Agent", Glyphs.Pencil) { actions.rename("agent", "Rename Agent", it) } },
-                                        menu.renameWorkspace?.let { MenuItem("Rename Workspace", Glyphs.PencilLine) { actions.rename("workspace", "Rename Workspace", it) } },
+                                        menu.renameAgent?.let { MenuItem(renameAgentTitle, Glyphs.Pencil) { actions.rename("agent", renameAgentTitle, it) } },
+                                        menu.renameWorkspace?.let { MenuItem(renameWorkspaceTitle, Glyphs.PencilLine) { actions.rename("workspace", renameWorkspaceTitle, it) } },
                                         menu.close?.let { MenuItem(it, Glyphs.Trash, destructive = true) { actions.close(confirmed = false) } },
                                     ),
                                 ),
@@ -390,8 +402,8 @@ fun AgentMoreMenu(agent: Agent, host: AgentMenuHost, anchor: @Composable (open: 
                 ),
                 MenuSection(
                     listOf(
-                        if (host.headerExpanded) MenuItem("Collapse", Glyphs.MenubarArrowUpRectangle, onClick = host.onToggleHeader)
-                        else MenuItem("Expand", Glyphs.InsetFilledTopthirdRectangle, onClick = host.onToggleHeader),
+                        if (host.headerExpanded) MenuItem(stringResource(R.string.common_collapse), Glyphs.MenubarArrowUpRectangle, onClick = host.onToggleHeader)
+                        else MenuItem(stringResource(R.string.common_expand), Glyphs.InsetFilledTopthirdRectangle, onClick = host.onToggleHeader),
                     ),
                 ),
             ),
@@ -413,11 +425,14 @@ fun AgentListRow(agent: Agent, background: Color, onOpen: () -> Unit, onNewAgent
     val pinned = switcher.any { it.hostId == agent.hostId && it.paneId == agent.paneId && it.pinned }
     val actions = rememberAgentActions(agent, onClosed = {})
     val menu = agent.menu
+    val renameAgentTitle = stringResource(R.string.agent_rename_agent)
+    val renameTabTitle = stringResource(R.string.agent_rename_tab)
+    val pinLabel = stringResource(if (pinned) R.string.agent_unpin else R.string.agent_pin)
     ActionRow(
         background = background,
         onClick = onOpen,
         leading = listOf(
-            SwipeAction(if (pinned) "Unpin" else "Pin", if (pinned) Glyphs.PinSlashFill else Glyphs.PinFill, ios.orange) {
+            SwipeAction(pinLabel, if (pinned) Glyphs.PinSlashFill else Glyphs.PinFill, ios.orange) {
                 actions.togglePin(afterSwipe = true)
             },
         ),
@@ -425,11 +440,11 @@ fun AgentListRow(agent: Agent, background: Color, onOpen: () -> Unit, onNewAgent
         menu = listOf(
             MenuSection(
                 listOfNotNull(
-                    MenuItem(if (pinned) "Unpin" else "Pin", if (pinned) Glyphs.PinSlash else Glyphs.Pin) { actions.togglePin() },
-                    menu.renameAgent?.let { MenuItem("Rename", Glyphs.Pencil) { actions.rename("agent", "Rename Agent", it) } },
-                    MenuItem("New Agent", Glyphs.Plus, onClick = onNewAgent).takeIf { menu.newAgent },
-                    menu.renameTab?.let { MenuItem("Rename Tab", Glyphs.RectangleAndPencilAndEllipsis) { actions.rename("tab", "Rename Tab", it) } },
-                    menu.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Glyphs.Number, subtitle = id) { copyText(context, "Pane ID", id) } },
+                    MenuItem(pinLabel, if (pinned) Glyphs.PinSlash else Glyphs.Pin) { actions.togglePin() },
+                    menu.renameAgent?.let { MenuItem(stringResource(R.string.agent_rename), Glyphs.Pencil) { actions.rename("agent", renameAgentTitle, it) } },
+                    MenuItem(stringResource(R.string.agent_new), Glyphs.Plus, onClick = onNewAgent).takeIf { menu.newAgent },
+                    menu.renameTab?.let { MenuItem(renameTabTitle, Glyphs.RectangleAndPencilAndEllipsis) { actions.rename("tab", renameTabTitle, it) } },
+                    menu.copyPaneId?.let { id -> MenuItem(stringResource(R.string.agent_copy_pane_id), Glyphs.Number, subtitle = id) { copyText(context, context.getString(R.string.agent_clipboard_pane_id), id) } },
                 ),
             ),
             MenuSection(listOfNotNull(menu.close?.let { MenuItem(it, Glyphs.Trash, destructive = true) { actions.close(confirmed = false) } })),

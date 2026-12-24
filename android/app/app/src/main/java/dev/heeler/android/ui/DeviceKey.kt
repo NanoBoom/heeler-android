@@ -25,8 +25,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import dev.heeler.android.R
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.CoreState
 
@@ -42,7 +44,7 @@ private fun DeviceKeyLine(footer: String) {
             Text(key, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
         }
     }
-    OutlinedButton(onClick = copy) { Text(if (copied) "Copied" else "Copy authorized_keys Line") }
+    OutlinedButton(onClick = copy) { Text(stringResource(if (copied) R.string.common_copied else R.string.device_key_copy_line)) }
     Text(footer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -83,12 +85,9 @@ private fun FormScaffold(
 fun DeviceKeyScreen(onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     FormScaffold(
-        "Device Key", snackbar,
-        navigation = { IconButton(onClick = onBack) { Icon(Glyphs.ChevronLeft, "Back") } },
+        stringResource(R.string.device_key_title), snackbar,
+        navigation = { IconButton(onClick = onBack) { Icon(Glyphs.ChevronLeft, stringResource(R.string.common_back)) } },
     ) {
-        DeviceKeyLine(
-            "The private key never leaves this device. Add this line to ~/.ssh/authorized_keys on Linux/macOS, " +
-                "or C:\\ProgramData\\ssh\\administrators_authorized_keys for an administrator account on Windows."
-        )
+        DeviceKeyLine(stringResource(R.string.device_key_footer))
     }
 }

@@ -34,10 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.heeler.android.R
 import dev.heeler.android.core.Agent
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.BridgeException
@@ -75,7 +77,7 @@ private fun DetailHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (title != null) {
-            GlassCircle(Glyphs.ChevronLeft, "Back", onClick = onBack)
+            GlassCircle(Glyphs.ChevronLeft, stringResource(R.string.common_back), onClick = onBack)
             GlassCapsule(Modifier.weight(1f)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(title, style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -135,7 +137,7 @@ fun AgentScreen(
     }
     val header: @Composable (Modifier) -> Unit = { modifier ->
         DetailHeader(
-            title = if (expanded) agent?.detailTitle ?: "Agent" else null,
+            title = if (expanded) agent?.detailTitle ?: stringResource(R.string.agent_label) else null,
             subtitle = agent?.let { { AgentSubtitle(it, if (showChat) modelLine else null) } },
             onBack = onBack,
             modifier = modifier,
@@ -144,14 +146,15 @@ fun AgentScreen(
                 AgentMoreMenu(agent, menuHost) { open ->
                     GlassCapsule {
                         if (agent.chat) {
+                            val switchDescription = stringResource(if (showChat) R.string.agent_show_terminal else R.string.agent_show_chat)
                             Spacer(Modifier.width(4.dp))
                             Box(
                                 Modifier.width(36.dp).height(44.dp).clickable { choose(!showChat) }
-                                    .semantics { contentDescription = if (showChat) "Show Agent Terminal" else "Show Chat" },
+                                    .semantics { contentDescription = switchDescription },
                                 contentAlignment = Alignment.Center,
                             ) { SurfaceGlyph(toChat = !showChat) }
                         }
-                        GlassButton(MoreGlyph, "More", width = if (agent.chat) 36.dp else 44.dp, onClick = open)
+                        GlassButton(MoreGlyph, stringResource(R.string.common_more), width = if (agent.chat) 36.dp else 44.dp, onClick = open)
                         if (agent.chat) Spacer(Modifier.width(4.dp))
                     }
                 }
@@ -228,7 +231,7 @@ fun ShellScreen(hostId: String, paneId: String, workspaceId: String?, cwd: Strin
             modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (expanded) GlassCircle(Glyphs.ChevronLeft, "Back", onClick = onBack)
+            if (expanded) GlassCircle(Glyphs.ChevronLeft, stringResource(R.string.common_back), onClick = onBack)
             Spacer(Modifier.weight(1f))
             ShellMoreMenu(hostId, row, expanded, onBack) {
                 expanded = !expanded
@@ -258,22 +261,22 @@ private fun ShellMoreMenu(hostId: String, row: ShellRow?, expanded: Boolean, onB
     var confirming by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     Box {
-        GlassCircle(MoreGlyph, "More") { open = true }
+        GlassCircle(MoreGlyph, stringResource(R.string.common_more)) { open = true }
         IosMenu(
             open, { open = false },
             listOf(
-                MenuSection(listOf(MenuItem("Back to Console", Glyphs.ChevronLeft, onClick = onBack))),
+                MenuSection(listOf(MenuItem(stringResource(R.string.agent_back_to_console), Glyphs.ChevronLeft, onClick = onBack))),
                 MenuSection(
                     listOfNotNull(
-                        row?.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Glyphs.Number, subtitle = id) { copyText(context, "Pane ID", id) } },
-                        MenuItem("Close Terminal", Glyphs.Trash, destructive = true) { confirming = true }.takeIf { row?.closes == true },
+                        row?.copyPaneId?.let { id -> MenuItem(stringResource(R.string.agent_copy_pane_id), Glyphs.Number, subtitle = id) { copyText(context, context.getString(R.string.agent_clipboard_pane_id), id) } },
+                        MenuItem(stringResource(R.string.terminals_close), Glyphs.Trash, destructive = true) { confirming = true }.takeIf { row?.closes == true },
                     ),
                     title = row?.title,
                 ),
                 MenuSection(
                     listOf(
-                        if (expanded) MenuItem("Collapse", Glyphs.MenubarArrowUpRectangle, onClick = onToggleHeader)
-                        else MenuItem("Expand", Glyphs.InsetFilledTopthirdRectangle, onClick = onToggleHeader),
+                        if (expanded) MenuItem(stringResource(R.string.common_collapse), Glyphs.MenubarArrowUpRectangle, onClick = onToggleHeader)
+                        else MenuItem(stringResource(R.string.common_expand), Glyphs.InsetFilledTopthirdRectangle, onClick = onToggleHeader),
                     ),
                 ),
             ),
@@ -281,8 +284,9 @@ private fun ShellMoreMenu(hostId: String, row: ShellRow?, expanded: Boolean, onB
     }
     if (confirming && row != null) {
         IosConfirmation(
-            "Close Terminal?", "This closes the pane on the Host, ending anything running in it. Going Back instead leaves it for desktop handoff.",
-            "Close Terminal",
+            stringResource(R.string.terminals_close_confirm_title),
+            stringResource(R.string.terminals_close_confirm_message),
+            stringResource(R.string.terminals_close),
             onConfirm = {
                 scope.launch {
                     try {
@@ -299,9 +303,9 @@ private fun ShellMoreMenu(hostId: String, row: ShellRow?, expanded: Boolean, onB
     failure?.let {
         AlertDialog(
             onDismissRequest = { failure = null },
-            title = { Text("Couldn't Close Terminal") },
+            title = { Text(stringResource(R.string.terminals_could_not_close)) },
             text = { Text(it) },
-            confirmButton = { TextButton(onClick = { failure = null }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { failure = null }) { Text(stringResource(R.string.common_ok)) } },
         )
     }
 }

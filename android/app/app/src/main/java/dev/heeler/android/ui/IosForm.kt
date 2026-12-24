@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -108,7 +110,7 @@ fun IosFormScreen(
             IosNavigationBar(
                 title,
                 Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = 6.dp),
-                leading = { GlassCircle(Glyphs.ChevronLeft, "Back", onClick = onBack) },
+                leading = { GlassCircle(Glyphs.ChevronLeft, stringResource(R.string.common_back), onClick = onBack) },
                 trailing = trailing,
             )
             val bottom = if (tabBar != null) TabBarClearance else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

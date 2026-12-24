@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,20 +76,24 @@ fun TerminalsTab(nav: NavHostController, modifier: Modifier) {
     var query by rememberSaveable { mutableStateOf("") }
     val items = list?.items.orEmpty()
     ConsoleTab(
-        "Terminals", nav, modifier,
+        stringResource(R.string.tab_terminals), nav, modifier,
         toolbar = { TerminalsToolbar(list, nav) },
         header = {
             item(key = "search") {
                 SearchField(query, {
                     query = it
                     AppState.send("list.search", terminals("query" to it))
-                }, "Search Terminals")
+                }, stringResource(R.string.terminals_search_placeholder))
             }
         },
         empty = if (items.isNotEmpty()) null else {
             {
-                EmptyState("No Terminals", "Shell panes on your Hosts appear here, grouped by Workspace.", Modifier.heightIn(min = 320.dp)) {
-                    if (list?.offersNew == true) Button(onClick = { nav.navigate(Routes.newTerminal()) }) { Text("New Terminal") }
+                EmptyState(
+                    stringResource(R.string.terminals_empty_title),
+                    stringResource(R.string.terminals_empty_message),
+                    Modifier.heightIn(min = 320.dp),
+                ) {
+                    if (list?.offersNew == true) Button(onClick = { nav.navigate(Routes.newTerminal()) }) { Text(stringResource(R.string.terminals_new)) }
                 }
             }
         },
@@ -118,20 +124,20 @@ private fun TerminalsToolbar(list: TerminalList?, nav: NavHostController) {
                     menu == "filter", { menu = null },
                     listOf(
                         MenuSection(
-                            listOf(MenuItem("All Hosts", checked = list.hostChoices.none { it.selected }, keepsOpen = true) { AppState.send("list.clearHosts") }) +
+                            listOf(MenuItem(stringResource(R.string.agents_all_hosts), checked = list.hostChoices.none { it.selected }, keepsOpen = true) { AppState.send("list.clearHosts") }) +
                                 list.hostChoices.map { host ->
                                     MenuItem(host.title, checked = host.selected, keepsOpen = true) {
                                         AppState.send("list.toggleHost", JSONObject().put("hostId", host.id))
                                     }
                                 },
-                            title = "Host",
+                            title = stringResource(R.string.agents_host),
                         ),
                     ),
                 )
             }
         }
         Box {
-            GlassButton(modeIcon(list?.mode ?: "byWorkspace"), "Terminal list presentation") { menu = "mode" }
+            GlassButton(modeIcon(list?.mode ?: "byWorkspace"), stringResource(R.string.terminals_presentation)) { menu = "mode" }
             IosMenu(
                 menu == "mode", { menu = null },
                 listOf(
@@ -143,7 +149,7 @@ private fun TerminalsToolbar(list: TerminalList?, nav: NavHostController) {
                 ),
             )
         }
-        if (list?.offersNew != false) GlassButton(Glyphs.Plus, "New Terminal") { nav.navigate(Routes.newTerminal()) }
+        if (list?.offersNew != false) GlassButton(Glyphs.Plus, stringResource(R.string.terminals_new)) { nav.navigate(Routes.newTerminal()) }
     }
 }
 
@@ -250,16 +256,16 @@ private fun ShellListRow(row: ShellRow, workspaceId: String?, nav: NavHostContro
     ActionRow(
         background = ios.card,
         onClick = { nav.navigate(Routes.shell(row.hostId, row.paneId)) },
-        trailing = listOfNotNull(close?.let { SwipeAction("Close", Glyphs.Trash, ios.red) { closing = true } }),
+        trailing = listOfNotNull(close?.let { SwipeAction(stringResource(R.string.common_close), Glyphs.Trash, ios.red) { closing = true } }),
         menu = listOf(
             MenuSection(
                 listOfNotNull(
                     row.cwd?.takeIf { row.newHere && workspaceId != null }?.let { cwd ->
-                        MenuItem("New Terminal Here", Glyphs.PlusRectangle) { nav.navigate(Routes.shell(row.hostId, NEW_TERMINAL, workspaceId, cwd)) }
+                        MenuItem(stringResource(R.string.terminals_new_here), Glyphs.PlusRectangle) { nav.navigate(Routes.shell(row.hostId, NEW_TERMINAL, workspaceId, cwd)) }
                     },
-                    row.cwd?.let { cwd -> MenuItem("Copy Path", Glyphs.DocOnDoc) { copyText(context, "Path", cwd) } },
-                    row.renameTab?.let { MenuItem("Rename Tab", Glyphs.RectangleAndPencilAndEllipsis) { renaming = true } },
-                    row.copyPaneId?.let { id -> MenuItem("Copy Pane ID", Glyphs.Number, subtitle = id) { copyText(context, "Pane ID", id) } },
+                    row.cwd?.let { cwd -> MenuItem(stringResource(R.string.terminals_copy_path), Glyphs.DocOnDoc) { copyText(context, context.getString(R.string.terminals_clipboard_path), cwd) } },
+                    row.renameTab?.let { MenuItem(stringResource(R.string.agent_rename_tab), Glyphs.RectangleAndPencilAndEllipsis) { renaming = true } },
+                    row.copyPaneId?.let { id -> MenuItem(stringResource(R.string.agent_copy_pane_id), Glyphs.Number, subtitle = id) { copyText(context, context.getString(R.string.agent_clipboard_pane_id), id) } },
                 ),
                 title = row.menuTitle,
             ),
@@ -269,7 +275,7 @@ private fun ShellListRow(row: ShellRow, workspaceId: String?, nav: NavHostContro
     val rename = row.renameTab
     if (renaming && rename != null) {
         IosTextPrompt(
-            title = "Rename Tab", initial = rename.value, placeholder = "Tab name", hint = rename.hint, allowsEmpty = false,
+            title = stringResource(R.string.agent_rename_tab), initial = rename.value, placeholder = stringResource(R.string.agent_rename_placeholder_tab), hint = rename.hint, allowsEmpty = false,
             onSave = { name ->
                 try {
                     AppState.request("terminal.renameTab", JSONObject().put("hostId", row.hostId).put("paneId", row.paneId).put("name", name))
@@ -300,9 +306,9 @@ private fun ShellListRow(row: ShellRow, workspaceId: String?, nav: NavHostContro
     failure?.let {
         AlertDialog(
             onDismissRequest = { failure = null },
-            title = { Text("Couldn't Close Terminal") },
+            title = { Text(stringResource(R.string.terminals_could_not_close)) },
             text = { Text(it) },
-            confirmButton = { TextButton(onClick = { failure = null }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { failure = null }) { Text(stringResource(R.string.common_ok)) } },
         )
     }
 }
@@ -344,7 +350,7 @@ private fun NewTerminalRow(onClick: () -> Unit) {
             Icon(Glyphs.Plus, null, Modifier.size(20.dp), tint = ios.secondaryLabel)
         }
         Spacer(Modifier.width(12.dp))
-        Text("New Terminal", style = IosType.subheadline, color = ios.secondaryLabel)
+        Text(stringResource(R.string.terminals_new), style = IosType.subheadline, color = ios.secondaryLabel)
     }
 }
 
@@ -382,17 +388,17 @@ fun NewTerminalScreen(hostId: String?, workspaceId: String?, onClose: () -> Unit
     Column(Modifier.fillMaxSize().background(ios.groupedBackground).windowInsetsPadding(WindowInsets.statusBars).navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Cancel", style = IosType.body, color = if (creating) ios.tertiaryLabel else ios.accent,
+                stringResource(R.string.common_cancel), style = IosType.body, color = if (creating) ios.tertiaryLabel else ios.accent,
                 modifier = Modifier.clip(CircleShape).clickable(enabled = !creating, onClick = onClose).padding(horizontal = 12.dp, vertical = 8.dp),
             )
-            Text("New Terminal", style = IosType.headline, color = ios.label, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.terminals_new), style = IosType.headline, color = ios.label, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             Box(Modifier.widthIn(min = 64.dp), contentAlignment = Alignment.Center) {
                 if (creating) {
                     CircularProgressIndicator(Modifier.size(18.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
                 } else {
                     val enabled = current?.canCreate == true
                     Text(
-                        "Open", style = IosType.body, fontWeight = FontWeight.SemiBold, color = if (enabled) ios.accent else ios.tertiaryLabel,
+                        stringResource(R.string.common_open), style = IosType.body, fontWeight = FontWeight.SemiBold, color = if (enabled) ios.accent else ios.tertiaryLabel,
                         modifier = Modifier.clip(CircleShape).testTag("new-terminal-open").clickable(enabled = enabled) {
                             failure = null
                             scope.launch {
@@ -417,53 +423,54 @@ fun NewTerminalScreen(hostId: String?, workspaceId: String?, onClose: () -> Unit
             return@Column
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            FormSection("Host", null) {
-                PickerRow("Host", current.hosts.firstOrNull { it.selected }?.title ?: "Select a Host", null, current.hosts) { setTerminal("host", it.id) }
+            FormSection(stringResource(R.string.agents_host), null) {
+                PickerRow(stringResource(R.string.agents_host), current.hosts.firstOrNull { it.selected }?.title ?: stringResource(R.string.form_select_host), null, current.hosts) { setTerminal("host", it.id) }
                 if (current.servers.isNotEmpty()) {
                     RowDivider()
-                    PickerRow("Server", current.servers.firstOrNull { it.selected }?.title.orEmpty(), null, current.servers) { setTerminal("server", it.id) }
+                    PickerRow(stringResource(R.string.form_server), current.servers.firstOrNull { it.selected }?.title.orEmpty(), null, current.servers) { setTerminal("server", it.id) }
                 }
             }
             val selected = current.workspaces.firstOrNull { it.selected }
             FormSection(
-                "Workspace",
+                stringResource(R.string.form_workspace),
                 when {
-                    current.newWorkspace && current.offersWorkspaceName -> "Creates a fresh Workspace on the Host. An empty name uses the directory's name."
-                    current.newWorkspace -> "Creates a Workspace in this directory, named after its folder."
-                    selected != null -> "Opens a new shell tab in ${selected.title}. Choose New Workspace in the menu to start somewhere else."
+                    current.newWorkspace && current.offersWorkspaceName -> stringResource(R.string.form_workspace_footer_named)
+                    current.newWorkspace -> stringResource(R.string.form_workspace_footer_folder)
+                    selected != null -> stringResource(R.string.form_workspace_footer_existing_terminal, selected.title)
                     else -> null
                 },
             ) {
-                val options = current.workspaces + FormChoice(NEW_WORKSPACE_CHOICE, "New Workspace", null, current.newWorkspace)
+                val newWorkspaceLabel = stringResource(R.string.form_new_workspace)
+                val options = current.workspaces + FormChoice(NEW_WORKSPACE_CHOICE, newWorkspaceLabel, null, current.newWorkspace)
                 PickerRow(
-                    "Workspace",
+                    stringResource(R.string.form_workspace),
                     when {
-                        current.newWorkspace -> "New Workspace"
+                        current.newWorkspace -> newWorkspaceLabel
                         selected != null -> selected.title
-                        else -> "Home"
+                        else -> stringResource(R.string.form_home)
                     },
                     if (current.newWorkspace) current.directory.ifEmpty { null } else selected?.detail, options,
                 ) { if (it.id == NEW_WORKSPACE_CHOICE) setTerminal("newWorkspace", true) else setTerminal("workspaceId", it.id) }
                 if (current.newWorkspace) {
                     RowDivider()
-                    FormField(directory, { directory = it; setTerminal("directory", it) }, "Directory (optional)", monospace = true)
+                    FormField(directory, { directory = it; setTerminal("directory", it) }, stringResource(R.string.form_directory_optional), monospace = true)
                     if (current.offersWorkspaceName) {
                         RowDivider()
-                        FormField(label, { label = it; setTerminal("workspaceLabel", it) }, "Workspace name (optional)")
+                        FormField(label, { label = it; setTerminal("workspaceLabel", it) }, stringResource(R.string.form_workspace_name_optional))
                     }
                     if (directory.isEmpty()) {
                         RowDivider()
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Glyphs.House, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
                             Spacer(Modifier.width(10.dp))
-                            Text("Directory: the Host's home directory", style = IosType.callout, color = ios.secondaryLabel)
+                            Text(stringResource(R.string.form_directory_home_hint), style = IosType.callout, color = ios.secondaryLabel)
                         }
                     }
                 }
             }
             if (current.offersTabName) {
-                FormSection("Tab", "Leave empty to use the Server's default tab name.") {
-                    FormField(tab, { tab = it; setTerminal("tabLabel", it) }, "Tab name (optional)")
+                FormSection(stringResource(R.string.form_tab), stringResource(R.string.form_tab_footer_terminal)) {
+                    FormField(tab, { tab = it; setTerminal("tabLabel", it) }, stringResource(R.string.form_tab_name_optional))
                 }
             }
             (failure ?: current.failure)?.let { FormError(it) }

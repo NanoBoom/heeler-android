@@ -1,6 +1,8 @@
 package dev.heeler.android.ui
 
 import android.net.Uri
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -149,7 +151,7 @@ private fun Marker(marker: String) {
         when (marker) {
             "☐", "☑" -> Icon(
                 if (marker == "☑") Glyphs.CheckmarkSquare else Glyphs.Square,
-                if (marker == "☑") "Checked" else "Unchecked",
+                stringResource(if (marker == "☑") R.string.chat_markdown_checked else R.string.chat_markdown_unchecked),
                 Modifier.padding(top = 3.dp).size(16.dp), tint = ios.secondaryLabel,
             )
             else -> Text(marker, style = IosType.body.copy(fontFeatureSettings = "tnum"), color = ios.secondaryLabel)

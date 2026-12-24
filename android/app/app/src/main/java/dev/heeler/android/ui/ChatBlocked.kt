@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -175,7 +177,7 @@ private fun Piece(piece: CardPiece) {
                 if (index > 0) Box(Modifier.fillMaxWidth().height(0.5.dp).background(ios.separator))
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(question, style = IosType.footnote, color = ios.secondaryLabel)
-                    if (answer.isEmpty()) Text("Not answered", style = IosType.body, color = ios.secondaryLabel)
+                    if (answer.isEmpty()) Text(stringResource(R.string.chat_blocked_not_answered), style = IosType.body, color = ios.secondaryLabel)
                     else Text(answer, style = IosType.body, color = ios.label)
                 }
             }
@@ -198,7 +200,7 @@ private fun Choices(blocked: Blocked, options: Map<Int, BlockedOption>, enabled:
                     }
                 }
             }
-            PrimaryButton(blocked.selectionTitle ?: "Submit", enabled = live && selection.isNotEmpty()) {
+            PrimaryButton(blocked.selectionTitle ?: stringResource(R.string.common_submit), enabled = live && selection.isNotEmpty()) {
                 actions.act("submitSelection", ordinals = selection)
             }
         }
@@ -221,7 +223,7 @@ private fun Choices(blocked: Blocked, options: Map<Int, BlockedOption>, enabled:
             }
             blocked.content.firstOrNull { it.kind == "preview" }?.text?.let { PreviewBox(it) }
             val focused = rows.firstOrNull { it.focused }
-            PrimaryButton(blocked.selectionTitle ?: "Submit", enabled = live && focused != null) {
+            PrimaryButton(blocked.selectionTitle ?: stringResource(R.string.common_submit), enabled = live && focused != null) {
                 focused?.let { actions.act("choose", it.ordinal) }
             }
         }
@@ -273,7 +275,7 @@ private fun MoreOptions(options: List<BlockedOption>, enabled: Boolean, actions:
             Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { open = !open }.padding(horizontal = rowInset).testTag("more-options"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("More Options", style = IosType.callout, color = ios.secondaryLabel, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.chat_blocked_more_options), style = IosType.callout, color = ios.secondaryLabel, modifier = Modifier.weight(1f))
             Icon(Glyphs.ChevronDown, null, Modifier.size(18.dp).rotate(if (open) 180f else 0f), tint = ios.secondaryLabel)
         }
         if (open) options.forEach { option ->
@@ -390,14 +392,14 @@ private fun Entry(entry: CardEntry, enabled: Boolean, addingNote: Boolean, setAd
                 CardField(entry.placeholder, text, enabled, Modifier.fillMaxWidth()) { text = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     entry.decline?.let { ordinal ->
-                        CardButton("Decline with Note", Tone.Destructive, enabled && hasText, Modifier.weight(1f)) { actions.act("amend", ordinal, text) }
+                        CardButton(stringResource(R.string.chat_blocked_decline_with_note), Tone.Destructive, enabled && hasText, Modifier.weight(1f)) { actions.act("amend", ordinal, text) }
                     }
                     entry.allow?.let { ordinal ->
-                        CardButton("Allow with Note", Tone.Filled, enabled && hasText, Modifier.weight(1f)) { actions.act("amend", ordinal, text) }
+                        CardButton(stringResource(R.string.chat_blocked_allow_with_note), Tone.Filled, enabled && hasText, Modifier.weight(1f)) { actions.act("amend", ordinal, text) }
                     }
                 }
                 Text(
-                    "Cancel", style = IosType.subheadline, color = ios.accent,
+                    stringResource(R.string.common_cancel), style = IosType.subheadline, color = ios.accent,
                     modifier = Modifier.heightIn(min = 44.dp).clickable { setAddingNote(false); text = "" }.padding(vertical = 12.dp),
                 )
             }
@@ -407,26 +409,26 @@ private fun Entry(entry: CardEntry, enabled: Boolean, addingNote: Boolean, setAd
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(Glyphs.TextBubble, null, Modifier.size(16.dp), tint = ios.accent)
-                Text("Add a Note", style = IosType.subheadline, color = ios.accent)
+                Text(stringResource(R.string.chat_blocked_add_note), style = IosType.subheadline, color = ios.accent)
             }
         }
         "planFeedback" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CardField(entry.placeholder, text, enabled, Modifier.fillMaxWidth()) { text = it }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CardButton("Send Back", Tone.Quiet, enabled && hasText, compact = true) { entry.ordinal?.let { actions.act("respond", it, text) } }
-                if (entry.approvalLabel != null) CardButton("Approve with Note", Tone.Quiet, enabled && hasText, compact = true) { actions.act("approvePlan", text = text) }
+                CardButton(stringResource(R.string.chat_blocked_send_back), Tone.Quiet, enabled && hasText, compact = true) { entry.ordinal?.let { actions.act("respond", it, text) } }
+                if (entry.approvalLabel != null) CardButton(stringResource(R.string.chat_blocked_approve_with_note), Tone.Quiet, enabled && hasText, compact = true) { actions.act("approvePlan", text = text) }
             }
-            entry.approvalLabel?.let { Text("Approve with Note picks “$it”.", style = IosType.caption, color = ios.secondaryLabel) }
+            entry.approvalLabel?.let { Text(stringResource(R.string.chat_blocked_approve_with_note_picks, it), style = IosType.caption, color = ios.secondaryLabel) }
         }
         "codexOther" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CardField(entry.placeholder, text, enabled, Modifier.fillMaxWidth()) { text = it }
-            CardButton(entry.approvalLabel ?: "Send", Tone.Quiet, enabled, Modifier.fillMaxWidth()) {
+            CardButton(entry.approvalLabel ?: stringResource(R.string.common_send), Tone.Quiet, enabled, Modifier.fillMaxWidth()) {
                 entry.ordinal?.let { if (hasText) actions.act("respond", it, text) else actions.act("choose", it) }
             }
         }
         else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             CardField(entry.placeholder, text, enabled, Modifier.weight(1f)) { text = it }
-            CardButton("Send", Tone.Quiet, enabled && hasText) { entry.ordinal?.let { actions.act("respond", it, text) } }
+            CardButton(stringResource(R.string.common_send), Tone.Quiet, enabled && hasText) { entry.ordinal?.let { actions.act("respond", it, text) } }
         }
     }
 }
@@ -502,7 +504,7 @@ private fun FormCard(blocked: Blocked, form: QuestionFormSpec, actions: CardActi
         }
     }
     val isLast = page == count - 1
-    CardHeader(blocked.symbol, "Question", "${page + 1} of $count", blocked.state == "acting")
+    CardHeader(blocked.symbol, stringResource(R.string.chat_blocked_question), stringResource(R.string.chat_blocked_question_progress, page + 1, count), blocked.state == "acting")
     Column(
         Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()).alpha(if (ready) 1f else 0.45f),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -531,7 +533,7 @@ private fun FormCard(blocked: Blocked, form: QuestionFormSpec, actions: CardActi
         if (question.hasPreviews) choices[page]?.let { question.options.getOrNull(it)?.preview }?.let { PreviewBox(it) }
     }
     if (!question.hasPreviews && (!question.multiSelect || form.writesInWithSelection)) {
-        CardField("Type your own answer", texts[page], ready, Modifier.fillMaxWidth()) { typed ->
+        CardField(stringResource(R.string.chat_blocked_type_answer), texts[page], ready, Modifier.fillMaxWidth()) { typed ->
             texts = texts.toMutableList().also { it[page] = typed }
         }
     }
@@ -542,13 +544,13 @@ private fun FormCard(blocked: Blocked, form: QuestionFormSpec, actions: CardActi
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Glyphs.ChevronLeft, null, Modifier.size(18.dp), tint = ios.label)
-                Text("Back", style = IosType.body, color = ios.label)
+                Text(stringResource(R.string.common_back), style = IosType.body, color = ios.label)
             }
         }
         val answers = (0 until count).map(::answer)
         val canGo = if (isLast) answers.all { it != null } else answers[page] != null
         Box(Modifier.weight(1f)) {
-            PrimaryButton(if (isLast) "Submit Answers" else "Next", ready && canGo) {
+            PrimaryButton(stringResource(if (isLast) R.string.chat_blocked_submit_answers else R.string.common_next), ready && canGo) {
                 if (isLast) actions.send("chat.submitForm", JSONObject().put("answers", JSONArray(answers)))
                 else page += 1
             }

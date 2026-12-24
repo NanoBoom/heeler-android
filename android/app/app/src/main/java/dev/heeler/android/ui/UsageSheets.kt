@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.heeler.android.R
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.UsageDay
 import dev.heeler.android.core.UsageDayRow
@@ -62,14 +64,14 @@ import org.json.JSONObject
 internal fun UsageSheets(state: UsageState, sheet: UsageSheet?, onSheet: (UsageSheet?) -> Unit) {
     when (sheet) {
         null -> {}
-        UsageSheet.Limits -> SheetFrame("Usage Limits", onClose = { onSheet(null) }, trailing = {
-            CircleButton(Glyphs.Gearshape, "Usage Settings", Modifier.testTag("usage.settings")) { onSheet(UsageSheet.Settings(null)) }
+        UsageSheet.Limits -> SheetFrame(stringResource(R.string.usage_limits), onClose = { onSheet(null) }, trailing = {
+            CircleButton(Glyphs.Gearshape, stringResource(R.string.usage_settings), Modifier.testTag("usage.settings")) { onSheet(UsageSheet.Settings(null)) }
         }) { LimitsDetails(state) { onSheet(UsageSheet.Settings(it)) } }
         is UsageSheet.Settings -> {
             val host = sheet.hostId?.let { id -> state.settings.firstOrNull { it.hostId == id } }
             SheetFrame(
-                host?.name ?: "Usage", onClose = { onSheet(null) },
-                leading = { CircleButton(Glyphs.ChevronLeft, "Back") { onSheet(if (host != null) UsageSheet.Settings(null) else UsageSheet.Limits) } },
+                host?.name ?: stringResource(R.string.tab_usage), onClose = { onSheet(null) },
+                leading = { CircleButton(Glyphs.ChevronLeft, stringResource(R.string.common_back)) { onSheet(if (host != null) UsageSheet.Settings(null) else UsageSheet.Limits) } },
             ) {
                 if (host != null) HostSettings(host) else SettingsList(state.settings) { onSheet(UsageSheet.Settings(it)) }
             }
@@ -100,7 +102,7 @@ private fun SheetFrame(
             ) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(60.dp)) {
                     Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircleButton(Glyphs.Xmark, "Close", Modifier.testTag("usage.sheet.close"), onClose)
+                        CircleButton(Glyphs.Xmark, stringResource(R.string.common_close), Modifier.testTag("usage.sheet.close"), onClose)
                         leading()
                     }
                     Text(title, style = IosType.headline, color = ios.label, maxLines = 1, modifier = Modifier.align(Alignment.Center))
@@ -264,8 +266,8 @@ private fun WindowRow(window: UsageWindow, tint: Color) {
 @Composable
 private fun SettingsList(hosts: List<UsageHostSettings>, onHost: (String) -> Unit) {
     val ios = LocalIos.current
-    Section(header = { Text("Hosts", style = IosType.footnote, color = ios.secondaryLabel) }, footer = listOf(
-        "Heeler reads usage only from the Hosts that are on. A Host that is off is left out of the Usage tab and the widgets. Saved on this device.",
+    Section(header = { Text(stringResource(R.string.tab_hosts), style = IosType.footnote, color = ios.secondaryLabel) }, footer = listOf(
+        stringResource(R.string.usage_settings_hosts_footer),
     )) {
         hosts.forEachIndexed { index, host ->
             if (index > 0) RowSeparator(start = 52.dp)
@@ -280,7 +282,7 @@ private fun SettingsList(hosts: List<UsageHostSettings>, onHost: (String) -> Uni
                     Text(host.name, style = IosType.body, color = ios.label)
                     if (host.readsUsage) Text(host.summary, style = IosType.footnote, color = ios.secondaryLabel)
                 }
-                Text(if (host.readsUsage) "On" else "Off", style = IosType.body, color = ios.secondaryLabel)
+                Text(stringResource(if (host.readsUsage) R.string.common_on else R.string.common_off), style = IosType.body, color = ios.secondaryLabel)
                 Icon(Glyphs.ChevronRight, null, Modifier.size(22.dp), tint = ios.tertiaryLabel)
             }
         }
@@ -292,10 +294,10 @@ private fun HostSettings(host: UsageHostSettings) {
     fun set(field: String, on: Boolean) =
         AppState.send("usage.setChoice", JSONObject().put("hostId", host.hostId).put(field, on))
     Section(footer = listOf(host.readsFooter)) {
-        ToggleRow("Read Usage", host.readsUsage, "usage.host.reads") { set("readsUsage", it) }
+        ToggleRow(stringResource(R.string.usage_read_usage), host.readsUsage, "usage.host.reads") { set("readsUsage", it) }
     }
     if (host.readsUsage) {
-        Section(header = { Text("Usage Limits", style = IosType.footnote, color = LocalIos.current.secondaryLabel) }, footer = host.notes) {
+        Section(header = { Text(stringResource(R.string.usage_limits), style = IosType.footnote, color = LocalIos.current.secondaryLabel) }, footer = host.notes) {
             host.limits.forEachIndexed { index, toggle ->
                 if (index > 0) RowSeparator(start = 16.dp)
                 ToggleRow(toggle.title, toggle.on, "usage.${toggle.id}-limits") { set(toggle.id, it) }
@@ -341,14 +343,14 @@ private fun DaySheet(day: UsageDay, dates: List<String>, onDay: (String) -> Unit
                         Text(day.title, style = IosType.title2, color = ios.label)
                         Text(day.place, style = IosType.footnote, color = ios.secondaryLabel)
                     }
-                    DayButton(Glyphs.ChevronLeft, "Previous Day", index > 0) { onDay(dates[index - 1]) }
-                    DayButton(Glyphs.ChevronRight, "Next Day", index in 0 until dates.size - 1) { onDay(dates[index + 1]) }
-                    CircleButton(Glyphs.Xmark, "Close", onClick = onClose)
+                    DayButton(Glyphs.ChevronLeft, stringResource(R.string.usage_previous_day), index > 0) { onDay(dates[index - 1]) }
+                    DayButton(Glyphs.ChevronRight, stringResource(R.string.usage_next_day), index in 0 until dates.size - 1) { onDay(dates[index + 1]) }
+                    CircleButton(Glyphs.Xmark, stringResource(R.string.common_close), onClick = onClose)
                 }
                 Text(day.cost, fontSize = 34.sp, fontWeight = FontWeight.SemiBold, color = ios.label, style = Figures, modifier = Modifier.padding(top = 10.dp))
                 Text(day.line, style = IosType.subheadline.merge(Figures), color = ios.secondaryLabel)
                 if (day.hosts.isNotEmpty()) {
-                    Text("By Host", style = IosType.footnote, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
+                    Text(stringResource(R.string.usage_by_host), style = IosType.footnote, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ios.tertiaryFill).padding(horizontal = 14.dp)) {
                         day.hosts.forEachIndexed { i, host ->
                             if (i > 0) RowSeparator(start = 30.dp)
@@ -356,7 +358,7 @@ private fun DaySheet(day: UsageDay, dates: List<String>, onDay: (String) -> Unit
                         }
                     }
                 }
-                Text("By program", style = IosType.footnote, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel, modifier = Modifier.padding(top = 16.dp))
+                Text(stringResource(R.string.usage_by_program), style = IosType.footnote, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel, modifier = Modifier.padding(top = 16.dp))
                 day.programs.forEach { ProgramDayRow(it) }
                 day.programs.firstOrNull()?.split?.let { types ->
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

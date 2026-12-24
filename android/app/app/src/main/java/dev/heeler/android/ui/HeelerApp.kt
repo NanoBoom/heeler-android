@@ -1,6 +1,7 @@
 package dev.heeler.android.ui
 
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.Lifecycle
@@ -36,6 +38,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import dev.heeler.android.R
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.AppWarning
 import dev.heeler.android.core.AppWarningCode
@@ -75,7 +78,7 @@ private fun Root() {
         CoreState.Starting -> Box(Modifier.fillMaxSize().background(LocalIos.current.background), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
-        is CoreState.Fatal -> EmptyState("Heeler Could Not Start", formatFatalMessage(core.reason))
+        is CoreState.Fatal -> EmptyState(stringResource(R.string.fatal_could_not_start_title), fatalMessage(core.reason).asString())
         is CoreState.Ready -> Navigation(rememberNavController())
     }
 }
@@ -221,23 +224,32 @@ private fun Home(nav: NavHostController, entry: NavBackStackEntry) {
     }
 }
 
-internal fun formatFatalMessage(reason: CoreFatalReason): String = when (reason) {
-    is CoreFatalReason.SecretKeyRead -> reason.detail?.takeIf { it.isNotBlank() }
-        ?.let { "Heeler could not read its secret key: $it" }
-        ?: "Heeler could not read its secret key."
-    is CoreFatalReason.CoreLoad -> reason.detail?.takeIf { it.isNotBlank() }
-        ?.let { "Heeler's core did not load: $it" }
-        ?: "Heeler's core did not load."
-    is CoreFatalReason.CoreStart -> "Heeler's core did not start (code ${reason.code})."
-    is CoreFatalReason.BridgeMessage -> reason.message
+internal sealed interface UiText {
+    data class Resource(@StringRes val resId: Int, val args: List<Any> = emptyList()) : UiText
+    data class Literal(val text: String) : UiText
 }
 
-internal fun formatWarningMessage(warning: AppWarning): String =
-    warning.bridgeMessage?.takeIf { it.isNotBlank() } ?: when (val code = warning.code) {
-        AppWarningCode.SettingsNotPersisted ->
-            "Heeler could not save its settings. Hosts added now may be gone after a restart."
-        is AppWarningCode.Unknown ->
-            "Heeler reported a problem (${code.rawCode})."
+@Composable
+internal fun UiText.asString(): String = when (this) {
+    is UiText.Resource -> if (args.isEmpty()) stringResource(resId) else stringResource(resId, *args.toTypedArray())
+    is UiText.Literal -> text
+}
+
+internal fun fatalMessage(reason: CoreFatalReason): UiText = when (reason) {
+    is CoreFatalReason.SecretKeyRead -> reason.detail?.takeIf { it.isNotBlank() }
+        ?.let { UiText.Resource(R.string.fatal_secret_key_read_detail, listOf(it)) }
+        ?: UiText.Resource(R.string.fatal_secret_key_read)
+    is CoreFatalReason.CoreLoad -> reason.detail?.takeIf { it.isNotBlank() }
+        ?.let { UiText.Resource(R.string.fatal_core_load_detail, listOf(it)) }
+        ?: UiText.Resource(R.string.fatal_core_load)
+    is CoreFatalReason.CoreStart -> UiText.Resource(R.string.fatal_core_start, listOf(reason.code))
+    is CoreFatalReason.BridgeMessage -> UiText.Literal(reason.message)
+}
+
+internal fun warningMessage(warning: AppWarning): UiText =
+    warning.bridgeMessage?.takeIf { it.isNotBlank() }?.let(UiText::Literal) ?: when (val code = warning.code) {
+        AppWarningCode.SettingsNotPersisted -> UiText.Resource(R.string.warning_settings_not_persisted)
+        is AppWarningCode.Unknown -> UiText.Resource(R.string.warning_unknown_problem, listOf(code.rawCode))
     }
 
 /** The core's `warning` events, as banners that do not block anything. */
@@ -251,8 +263,8 @@ private fun Warnings() {
                 .background(ios.card).border(1.dp, ios.glassRim, RoundedCornerShape(20.dp)).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(formatWarningMessage(warning), style = IosType.footnote, color = ios.errorInk, modifier = Modifier.weight(1f))
-            TextButton(onClick = { AppState.dismissWarning(code) }) { Text("OK") }
+            Text(warningMessage(warning).asString(), style = IosType.footnote, color = ios.errorInk, modifier = Modifier.weight(1f))
+            TextButton(onClick = { AppState.dismissWarning(code) }) { Text(stringResource(R.string.common_ok)) }
         }
     }
 }

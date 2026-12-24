@@ -57,10 +57,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.heeler.android.R
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.OverlayNetwork
 import dev.heeler.android.core.Overlays
@@ -106,7 +108,7 @@ internal fun GroupedScreen(
 
 @Composable
 internal fun BackButton(onBack: () -> Unit) {
-    IconButton(onClick = onBack) { Icon(Glyphs.ChevronLeft, "Back") }
+    IconButton(onClick = onBack) { Icon(Glyphs.ChevronLeft, stringResource(R.string.common_back)) }
 }
 
 /** An inset grouped section: an uppercase-free header, a card, a footer. */
@@ -212,15 +214,15 @@ internal fun ActivityCapsule(title: String, enabled: Boolean, onClick: () -> Uni
 internal fun NetworkControl(network: OverlayNetwork, onSignIn: (() -> Unit)?) {
     val ios = LocalIos.current
     when (network.control) {
-        "signingOut" -> ActivityCapsule("Signing Out", enabled = false)
-        "connecting" -> ActivityCapsule("Cancel", enabled = true) {
+        "signingOut" -> ActivityCapsule(stringResource(R.string.overlay_signing_out), enabled = false)
+        "connecting" -> ActivityCapsule(stringResource(R.string.common_cancel), enabled = true) {
             AppState.send("overlay.cancelConnect", JSONObject().put("networkId", network.networkId))
         }
         "signIn" -> if (onSignIn != null) {
             OutlinedButton(
                 onClick = onSignIn, shape = CircleShape, modifier = Modifier.height(32.dp).testTag("overlay-signin"),
                 contentPadding = PaddingValues(horizontal = 14.dp),
-            ) { Text("Sign In", style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.accent) }
+            ) { Text(stringResource(R.string.overlay_sign_in), style = IosType.subheadline, fontWeight = FontWeight.SemiBold, color = ios.accent) }
         }
         else -> Switch(
             checked = network.isOn,
@@ -265,12 +267,12 @@ fun NetworkPicker(selected: String?, enabled: Boolean, onSelect: (String?) -> Un
     var open by remember { mutableStateOf(false) }
     val current = networks.firstOrNull { it.networkId == selected }
     val label = when {
-        selected == null -> "Direct"
-        current == null -> "Unavailable network"
-        else -> "${current.displayName} (Tailscale)"
+        selected == null -> stringResource(R.string.overlay_direct)
+        current == null -> stringResource(R.string.overlay_unavailable_network)
+        else -> stringResource(R.string.overlay_network_tailscale, current.displayName)
     }
     Column(Modifier.fillMaxWidth()) {
-        Text("Network", style = IosType.footnote, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel)
+        Text(stringResource(R.string.overlay_network), style = IosType.footnote, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel)
         Spacer(Modifier.height(4.dp))
         Box {
             Row(
@@ -282,10 +284,10 @@ fun NetworkPicker(selected: String?, enabled: Boolean, onSelect: (String?) -> Un
                 Chevron()
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                DropdownMenuItem(text = { Text("Direct") }, onClick = { open = false; onSelect(null) })
+                DropdownMenuItem(text = { Text(stringResource(R.string.overlay_direct)) }, onClick = { open = false; onSelect(null) })
                 networks.forEach { network ->
                     DropdownMenuItem(
-                        text = { Text("${network.displayName} (Tailscale)") },
+                        text = { Text(stringResource(R.string.overlay_network_tailscale, network.displayName)) },
                         onClick = { open = false; onSelect(network.networkId) },
                         modifier = Modifier.testTag("network-option"),
                     )
@@ -294,11 +296,13 @@ fun NetworkPicker(selected: String?, enabled: Boolean, onSelect: (String?) -> Un
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            when {
-                selected != null && current == null -> "This route's overlay network was removed. Choose another network or Direct."
-                selected != null -> "Heeler reaches this Host through this network without turning on a VPN."
-                else -> "Direct uses this device's own network connection."
-            },
+            stringResource(
+                when {
+                    selected != null && current == null -> R.string.overlay_picker_footer_removed
+                    selected != null -> R.string.overlay_picker_footer_selected
+                    else -> R.string.overlay_picker_footer_direct
+                },
+            ),
             style = IosType.footnote, color = if (selected != null && current == null) ios.errorInk else ios.secondaryLabel,
         )
     }
@@ -311,6 +315,6 @@ fun SignInLinkButton(url: String) {
     TextButton(onClick = { openInBrowser(context, url) }) {
         Icon(Glyphs.PersonBadgeKey, null, Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Open Sign-In Link")
+        Text(stringResource(R.string.overlay_open_sign_in_link))
     }
 }

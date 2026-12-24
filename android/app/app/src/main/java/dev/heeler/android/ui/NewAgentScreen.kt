@@ -1,5 +1,7 @@
 package dev.heeler.android.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.heeler.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -102,17 +104,17 @@ fun NewAgentScreen(hostId: String?, besideHostId: String?, besidePaneId: String?
     Column(Modifier.fillMaxSize().background(ios.groupedBackground).windowInsetsPadding(WindowInsets.statusBars).navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Cancel", style = IosType.body, color = if (starting) ios.tertiaryLabel else ios.accent,
+                stringResource(R.string.common_cancel), style = IosType.body, color = if (starting) ios.tertiaryLabel else ios.accent,
                 modifier = Modifier.clip(CircleShape).clickable(enabled = !starting, onClick = onClose).padding(horizontal = 12.dp, vertical = 8.dp),
             )
-            Text("New Agent", style = IosType.headline, color = ios.label, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.agent_new), style = IosType.headline, color = ios.label, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             Box(Modifier.widthIn(min = 64.dp), contentAlignment = Alignment.Center) {
                 if (starting) {
                     CircularProgressIndicator(Modifier.size(18.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
                 } else {
                     val enabled = current?.canStart == true
                     Text(
-                        "Start", style = IosType.body, fontWeight = FontWeight.SemiBold, color = if (enabled) ios.accent else ios.tertiaryLabel,
+                        stringResource(R.string.common_start), style = IosType.body, fontWeight = FontWeight.SemiBold, color = if (enabled) ios.accent else ios.tertiaryLabel,
                         modifier = Modifier.clip(CircleShape).testTag("new-agent-start").clickable(enabled = enabled) {
                             failure = null
                             scope.launch {
@@ -140,15 +142,15 @@ fun NewAgentScreen(hostId: String?, besideHostId: String?, besidePaneId: String?
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             if (current.besideOrigin != null) {
-                FormSection("Directory", "The Agent starts in a new tab here, next to the one you opened this from.") {
+                FormSection(stringResource(R.string.form_directory), stringResource(R.string.new_agent_beside_footer)) {
                     Text(current.besideOrigin, style = IosType.footnote, fontFamily = FontFamily.Monospace, color = ios.label, modifier = Modifier.padding(16.dp))
                 }
             } else {
-                FormSection("Host", null) {
-                    PickerRow("Host", current.hosts.firstOrNull { it.selected }?.title ?: "Select a Host", null, current.hosts, tag = "new-agent-host") { set("host", it.id) }
+                FormSection(stringResource(R.string.agents_host), null) {
+                    PickerRow(stringResource(R.string.agents_host), current.hosts.firstOrNull { it.selected }?.title ?: stringResource(R.string.form_select_host), null, current.hosts, tag = "new-agent-host") { set("host", it.id) }
                     if (current.servers.isNotEmpty()) {
                         RowDivider()
-                        PickerRow("Server", current.servers.firstOrNull { it.selected }?.title.orEmpty(), null, current.servers) { set("server", it.id) }
+                        PickerRow(stringResource(R.string.form_server), current.servers.firstOrNull { it.selected }?.title.orEmpty(), null, current.servers) { set("server", it.id) }
                     }
                 }
             }
@@ -163,73 +165,74 @@ fun NewAgentScreen(hostId: String?, besideHostId: String?, besidePaneId: String?
             }
             if (current.besideOrigin == null) {
                 val selected = current.workspaces.firstOrNull { it.selected }
+                val newWorkspaceLabel = stringResource(R.string.form_new_workspace)
                 val value = when {
-                    current.newWorkspace -> "New Workspace"
+                    current.newWorkspace -> newWorkspaceLabel
                     selected != null -> selected.title
-                    current.workspaces.isEmpty() -> "None reported"
-                    else -> "Home"
+                    current.workspaces.isEmpty() -> stringResource(R.string.form_none_reported)
+                    else -> stringResource(R.string.form_home)
                 }
                 FormSection(
-                    "Workspace",
+                    stringResource(R.string.form_workspace),
                     when {
-                        current.newWorkspace && current.worktree -> "Creates a fresh Workspace in the new worktree, named after its branch."
-                        current.newWorkspace && current.offersWorkspaceName -> "Creates a fresh Workspace on the Host. An empty name uses the directory's name."
-                        current.newWorkspace -> "Creates a Workspace in this directory, named after its folder."
+                        current.newWorkspace && current.worktree -> stringResource(R.string.form_workspace_footer_worktree)
+                        current.newWorkspace && current.offersWorkspaceName -> stringResource(R.string.form_workspace_footer_named)
+                        current.newWorkspace -> stringResource(R.string.form_workspace_footer_folder)
                         else -> null
                     },
                 ) {
                     val options = current.workspaces + listOfNotNull(
-                        FormChoice(NEW_WORKSPACE, "New Workspace", null, current.newWorkspace).takeIf { current.offersNewWorkspace },
+                        FormChoice(NEW_WORKSPACE, newWorkspaceLabel, null, current.newWorkspace).takeIf { current.offersNewWorkspace },
                     )
-                    PickerRow("Workspace", value, if (current.newWorkspace) current.directory.ifEmpty { null } else selected?.detail, options) {
+                    PickerRow(stringResource(R.string.form_workspace), value, if (current.newWorkspace) current.directory.ifEmpty { null } else selected?.detail, options) {
                         if (it.id == NEW_WORKSPACE) set("newWorkspace", true) else set("workspaceId", it.id)
                     }
                     if (current.newWorkspace) {
                         RowDivider()
-                        FormField(directory, { directory = it; set("directory", it) }, "Directory (optional)", monospace = true)
+                        FormField(directory, { directory = it; set("directory", it) }, stringResource(R.string.form_directory_optional), monospace = true)
                         if (current.offersWorkspaceName) {
                             RowDivider()
-                            FormField(label, { label = it; set("workspaceLabel", it) }, "Workspace name (optional)")
+                            FormField(label, { label = it; set("workspaceLabel", it) }, stringResource(R.string.form_workspace_name_optional))
                         }
                         if (directory.isEmpty()) {
                             RowDivider()
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Glyphs.House, null, Modifier.size(18.dp), tint = ios.secondaryLabel)
                                 Spacer(Modifier.width(10.dp))
-                                Text("Directory: the Host's home directory", style = IosType.callout, color = ios.secondaryLabel)
+                                Text(stringResource(R.string.form_directory_home_hint), style = IosType.callout, color = ios.secondaryLabel)
                             }
                         }
                     }
                 }
                 if (current.offersWorktree) {
-                    FormSection("Worktree", "Run the agent in a clean checkout of the directory's repository instead of the directory itself.") {
-                        ToggleRow("Start in a new worktree", current.worktree) { set("worktree", it) }
+                    FormSection(stringResource(R.string.new_agent_worktree), stringResource(R.string.new_agent_worktree_footer)) {
+                        ToggleRow(stringResource(R.string.new_agent_worktree_toggle), current.worktree) { set("worktree", it) }
                         if (current.worktree) {
                             RowDivider()
-                            FormField(branch.orEmpty(), { branch = it; set("branch", it) }, "Branch (optional)")
+                            FormField(branch.orEmpty(), { branch = it; set("branch", it) }, stringResource(R.string.new_agent_branch_optional))
                         }
                     }
                     current.branchError?.let { FormError(it) }
                 }
             }
             FormSection(
-                "Agent", current.agentsFooter,
+                stringResource(R.string.agent_label), current.agentsFooter,
                 headerTrailing = {
                     Text(
-                        "Detect Again", style = IosType.footnote, color = if (current.agentsState == "loading") ios.tertiaryLabel else ios.accent,
+                        stringResource(R.string.new_agent_detect_again), style = IosType.footnote, color = if (current.agentsState == "loading") ios.tertiaryLabel else ios.accent,
                         modifier = Modifier.clickable(enabled = current.agentsState != "loading") { AppState.send("newAgent.detect") },
                     )
                 },
             ) {
                 when (current.agentsState) {
-                    "loaded" -> PickerRow("Agent", current.kinds.firstOrNull { it.selected }?.title.orEmpty(), null, current.kinds, tag = "new-agent-kind") { set("kind", it.id) }
+                    "loaded" -> PickerRow(stringResource(R.string.agent_label), current.kinds.firstOrNull { it.selected }?.title.orEmpty(), null, current.kinds, tag = "new-agent-kind") { set("kind", it.id) }
                     "loading" -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(16.dp), color = ios.secondaryLabel, strokeWidth = 2.dp)
                         Spacer(Modifier.width(10.dp))
                         Text(current.agentsMessage.orEmpty(), style = IosType.body, color = ios.label)
                     }
                     "none" -> Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No Agents Found", style = IosType.headline, color = ios.label)
+                        Text(stringResource(R.string.new_agent_none_found), style = IosType.headline, color = ios.label)
                         Text(current.agentsMessage.orEmpty(), style = IosType.subheadline, color = ios.secondaryLabel, textAlign = TextAlign.Center)
                     }
                     "failed" -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -241,26 +244,26 @@ fun NewAgentScreen(hostId: String?, besideHostId: String?, besidePaneId: String?
                 }
             }
             if (current.offersPrompt) {
-                FormSection("Prompt", "Sent to the Agent as its first prompt. Line breaks become spaces. A long prompt is saved as a file on the Host for the Agent to read.") {
-                    FormField(prompt, { prompt = it; set("prompt", it) }, "Prompt (optional)", singleLine = false)
+                FormSection(stringResource(R.string.new_agent_prompt), stringResource(R.string.new_agent_prompt_footer)) {
+                    FormField(prompt, { prompt = it; set("prompt", it) }, stringResource(R.string.new_agent_prompt_optional), singleLine = false)
                 }
                 current.promptError?.let { FormError(it) }
             }
             FormSection(
-                "Agent Name",
-                current.nameError ?: current.defaultName?.let { "Empty names the agent $it." } ?: "Empty names the agent after its kind.",
+                stringResource(R.string.new_agent_name),
+                current.nameError ?: current.defaultName?.let { stringResource(R.string.new_agent_name_default, it) } ?: stringResource(R.string.new_agent_name_fallback),
                 footerIsError = current.nameError != null,
             ) {
-                FormField(name, { name = it; set("name", it) }, "Agent name (optional)", tag = "new-agent-name")
+                FormField(name, { name = it; set("name", it) }, stringResource(R.string.new_agent_name_optional), tag = "new-agent-name")
             }
             if (current.offersTabName) {
-                FormSection("Tab Name", "Empty lets Herdr or a title plugin name the tab.") {
-                    FormField(tab, { tab = it; set("tabLabel", it) }, "Tab name (optional)")
+                FormSection(stringResource(R.string.form_tab_name), stringResource(R.string.form_tab_name_footer_agent)) {
+                    FormField(tab, { tab = it; set("tabLabel", it) }, stringResource(R.string.form_tab_name_optional))
                 }
             }
             if (current.offersArguments) {
-                FormSection("Arguments", current.argumentsError ?: "Quotes and backslash escapes are supported.\ne.g. --model \"gpt 5\" --continue", footerIsError = current.argumentsError != null) {
-                    FormField(arguments, { arguments = it; set("arguments", it) }, "Arguments (optional)", monospace = true)
+                FormSection(stringResource(R.string.new_agent_arguments), current.argumentsError ?: stringResource(R.string.new_agent_arguments_footer), footerIsError = current.argumentsError != null) {
+                    FormField(arguments, { arguments = it; set("arguments", it) }, stringResource(R.string.new_agent_arguments_optional), monospace = true)
                 }
             }
             (failure ?: current.failure)?.let { FormError(it) }

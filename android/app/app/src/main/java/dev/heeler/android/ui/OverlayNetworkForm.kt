@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.heeler.android.R
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.BridgeException
 import dev.heeler.android.core.Overlays
@@ -89,19 +91,18 @@ fun OverlayNetworkForm(networkId: String?, onClose: () -> Unit, onAdded: (String
     }
 
     if (advanced) {
-        GroupedScreen("Advanced", snackbar, navigation = { BackButton { advanced = false } }) {
+        GroupedScreen(stringResource(R.string.overlay_advanced), snackbar, navigation = { BackButton { advanced = false } }) {
             Section(
-                header = "Coordination Server",
-                footer = if (serverValid) "Leave blank for a Tailscale account. Enter an https URL to use your own Headscale server."
-                else "Enter an https URL, such as https://headscale.example.com.",
+                header = stringResource(R.string.overlay_coordination_server_title),
+                footer = stringResource(if (serverValid) R.string.overlay_coordination_server_footer else R.string.overlay_coordination_server_invalid_footer),
                 footerColor = if (serverValid) null else ios.errorInk,
             ) {
-                FormField("Coordination server", controlURL, { controlURL = it }, placeholder = "Tailscale", keyboard = KeyboardType.Uri, tag = "field-control-url")
+                FormField(stringResource(R.string.overlay_coordination_server_field), controlURL, { controlURL = it }, placeholder = "Tailscale", keyboard = KeyboardType.Uri, tag = "field-control-url")
             }
-            Section(header = "Auth Key", footer = "Signs this device in without the browser. Heeler keeps it in its encrypted store.") {
+            Section(header = stringResource(R.string.overlay_auth_key_title), footer = stringResource(R.string.overlay_auth_key_footer)) {
                 FormField(
-                    "Auth key", authKey, { authKey = it },
-                    placeholder = if (existing?.hasAuthKey == true) "Blank keeps current" else "None",
+                    stringResource(R.string.overlay_auth_key_field), authKey, { authKey = it },
+                    placeholder = stringResource(if (existing?.hasAuthKey == true) R.string.overlay_blank_keeps_current else R.string.common_none),
                     secret = true, tag = "field-auth-key",
                 )
             }
@@ -109,11 +110,11 @@ fun OverlayNetworkForm(networkId: String?, onClose: () -> Unit, onAdded: (String
         return
     }
 
-    val title = if (existing == null) "Add Network" else "Edit Network"
+    val title = stringResource(if (existing == null) R.string.overlay_add_network else R.string.overlay_edit_network)
     GroupedScreen(
         title, snackbar,
-        navigation = { TextButton(onClick = onClose) { Text("Cancel") } },
-        actions = { if (existing != null) TextButton(onClick = ::save, enabled = canSave) { Text("Save", fontWeight = FontWeight.SemiBold) } },
+        navigation = { TextButton(onClick = onClose) { Text(stringResource(R.string.common_cancel)) } },
+        actions = { if (existing != null) TextButton(onClick = ::save, enabled = canSave) { Text(stringResource(R.string.common_save), fontWeight = FontWeight.SemiBold) } },
         bottomBar = if (existing != null) null else {
             {
                 Button(
@@ -121,52 +122,52 @@ fun OverlayNetworkForm(networkId: String?, onClose: () -> Unit, onAdded: (String
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp, vertical = 12.dp)
                         .height(50.dp).testTag("overlay-add"),
                 ) {
-                    Text(if (authKey.isBlank()) "Continue to Sign In" else "Add and Connect", style = IosType.headline)
+                    Text(stringResource(if (authKey.isBlank()) R.string.overlay_continue_to_sign_in else R.string.overlay_add_and_connect), style = IosType.headline)
                 }
             }
         },
     ) {
-        Section(footer = "How this device appears in your tailnet.") {
+        Section(footer = stringResource(R.string.overlay_device_name_footer)) {
             if (existing != null) {
                 CardRow(trailing = { Text("Tailscale", style = IosType.body, color = ios.secondaryLabel) }) {
-                    Text("Type", style = IosType.body, color = ios.label)
+                    Text(stringResource(R.string.overlay_type), style = IosType.body, color = ios.label)
                 }
                 RowSeparator(start = 16.dp)
             }
-            FormField("Name", name, { name = it }, placeholder = "Optional", tag = "field-network-name")
+            FormField(stringResource(R.string.overlay_name), name, { name = it }, placeholder = stringResource(R.string.common_optional), tag = "field-network-name")
             RowSeparator(start = 16.dp)
-            FormField("Device name", hostname, { hostname = it }, placeholder = "heeler", tag = "field-device-name")
+            FormField(stringResource(R.string.overlay_device_name), hostname, { hostname = it }, placeholder = "heeler", tag = "field-device-name")
         }
         Section(
-            footer = if (serverValid) null else "The coordination server must be an https URL. Fix it in Advanced.",
+            footer = if (serverValid) null else stringResource(R.string.overlay_invalid_server_footer),
             footerColor = ios.errorInk,
         ) {
             val summary = listOfNotNull(
-                controlURL.trim().takeIf { it.isNotEmpty() }?.let { if (serverValid) Uri.parse(it).host else "Invalid server" },
+                controlURL.trim().takeIf { it.isNotEmpty() }?.let { if (serverValid) Uri.parse(it).host else stringResource(R.string.overlay_invalid_server) },
                 when {
-                    authKey.isNotBlank() -> "Auth key"
-                    existing?.hasAuthKey == true -> "Auth key saved"
+                    authKey.isNotBlank() -> stringResource(R.string.overlay_auth_key_field)
+                    existing?.hasAuthKey == true -> stringResource(R.string.overlay_auth_key_saved)
                     else -> null
                 },
-            ).joinToString(", ").ifEmpty { "Optional" }
+            ).joinToString(", ").ifEmpty { stringResource(R.string.common_optional) }
             CardRow(
                 onClick = { advanced = true }, modifier = Modifier.testTag("overlay-advanced"),
                 trailing = {
                     Text(summary, style = IosType.body, color = ios.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Chevron()
                 },
-            ) { Text("Advanced", style = IosType.body, color = ios.label) }
+            ) { Text(stringResource(R.string.overlay_advanced), style = IosType.body, color = ios.label) }
         }
         existing?.nodeId?.let { nodeId ->
-            Section(header = "This Device", footer = "Support and admin tools may ask for it.") { CopyRow("Node ID", nodeId) }
+            Section(header = stringResource(R.string.overlay_this_device_header), footer = stringResource(R.string.overlay_node_id_footer)) { CopyRow(stringResource(R.string.overlay_node_id), nodeId) }
         }
     }
     failure?.let { message ->
         AlertDialog(
             onDismissRequest = { failure = null },
-            title = { Text("Could not save the network") },
-            text = { Text(message.ifEmpty { "The network or its secret could not be saved." }) },
-            confirmButton = { TextButton(onClick = { failure = null }) { Text("OK") } },
+            title = { Text(stringResource(R.string.overlay_save_failed_title)) },
+            text = { Text(message.ifEmpty { stringResource(R.string.overlay_save_failed_fallback) }) },
+            confirmButton = { TextButton(onClick = { failure = null }) { Text(stringResource(R.string.common_ok)) } },
         )
     }
 }
@@ -221,7 +222,7 @@ private fun CopyRow(title: String, value: String) {
         onClick = copy,
         trailing = {
             Icon(
-                if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, "Copy $title",
+                if (copied) Glyphs.Checkmark else Glyphs.DocOnDoc, stringResource(R.string.common_copy_item, title),
                 Modifier.size(18.dp), tint = if (copied) ios.green else ios.accent,
             )
         },

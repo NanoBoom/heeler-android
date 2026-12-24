@@ -6,6 +6,8 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -256,7 +258,7 @@ private fun makeTerminalView(context: Context, remote: RemoteTerminal, modifiers
         }
         override fun onTitleChanged(changedSession: TerminalSession) {}
         override fun onSessionFinished(finishedSession: TerminalSession) {}
-        override fun onCopyTextToClipboard(session: TerminalSession, text: String) = copyText(context, "Terminal", text)
+        override fun onCopyTextToClipboard(session: TerminalSession, text: String) = copyText(context, context.getString(R.string.terminal_clipboard_label), text)
         override fun onPasteTextFromClipboard(session: TerminalSession?) {
             val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return
             val text = clip.getItemAt(0)?.coerceToText(context)?.toString() ?: return
@@ -332,9 +334,17 @@ private fun makeTerminalView(context: Context, remote: RemoteTerminal, modifiers
  * and widths (InputShortcutStripPresentation), then the keys iOS keeps on its
  * full keyboard; Enter stays pinned at the end. Ctrl and Alt apply to the next key.
  */
-private enum class ExtraKey(val title: String, val width: Int, val glyph: ImageVector? = null) {
+private enum class ExtraKey(
+    val title: String,
+    val width: Int,
+    val glyph: ImageVector? = null,
+    @StringRes val contentDescriptionRes: Int? = null,
+) {
     ESC("Esc", 38), TAB("Tab", 38), SHIFT_TAB("⇧Tab", 46),
-    UP("Up", 30, Glyphs.ArrowUp), DOWN("Down", 30, Glyphs.ArrowDown), LEFT("Left", 30, Glyphs.ArrowLeft), RIGHT("Right", 30, Glyphs.ArrowRight),
+    UP("Up", 30, Glyphs.ArrowUp, R.string.terminal_key_up),
+    DOWN("Down", 30, Glyphs.ArrowDown, R.string.terminal_key_down),
+    LEFT("Left", 30, Glyphs.ArrowLeft, R.string.terminal_key_left),
+    RIGHT("Right", 30, Glyphs.ArrowRight, R.string.terminal_key_right),
     BACKSPACE("Backspace", 72), CTRL("Ctrl", 42), ALT("Alt", 38),
     HOME("Home", 48), END("End", 42), PAGE_UP("PgUp", 48), PAGE_DOWN("PgDn", 48), SLASH("/", 30),
     ENTER("Enter", 42);
@@ -401,7 +411,7 @@ private fun KeyCap(key: ExtraKey, modifiers: Modifiers, onKey: (ExtraKey) -> Uni
         contentAlignment = Alignment.Center,
     ) {
         if (key.glyph != null) {
-            Icon(key.glyph, key.title, Modifier.size(15.dp), tint = ink)
+            Icon(key.glyph, key.contentDescriptionRes?.let { stringResource(it) } ?: key.title, Modifier.size(15.dp), tint = ink)
         } else {
             Text(key.title, color = ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
@@ -412,18 +422,18 @@ private fun KeyCap(key: ExtraKey, modifiers: Modifiers, onKey: (ExtraKey) -> Uni
 private fun StatusOverlay(state: TerminalState?, remote: RemoteTerminal, agent: Boolean) {
     val error = remote.openError
     when {
-        error != null -> StatusCard("Couldn't Open Terminal", error, "Try Again") { remote.open() }
+        error != null -> StatusCard(stringResource(R.string.terminal_could_not_open), error, stringResource(R.string.common_try_again)) { remote.open() }
         state == null || state.status == TerminalStatus.WAITING_FOR_SIZE || state.status == TerminalStatus.CONNECTING ->
-            StatusCard("Connecting…", null, null, busy = true) {}
-        state.status == TerminalStatus.RECONNECTING -> Banner("Reconnecting…")
+            StatusCard(stringResource(R.string.host_status_connecting), null, null, busy = true) {}
+        state.status == TerminalStatus.RECONNECTING -> Banner(stringResource(R.string.host_status_reconnecting))
         state.status == TerminalStatus.RESTARTING ->
-            StatusCard("Restarting…", "The program was lost. A new shell takes its place in a moment.", null, busy = true) {}
+            StatusCard(stringResource(R.string.terminal_restarting), stringResource(R.string.terminal_restarting_message), null, busy = true) {}
         state.status == TerminalStatus.ENDED || state.status == TerminalStatus.STOPPED ->
-            StatusCard("Session Ended", state.message ?: "The session ended.", "Reattach") {
+            StatusCard(stringResource(R.string.terminal_session_ended), state.message ?: stringResource(R.string.terminal_session_ended_fallback), stringResource(R.string.terminal_reattach)) {
                 AppState.send("terminal.retry", JSONObject().put("terminal", state.terminal))
             }
         state.status == TerminalStatus.FINISHED ->
-            StatusCard(if (agent) "Agent Ended" else "Terminal Ended", "Its program exited, so it will not come back.", null) {}
+            StatusCard(stringResource(if (agent) R.string.terminal_agent_ended else R.string.terminal_ended), stringResource(R.string.terminal_ended_message), null) {}
         else -> {}
     }
 }
