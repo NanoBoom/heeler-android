@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
+import android.os.Build;
 
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalEmulator;
@@ -18,6 +19,11 @@ import com.termux.terminal.WcWidth;
  */
 public final class TerminalRenderer {
 
+    static final float WIDTH_MISMATCH_TOLERANCE = 0.01f;
+    static final float DEFAULT_UNDERLINE_OFFSET_FACTOR = 1.f / 9.f;
+    static final float DEFAULT_STRIKETHRU_OFFSET_FACTOR = -6.f / 21.f;
+    static final float DEFAULT_DECORATION_THICKNESS_FACTOR = 1.f / 18.f;
+
     final int mTextSize;
     final Typeface mTypeface;
     private final Paint mTextPaint = new Paint();
@@ -30,8 +36,41 @@ public final class TerminalRenderer {
     private final int mFontAscent;
     /** The {@link #mFontLineSpacing} + {@link #mFontAscent}. */
     final int mFontLineSpacingAndAscent;
+    private final float mUnderlineOffset;
+    private final float mUnderlineThickness;
+    private final float mStrikeThruOffset;
+    private final float mStrikeThruThickness;
 
     private final float[] asciiMeasures = new float[127];
+
+    static final class TextRunLayout {
+        final float cellLeft;
+        final float cellRight;
+        final float scaleX;
+        final float textLeft;
+        final float decorationLeft;
+        final float decorationRight;
+
+        TextRunLayout(float cellLeft, float cellRight, float scaleX, float textLeft,
+                      float decorationLeft, float decorationRight) {
+            this.cellLeft = cellLeft;
+            this.cellRight = cellRight;
+            this.scaleX = scaleX;
+            this.textLeft = textLeft;
+            this.decorationLeft = decorationLeft;
+            this.decorationRight = decorationRight;
+        }
+    }
+
+    static final class DecorationBand {
+        final float top;
+        final float bottom;
+
+        DecorationBand(float top, float bottom) {
+            this.top = top;
+            this.bottom = bottom;
+        }
+    }
 
     public TerminalRenderer(int textSize, Typeface typeface) {
         mTextSize = textSize;
@@ -46,11 +85,76 @@ public final class TerminalRenderer {
         mFontLineSpacingAndAscent = mFontLineSpacing + mFontAscent;
         mFontWidth = mTextPaint.measureText("X");
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            mUnderlineOffset = mTextPaint.getUnderlinePosition();
+            mUnderlineThickness = mTextPaint.getUnderlineThickness();
+            mStrikeThruOffset = mTextPaint.getStrikeThruPosition();
+            mStrikeThruThickness = mTextPaint.getStrikeThruThickness();
+        } else {
+            mUnderlineOffset = textSize * DEFAULT_UNDERLINE_OFFSET_FACTOR;
+            mUnderlineThickness = textSize * DEFAULT_DECORATION_THICKNESS_FACTOR;
+            mStrikeThruOffset = textSize * DEFAULT_STRIKETHRU_OFFSET_FACTOR;
+            mStrikeThruThickness = textSize * DEFAULT_DECORATION_THICKNESS_FACTOR;
+        }
+
         StringBuilder sb = new StringBuilder(" ");
         for (int i = 0; i < asciiMeasures.length; i++) {
             sb.setCharAt(0, (char) i);
             asciiMeasures[i] = mTextPaint.measureText(sb, 0, 1);
         }
+    }
+
+    TerminalRenderer(int textSize, float fontWidth, int fontLineSpacing, int fontAscent,
+                     float underlineOffset, float underlineThickness,
+                     float strikeThruOffset, float strikeThruThickness) {
+        mTextSize = textSize;
+        mTypeface = null;
+        mFontWidth = fontWidth;
+        mFontLineSpacing = fontLineSpacing;
+        mFontAscent = fontAscent;
+        mFontLineSpacingAndAscent = fontLineSpacing + fontAscent;
+        mUnderlineOffset = underlineOffset;
+        mUnderlineThickness = underlineThickness;
+        mStrikeThruOffset = strikeThruOffset;
+        mStrikeThruThickness = strikeThruThickness;
+    }
+
+    static TextRunLayout computeTextRunLayout(int startColumn, int runWidthColumns, float fontWidth, float measuredWidthPx) {
+        float cellLeft = startColumn * fontWidth;
+        float cellRight = (startColumn + runWidthColumns) * fontWidth;
+        float scaleX = 1.f;
+        float textLeft = cellLeft;
+
+        if (runWidthColumns > 0 && fontWidth > 0.f) {
+            float measuredColumns = measuredWidthPx / fontWidth;
+            if (measuredColumns > runWidthColumns + WIDTH_MISMATCH_TOLERANCE) {
+                scaleX = runWidthColumns / measuredColumns;
+                textLeft = cellLeft / scaleX;
+            } else if (measuredColumns < runWidthColumns - WIDTH_MISMATCH_TOLERANCE) {
+                float clampedMeasuredColumns = Math.max(0.f, measuredColumns);
+                textLeft = cellLeft + (runWidthColumns - clampedMeasuredColumns) * fontWidth * 0.5f;
+            }
+        }
+
+        return new TextRunLayout(cellLeft, cellRight, scaleX, textLeft, cellLeft, cellRight);
+    }
+
+    static DecorationBand computeDecorationBand(float baselineY, float cellTop, float cellBottom,
+                                                float offsetFromBaseline, float rawThickness, float fallbackThickness) {
+        float thickness = (rawThickness > 0.f) ? rawThickness : fallbackThickness;
+        thickness = Math.max(1.f, thickness);
+        float cellHeight = cellBottom - cellTop;
+        if (cellHeight > 0.f && thickness > cellHeight) {
+            thickness = cellHeight;
+        }
+        float top = baselineY + offsetFromBaseline;
+        if (top + thickness > cellBottom) {
+            top = cellBottom - thickness;
+        }
+        if (top < cellTop) {
+            top = cellTop;
+        }
+        return new DecorationBand(top, top + thickness);
     }
 
     /** Render the terminal to a canvas with at a specified row scroll, and an optional rectangular selection. */
@@ -156,9 +260,9 @@ public final class TerminalRenderer {
         }
     }
 
-    private void drawTextRun(Canvas canvas, char[] text, int[] palette, float y, int startColumn, int runWidthColumns,
-                             int startCharIndex, int runWidthChars, float mes, int cursor, int cursorStyle,
-                             long textStyle, boolean reverseVideo) {
+    void drawTextRun(Canvas canvas, char[] text, int[] palette, float y, int startColumn, int runWidthColumns,
+                     int startCharIndex, int runWidthChars, float mes, int cursor, int cursorStyle,
+                     long textStyle, boolean reverseVideo) {
         int foreColor = TextStyle.decodeForeColor(textStyle);
         final int effect = TextStyle.decodeEffect(textStyle);
         int backColor = TextStyle.decodeBackColor(textStyle);
@@ -186,31 +290,23 @@ public final class TerminalRenderer {
             backColor = tmp;
         }
 
-        float left = startColumn * mFontWidth;
-        float right = left + runWidthColumns * mFontWidth;
-
-        mes = mes / mFontWidth;
-        boolean savedMatrix = false;
-        if (Math.abs(mes - runWidthColumns) > 0.01) {
-            canvas.save();
-            canvas.scale(runWidthColumns / mes, 1.f);
-            left *= mes / runWidthColumns;
-            right *= mes / runWidthColumns;
-            savedMatrix = true;
-        }
+        final TextRunLayout layout = computeTextRunLayout(startColumn, runWidthColumns, mFontWidth, mes);
+        final float cellTop = y - mFontLineSpacingAndAscent + mFontAscent;
+        final float baselineY = y - mFontLineSpacingAndAscent;
 
         if (backColor != palette[TextStyle.COLOR_INDEX_BACKGROUND]) {
             // Only draw non-default background.
             mTextPaint.setColor(backColor);
-            canvas.drawRect(left, y - mFontLineSpacingAndAscent + mFontAscent, right, y, mTextPaint);
+            canvas.drawRect(layout.cellLeft, cellTop, layout.cellRight, y, mTextPaint);
         }
 
         if (cursor != 0) {
             mTextPaint.setColor(cursor);
             float cursorHeight = mFontLineSpacingAndAscent - mFontAscent;
+            float cursorRight = layout.cellRight;
             if (cursorStyle == TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE) cursorHeight /= 4.;
-            else if (cursorStyle == TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR) right -= ((right - left) * 3) / 4.;
-            canvas.drawRect(left, y - cursorHeight, right, y, mTextPaint);
+            else if (cursorStyle == TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR) cursorRight -= ((cursorRight - layout.cellLeft) * 3) / 4.;
+            canvas.drawRect(layout.cellLeft, y - cursorHeight, cursorRight, y, mTextPaint);
         }
 
         if ((effect & TextStyle.CHARACTER_ATTRIBUTE_INVISIBLE) == 0) {
@@ -227,16 +323,37 @@ public final class TerminalRenderer {
             }
 
             mTextPaint.setFakeBoldText(bold);
-            mTextPaint.setUnderlineText(underline);
             mTextPaint.setTextSkewX(italic ? -0.35f : 0.f);
-            mTextPaint.setStrikeThruText(strikeThrough);
             mTextPaint.setColor(foreColor);
 
             // The text alignment is the default Paint.Align.LEFT.
-            canvas.drawText(text, startCharIndex, runWidthChars, left, y - mFontLineSpacingAndAscent, mTextPaint);
-        }
+            if (layout.scaleX < 1.f) {
+                canvas.save();
+                canvas.scale(layout.scaleX, 1.f);
+                canvas.drawText(text, startCharIndex, runWidthChars, layout.textLeft, baselineY, mTextPaint);
+                canvas.restore();
+            } else {
+                canvas.drawText(text, startCharIndex, runWidthChars, layout.textLeft, baselineY, mTextPaint);
+            }
 
-        if (savedMatrix) canvas.restore();
+            // Draw underline and strikethrough across the full unscaled cell width so adjacent
+            // centered narrow glyphs (e.g. CJK) and monospace runs connect without gaps.
+            if (underline || strikeThrough) {
+                float fallbackThickness = mTextSize * DEFAULT_DECORATION_THICKNESS_FACTOR;
+                mTextPaint.setAntiAlias(false);
+                if (underline) {
+                    DecorationBand band = computeDecorationBand(baselineY, cellTop, y,
+                        mUnderlineOffset, mUnderlineThickness, fallbackThickness);
+                    canvas.drawRect(layout.decorationLeft, band.top, layout.decorationRight, band.bottom, mTextPaint);
+                }
+                if (strikeThrough) {
+                    DecorationBand band = computeDecorationBand(baselineY, cellTop, y,
+                        mStrikeThruOffset, mStrikeThruThickness, fallbackThickness);
+                    canvas.drawRect(layout.decorationLeft, band.top, layout.decorationRight, band.bottom, mTextPaint);
+                }
+                mTextPaint.setAntiAlias(true);
+            }
+        }
     }
 
     public float getFontWidth() {
