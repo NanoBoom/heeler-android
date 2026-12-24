@@ -26,6 +26,7 @@ ANDROID_RES_MODULES = (
     Path("android/app/app/src/main/res"),
     Path("android/app/terminal-view/src/main/res"),
 )
+BRIDGE_OVERLAY_DIR = Path("android/i18n")
 
 # Aligned with scripts/check-localizations.py
 APPLE_SPECIFIER = re.compile(
@@ -230,11 +231,53 @@ def load_catalog(catalog_path: Path) -> dict:
     return json.loads(catalog_path.read_text(encoding="utf-8"))
 
 
-def pack_i18n(dest: Path, langs: Sequence[str], catalog_path: Path) -> list[Path]:
+def bridge_overlay_path(root: Path, lang: str) -> Path:
+    return root / BRIDGE_OVERLAY_DIR / f"bridge-{lang}.json"
+
+
+def load_bridge_overlay(
+    root: Path,
+    lang: str,
+    base_keys: set[str] | None = None,
+) -> tuple[dict[str, str], list[str]]:
+    path = bridge_overlay_path(root, lang)
+    if not path.exists():
+        return {}, []
+    try:
+        rel = path.relative_to(root)
+    except ValueError:
+        rel = path
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {}, [f"{rel}: failed to load JSON: {exc}"]
+    if not isinstance(raw, dict):
+        return {}, [f"{rel}: bridge overlay must be a JSON object"]
+    errors: list[str] = []
+    result: dict[str, str] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or not key:
+            errors.append(f"{rel}: invalid empty or non-string key {key!r}")
+            continue
+        if not isinstance(value, str) or not value:
+            errors.append(f"{rel}: value for {key!r} must be a non-empty string")
+            continue
+        if base_keys is not None and key in base_keys:
+            errors.append(f"{rel}: duplicate key {key!r} already exported from Localizable.xcstrings")
+            continue
+        result[key] = value
+    return result, errors
+
+
+def pack_i18n(dest: Path, langs: Sequence[str], catalog_path: Path, root: Path = REPO) -> list[Path]:
     catalog = load_catalog(catalog_path)
     outputs: list[Path] = []
     for lang in langs:
         mapping = extract_translations(catalog, lang)
+        overlay, overlay_errors = load_bridge_overlay(root, lang, base_keys=set(mapping.keys()))
+        if overlay_errors:
+            raise ValueError("\n".join(overlay_errors))
+        mapping.update(overlay)
         payload = (json.dumps(mapping, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
         out_path = dest / "i18n" / f"{lang}.json"
         write_atomic_if_changed(out_path, payload)
@@ -323,6 +366,13 @@ def check_all(root: Path, langs: Sequence[str], catalog_path: Path, out=sys.stdo
             if not specifiers_match(source, value, APPLE_SPECIFIER):
                 errors.append(f"xcstrings {lang}: placeholder mismatch for {key!r}: {source!r} => {value!r}")
         print(f"xcstrings {lang}: {len(exported)} exported entries checked", file=out)
+        overlay, overlay_errors = load_bridge_overlay(root, lang, base_keys=set(exported.keys()))
+        errors.extend(overlay_errors)
+        for key, value in overlay.items():
+            if not specifiers_match(key, value, APPLE_SPECIFIER):
+                errors.append(f"bridge {lang}: placeholder mismatch for {key!r} => {value!r}")
+        if overlay or overlay_errors:
+            print(f"bridge {lang}: {len(overlay)} overlay entries checked", file=out)
 
     errors.extend(check_android_xml(root, langs, out=out))
     return errors
@@ -355,8 +405,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.dest is None:
         parser.error("DEST is required unless --check is specified")
 
-    for out_path in pack_i18n(args.dest, langs, catalog_path):
-        print(out_path)
+    try:
+        for out_path in pack_i18n(args.dest, langs, catalog_path, root=root):
+            print(out_path)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

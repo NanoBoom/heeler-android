@@ -23,7 +23,7 @@ HOST_PORT="${HEELER_TEST_HOST_PORT:-2222}"
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
 fail() { log "FAIL: $*"; shot "fail"; echo FAIL; exit 1; }
 shot() { adb exec-out screencap -p >"$UI/$1.png"; }
-dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null | sed 's/UI hierchary dumped to.*//' >"$UI/last.xml"; }
+dump() { adb shell "uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 && cat /data/local/tmp/ui.xml" >"$UI/last.xml"; }
 
 # find KEY: prints the centre "x y" of the first node whose resource-id,
 # content-desc or text equals KEY ("~KEY" matches a text that contains it).
@@ -129,7 +129,7 @@ press() {
 # hide_keyboard: closes the soft keyboard if it is up, so the timeline gets
 # the whole screen; Back with no keyboard would leave the screen.
 hide_keyboard() {
-  if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then
+  if adb shell dumpsys input_method | grep -Eq 'mInputShown=true|mIsInputViewShown=true'; then
     back
     sleep 1
   fi
@@ -191,6 +191,9 @@ TERMINAL="~id/terminal_view"
 log "install $(basename "$APK")"
 adb uninstall "$PACKAGE" >/dev/null 2>&1 || true
 adb install "$APK" >/dev/null || fail "install"
+if [ -n "${HEELER_SMOKE_LOCALE:-}" ]; then
+  adb shell cmd locale set-app-locales "$PACKAGE" --locales "$HEELER_SMOKE_LOCALE" >/dev/null 2>&1 || true
+fi
 adb logcat -c
 adb shell am start -W -n "$PACKAGE/.MainActivity" >/dev/null
 

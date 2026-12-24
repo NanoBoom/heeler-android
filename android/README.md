@@ -113,10 +113,11 @@ Output that differs: relative dates, spoken durations and lists are English
 only, and a link to a non-ASCII host keeps a percent-encoded host (corelibs
 `URL` has no IDNA).
 
-Foundation's `Locale.current` is `en_001` on Android, whatever the device's
-language (measured on the emulator with `LANG`, `LC_ALL` and `LC_MESSAGES`).
-The app passes `LANG` and `TZ`; the Usage page formats with `LANG`, and other
-screens format dates and figures in `en_001` (`7 Dec`, weeks from Monday).
+On Android, Foundation's `Locale.current` is `en_001` regardless of the device
+language; the app passes `locale`, `LANG`, and `TZ` on startup, and
+`HeelerLocalization` maintains `currentLocale` (`zh_CN` / `en_US`) for both
+`String(localized:)` lookups (`zh-Hans` / `en`) and `UsageDays.deviceLocale`
+across live `app.locale` switches.
 
 ## Known issues
 
