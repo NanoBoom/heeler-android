@@ -268,7 +268,7 @@ private fun ShellMoreMenu(hostId: String, row: ShellRow?, expanded: Boolean, onB
                 MenuSection(listOf(MenuItem(stringResource(R.string.agent_back_to_console), Glyphs.ChevronLeft, onClick = onBack))),
                 MenuSection(
                     listOfNotNull(
-                        row?.copyPaneId?.let { id -> MenuItem(stringResource(R.string.agent_copy_pane_id), Glyphs.Number, subtitle = id) { copyText(context, context.getString(R.string.agent_clipboard_pane_id), id) } },
+                        row?.copyPaneId?.let { id -> MenuItem(stringResource(R.string.agent_copy_pane_id), Glyphs.Number, subtitle = id) { copyText(context, "Heeler", id) } },
                         MenuItem(stringResource(R.string.terminals_close), Glyphs.Trash, destructive = true) { confirming = true }.takeIf { row?.closes == true },
                     ),
                     title = row?.title,

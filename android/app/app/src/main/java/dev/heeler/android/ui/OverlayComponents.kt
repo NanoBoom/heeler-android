@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -29,8 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,21 +38,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,7 +55,6 @@ import androidx.compose.ui.unit.dp
 import dev.heeler.android.R
 import dev.heeler.android.core.AppState
 import dev.heeler.android.core.OverlayNetwork
-import dev.heeler.android.core.Overlays
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
@@ -251,70 +240,4 @@ internal fun openInBrowser(context: Context, url: String): Boolean = try {
     true
 } catch (_: ActivityNotFoundException) {
     false
-}
-
-// MARK: Host route
-
-/**
- * The Host form's Network row (HostRouteFields' Network section): Direct, or
- * one of the Tailscale networks, with iOS's footer.
- */
-@Composable
-fun NetworkPicker(selected: String?, enabled: Boolean, onSelect: (String?) -> Unit) {
-    val ios = LocalIos.current
-    val networks by Overlays.networks.collectAsState()
-    if (networks.isEmpty() && selected == null) return
-    var open by remember { mutableStateOf(false) }
-    val current = networks.firstOrNull { it.networkId == selected }
-    val label = when {
-        selected == null -> stringResource(R.string.overlay_direct)
-        current == null -> stringResource(R.string.overlay_unavailable_network)
-        else -> stringResource(R.string.overlay_network_tailscale, current.displayName)
-    }
-    Column(Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.overlay_network), style = IosType.footnote, fontWeight = FontWeight.SemiBold, color = ios.secondaryLabel)
-        Spacer(Modifier.height(4.dp))
-        Box {
-            Row(
-                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, ios.separator, RoundedCornerShape(12.dp))
-                    .clickable(enabled = enabled) { open = true }.padding(horizontal = 16.dp).testTag("field-network"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(label, style = IosType.body, color = if (current == null && selected != null) ios.errorInk else ios.label, modifier = Modifier.weight(1f))
-                Chevron()
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.overlay_direct)) }, onClick = { open = false; onSelect(null) })
-                networks.forEach { network ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.overlay_network_tailscale, network.displayName)) },
-                        onClick = { open = false; onSelect(network.networkId) },
-                        modifier = Modifier.testTag("network-option"),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            stringResource(
-                when {
-                    selected != null && current == null -> R.string.overlay_picker_footer_removed
-                    selected != null -> R.string.overlay_picker_footer_selected
-                    else -> R.string.overlay_picker_footer_direct
-                },
-            ),
-            style = IosType.footnote, color = if (selected != null && current == null) ios.errorInk else ios.secondaryLabel,
-        )
-    }
-}
-
-/** Opens an Add Host failure's sign-in link ("Open Sign-In Link" on iOS). */
-@Composable
-fun SignInLinkButton(url: String) {
-    val context = LocalContext.current
-    TextButton(onClick = { openInBrowser(context, url) }) {
-        Icon(Glyphs.PersonBadgeKey, null, Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(stringResource(R.string.overlay_open_sign_in_link))
-    }
 }

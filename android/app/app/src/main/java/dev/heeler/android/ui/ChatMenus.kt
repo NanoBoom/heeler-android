@@ -86,7 +86,7 @@ fun RowTextMenus(copyText: String?, selectsInPlace: Boolean, content: @Composabl
         selectsInPlace -> {
             val view = LocalView.current
             val context = LocalContext.current
-            val toolbar = remember(view, copyText) { MessageTextToolbar(view) { copyText(context, context.getString(R.string.chat_clipboard_message), copyText) } }
+            val toolbar = remember(view, copyText) { MessageTextToolbar(view) { copyText(context, "Heeler", copyText) } }
             CompositionLocalProvider(LocalTextToolbar provides toolbar) { content() }
         }
         else -> {

@@ -263,9 +263,9 @@ private fun ShellListRow(row: ShellRow, workspaceId: String?, nav: NavHostContro
                     row.cwd?.takeIf { row.newHere && workspaceId != null }?.let { cwd ->
                         MenuItem(stringResource(R.string.terminals_new_here), Glyphs.PlusRectangle) { nav.navigate(Routes.shell(row.hostId, NEW_TERMINAL, workspaceId, cwd)) }
                     },
-                    row.cwd?.let { cwd -> MenuItem(stringResource(R.string.terminals_copy_path), Glyphs.DocOnDoc) { copyText(context, context.getString(R.string.terminals_clipboard_path), cwd) } },
+                    row.cwd?.let { cwd -> MenuItem(stringResource(R.string.terminals_copy_path), Glyphs.DocOnDoc) { copyText(context, "Heeler", cwd) } },
                     row.renameTab?.let { MenuItem(stringResource(R.string.agent_rename_tab), Glyphs.RectangleAndPencilAndEllipsis) { renaming = true } },
-                    row.copyPaneId?.let { id -> MenuItem(stringResource(R.string.agent_copy_pane_id), Glyphs.Number, subtitle = id) { copyText(context, context.getString(R.string.agent_clipboard_pane_id), id) } },
+                    row.copyPaneId?.let { id -> MenuItem(stringResource(R.string.agent_copy_pane_id), Glyphs.Number, subtitle = id) { copyText(context, "Heeler", id) } },
                 ),
                 title = row.menuTitle,
             ),

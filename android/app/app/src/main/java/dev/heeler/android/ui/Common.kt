@@ -28,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -40,17 +39,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-
-/** iOS's server names (HostServerKind). */
-@Composable
-fun serverLabel(kind: String): String = when (kind) {
-    "tmux" -> "Tmux"
-    "herdrTUI" -> "Herdr TUI"
-    "herdrCore" -> "Herdr Core"
-    "rex" -> "Rex"
-    "unconfirmed" -> stringResource(R.string.server_no_servers_on)
-    else -> kind
-}
 
 /** iOS's status wording (ConsoleAgent); unknown shows nothing. */
 @StringRes

@@ -72,7 +72,6 @@
     <string name="host_status_host_key_changed">主机密钥已更改</string>
     <string name="host_status_cannot_connect">无法连接</string>
     <string name="host_status_paused">已暂停</string>
-    <string name="server_no_servers_on">没有已开启的服务器</string>
     <string name="agent_status_idle">空闲</string>
     <string name="agent_status_working">工作中</string>
     <string name="agent_status_blocked">待处理</string>
@@ -119,7 +118,6 @@
     <string name="agent_could_not_close">无法关闭 Agent</string>
     <string name="agent_back_to_console">返回控制台</string>
     <string name="agent_copy_pane_id">拷贝窗格 ID</string>
-    <string name="agent_clipboard_pane_id">窗格 ID</string>
     <string name="agent_show_terminal">显示 Agent 终端</string>
     <string name="agent_show_chat">显示对话</string>
 
@@ -130,7 +128,6 @@
     <string name="chat_no_messages_message">你和 Agent 发送的消息会显示在这里。</string>
     <string name="chat_composer_placeholder">向 Agent 发消息</string>
     <string name="chat_copy_message">拷贝消息</string>
-    <string name="chat_clipboard_message">消息</string>
     <string name="chat_select_text">选择文本</string>
     <string name="chat_collapse_trajectory">收起当前过程</string>
     <string name="chat_earlier_message">上一条消息</string>
@@ -201,12 +198,10 @@
     <string name="terminals_presentation">终端列表显示方式</string>
     <string name="terminals_new_here">在此新建终端</string>
     <string name="terminals_copy_path">拷贝路径</string>
-    <string name="terminals_clipboard_path">路径</string>
     <string name="terminals_close">关闭终端</string>
     <string name="terminals_close_confirm_title">关闭终端？</string>
     <string name="terminals_close_confirm_message">这会关闭主机上的该窗格，并终止其中运行的所有程序。若选择“返回”，则会保留该窗格以便在桌面端继续使用。</string>
     <string name="terminals_could_not_close">无法关闭终端</string>
-    <string name="terminal_clipboard_label">终端</string>
     <string name="terminal_could_not_open">无法打开终端</string>
     <string name="terminal_restarting">正在重启…</string>
     <string name="terminal_restarting_message">程序已中断。片刻后将由新的 Shell 接替。</string>
@@ -266,14 +261,6 @@
     <string name="overlay_signing_out">正在退出登录</string>
     <string name="overlay_sign_in">登录</string>
     <string name="overlay_sign_out">退出登录</string>
-    <string name="overlay_direct">直连</string>
-    <string name="overlay_unavailable_network">不可用的网络</string>
-    <string name="overlay_network_tailscale">%1$s（Tailscale）</string>
-    <string name="overlay_network">网络</string>
-    <string name="overlay_picker_footer_removed">此线路的叠加网络已被移除。请选择其他网络或“直连”。</string>
-    <string name="overlay_picker_footer_selected">Heeler 会通过此网络连接到此主机，无需开启 VPN。</string>
-    <string name="overlay_picker_footer_direct">“直连”使用此设备自身的网络连接。</string>
-    <string name="overlay_open_sign_in_link">打开登录链接</string>
     <string name="overlay_no_browser_sign_in">没有浏览器可以打开登录链接。请在此设备上打开 %1$s。</string>
     <string name="overlay_network_removed">网络已移除</string>
     <string name="overlay_copy_node_id">拷贝节点 ID</string>
@@ -299,7 +286,6 @@
     <string name="overlay_only_this_device">目前仅有此设备</string>
     <string name="overlay_only_this_device_message">在你的 Mac 上安装 Tailscale 并使用同一账户登录。随后它会显示在此处，可直接添加为主机。</string>
     <string name="overlay_machines_footer">轻点机器以将其添加为主机。按住可拷贝其地址。</string>
-    <string name="overlay_clipboard_address">地址</string>
     <string name="overlay_auth_key_title">授权密钥</string>
     <string name="overlay_auth_key_field">授权密钥</string>
     <string name="overlay_auth_key_dialog_hint">请在 tailnet 管理控制台的“Settings › Keys”下创建密钥。Heeler 会将其保存在加密存储中，并在退出登录后再次使用它登录。</string>

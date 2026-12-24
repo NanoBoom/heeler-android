@@ -208,7 +208,10 @@ private fun Composer(chat: Int, ready: Boolean, chrome: CardChrome, focus: Focus
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
                 Icon(Glyphs.ExclamationmarkTriangle, null, Modifier.size(14.dp), tint = ios.errorInk)
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.chat_pending_not_sent_detail, it), style = IosType.footnote, color = ios.errorInk)
+                val text = it.takeIf { msg -> msg.isNotBlank() }
+                    ?.let { msg -> stringResource(R.string.chat_pending_not_sent_detail, msg) }
+                    ?: stringResource(R.string.chat_pending_not_sent)
+                Text(text, style = IosType.footnote, color = ios.errorInk)
             }
         }
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {

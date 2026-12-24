@@ -76,7 +76,6 @@
     <string name="host_status_host_key_changed">Host key changed</string>
     <string name="host_status_cannot_connect">Can\'t Connect</string>
     <string name="host_status_paused">Paused</string>
-    <string name="server_no_servers_on">No servers on</string>
     <string name="agent_status_idle">Idle</string>
     <string name="agent_status_working">Working</string>
     <string name="agent_status_blocked">Blocked</string>
@@ -123,7 +122,6 @@
     <string name="agent_could_not_close">Couldn\'t Close Agent</string>
     <string name="agent_back_to_console">Back to Console</string>
     <string name="agent_copy_pane_id">Copy Pane ID</string>
-    <string name="agent_clipboard_pane_id">Pane ID</string>
     <string name="agent_show_terminal">Show Agent Terminal</string>
     <string name="agent_show_chat">Show Chat</string>
 
@@ -134,7 +132,6 @@
     <string name="chat_no_messages_message">Messages you and the Agent send show here.</string>
     <string name="chat_composer_placeholder">Message Agent</string>
     <string name="chat_copy_message">Copy Message</string>
-    <string name="chat_clipboard_message">Message</string>
     <string name="chat_select_text">Select Text</string>
     <string name="chat_collapse_trajectory">Collapse Current Trajectory</string>
     <string name="chat_earlier_message">Earlier message</string>
@@ -205,12 +202,10 @@
     <string name="terminals_presentation">Terminal list presentation</string>
     <string name="terminals_new_here">New Terminal Here</string>
     <string name="terminals_copy_path">Copy Path</string>
-    <string name="terminals_clipboard_path">Path</string>
     <string name="terminals_close">Close Terminal</string>
     <string name="terminals_close_confirm_title">Close Terminal?</string>
     <string name="terminals_close_confirm_message">This closes the pane on the Host, ending anything running in it. Going Back instead leaves it for desktop handoff.</string>
     <string name="terminals_could_not_close">Couldn\'t Close Terminal</string>
-    <string name="terminal_clipboard_label">Terminal</string>
     <string name="terminal_could_not_open">Couldn\'t Open Terminal</string>
     <string name="terminal_restarting">Restarting…</string>
     <string name="terminal_restarting_message">The program was lost. A new shell takes its place in a moment.</string>
@@ -270,14 +265,6 @@
     <string name="overlay_signing_out">Signing Out</string>
     <string name="overlay_sign_in">Sign In</string>
     <string name="overlay_sign_out">Sign Out</string>
-    <string name="overlay_direct">Direct</string>
-    <string name="overlay_unavailable_network">Unavailable network</string>
-    <string name="overlay_network_tailscale">%1$s (Tailscale)</string>
-    <string name="overlay_network">Network</string>
-    <string name="overlay_picker_footer_removed">This route\'s overlay network was removed. Choose another network or Direct.</string>
-    <string name="overlay_picker_footer_selected">Heeler reaches this Host through this network without turning on a VPN.</string>
-    <string name="overlay_picker_footer_direct">Direct uses this device\'s own network connection.</string>
-    <string name="overlay_open_sign_in_link">Open Sign-In Link</string>
     <string name="overlay_no_browser_sign_in">No browser could open the sign-in link. Open %1$s on this device.</string>
     <string name="overlay_network_removed">Network Removed</string>
     <string name="overlay_copy_node_id">Copy Node ID</string>
@@ -303,7 +290,6 @@
     <string name="overlay_only_this_device">Only This Device So Far</string>
     <string name="overlay_only_this_device_message">Install Tailscale on your Mac and sign in with the same account. It appears here, ready to add as a Host.</string>
     <string name="overlay_machines_footer">Tap a machine to add it as a Host. Touch and hold to copy its address.</string>
-    <string name="overlay_clipboard_address">Address</string>
     <string name="overlay_auth_key_title">Auth Key</string>
     <string name="overlay_auth_key_field">Auth key</string>
     <string name="overlay_auth_key_dialog_hint">Create one in the tailnet\'s admin console under Settings › Keys. Heeler keeps it in its encrypted store and signs in with it again after a sign-out.</string>

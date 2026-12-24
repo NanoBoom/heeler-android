@@ -126,7 +126,7 @@ fun OverlayNetworkDetail(networkId: String, startSignIn: Boolean, nav: NavHostCo
                     network.nodeId?.let { nodeId ->
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.overlay_copy_node_id)) }, leadingIcon = { Icon(Glyphs.DocOnDoc, null) },
-                            onClick = { menu = false; copyText(context, context.getString(R.string.overlay_node_id), nodeId) },
+                            onClick = { menu = false; copyText(context, "Heeler", nodeId) },
                         )
                     }
                     HorizontalDivider()
@@ -356,7 +356,7 @@ private fun Machines(network: OverlayNetwork, nav: NavHostController) {
             }
             CardRow(
                 onClick = ::open,
-                onLongClick = { address?.let { copyText(context, context.getString(R.string.overlay_clipboard_address), it) } },
+                onLongClick = { address?.let { copyText(context, "Heeler", it) } },
                 modifier = Modifier.testTag("overlay-machine"),
                 leading = {
                     val dot = when (machine.online) {
