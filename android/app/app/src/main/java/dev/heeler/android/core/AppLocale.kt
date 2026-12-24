@@ -1,11 +1,14 @@
 package dev.heeler.android.core
 
+import android.app.Activity
 import android.app.LocaleManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
+import androidx.annotation.RequiresApi
 import java.util.Locale
 
 enum class AppLanguage(val storageValue: String) {
@@ -32,62 +35,55 @@ enum class AppLanguage(val storageValue: String) {
 object AppLocale {
     private const val PREFS_NAME = "heeler_locale"
     private const val KEY_LANGUAGE = "language"
+    private val SIMPLIFIED_CHINESE_COUNTRIES = setOf("CN", "SG")
 
     private fun isSimplifiedChinese(locale: Locale): Boolean {
         if (!locale.language.equals("zh", ignoreCase = true)) return false
-        val script = locale.script
-        if (script.equals("Hant", ignoreCase = true)) return false
-        if (script.equals("Hans", ignoreCase = true)) return true
-        val country = locale.country.uppercase(Locale.ROOT)
-        return script.isEmpty() && (country == "CN" || country == "SG")
-    }
-
-    fun resolveEffectiveLanguageTag(selected: AppLanguage, systemLocales: List<Locale>): String {
-        return when (selected) {
-            AppLanguage.ENGLISH -> AppLanguage.ENGLISH.storageValue
-            AppLanguage.SIMPLIFIED_CHINESE -> AppLanguage.SIMPLIFIED_CHINESE.storageValue
-            AppLanguage.SYSTEM -> {
-                for (locale in systemLocales) {
-                    when {
-                        locale.language.equals("en", ignoreCase = true) -> return AppLanguage.ENGLISH.storageValue
-                        isSimplifiedChinese(locale) -> return AppLanguage.SIMPLIFIED_CHINESE.storageValue
-                    }
-                }
-                AppLanguage.ENGLISH.storageValue
-            }
+        return when {
+            locale.script.equals("Hans", ignoreCase = true) -> true
+            locale.script.isEmpty() -> locale.country.uppercase(Locale.ROOT) in SIMPLIFIED_CHINESE_COUNTRIES
+            else -> false
         }
     }
 
+    fun resolveEffectiveLanguageTag(selected: AppLanguage, systemLocales: List<Locale>): String = when (selected) {
+        AppLanguage.ENGLISH -> AppLanguage.ENGLISH.storageValue
+        AppLanguage.SIMPLIFIED_CHINESE -> AppLanguage.SIMPLIFIED_CHINESE.storageValue
+        AppLanguage.SYSTEM -> systemLocales.firstNotNullOfOrNull { locale ->
+            when {
+                locale.language.equals("en", ignoreCase = true) -> AppLanguage.ENGLISH.storageValue
+                isSimplifiedChinese(locale) -> AppLanguage.SIMPLIFIED_CHINESE.storageValue
+                else -> null
+            }
+        } ?: AppLanguage.ENGLISH.storageValue
+    }
+
     fun parseLocaleManagerTag(tag: String?): AppLanguage {
-        if (tag.isNullOrBlank()) return AppLanguage.SYSTEM
-        val firstTag = tag.substringBefore(',').trim().replace('_', '-')
+        val firstTag = tag?.substringBefore(',')?.trim()?.replace('_', '-').orEmpty()
         if (firstTag.isEmpty()) return AppLanguage.SYSTEM
-        val locale = Locale.forLanguageTag(firstTag)
-        return if (isSimplifiedChinese(locale)) AppLanguage.SIMPLIFIED_CHINESE else AppLanguage.ENGLISH
+        return if (isSimplifiedChinese(Locale.forLanguageTag(firstTag))) {
+            AppLanguage.SIMPLIFIED_CHINESE
+        } else {
+            AppLanguage.ENGLISH
+        }
     }
 
     fun toPosixLangEnv(languageTag: String): String =
         if (languageTag == AppLanguage.SIMPLIFIED_CHINESE.storageValue) "zh_CN.UTF-8" else "en_US.UTF-8"
 
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
     fun selectedLanguage(context: Context): AppLanguage {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val locales = context.getSystemService(LocaleManager::class.java)?.applicationLocales
-            return if (locales == null || locales.isEmpty) {
-                AppLanguage.SYSTEM
-            } else {
-                parseLocaleManagerTag(locales.toLanguageTags())
-            }
+            return Api33.selectedLanguage(context)
         }
-        val stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_LANGUAGE, null)
-        return AppLanguage.fromStorageValue(stored)
+        return AppLanguage.fromStorageValue(prefs(context).getString(KEY_LANGUAGE, null))
     }
 
     fun systemLocales(context: Context): List<Locale> {
         val localeList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.getSystemService(LocaleManager::class.java)?.systemLocales
-                ?.takeUnless { it.isEmpty }
-                ?: Resources.getSystem().configuration.locales
+            Api33.systemLocales(context)
         } else {
             Resources.getSystem().configuration.locales
         }
@@ -103,27 +99,22 @@ object AppLocale {
      * Persists [language] if different from the current selection.
      * Returns `true` when the selection changed; on API 33+, `LocaleManager`
      * delivers a configuration change handled in-place by `MainActivity`
-     * without Window recreation, while API 28–32 uses [requiresManualRecreate].
+     * without Window recreation, while API 28–32 callers invoke [recreateIfNeeded].
      */
     fun applySelection(context: Context, language: AppLanguage): Boolean {
         if (selectedLanguage(context) == language) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val manager = context.getSystemService(LocaleManager::class.java) ?: return false
-            manager.applicationLocales = when (language) {
-                AppLanguage.SYSTEM -> LocaleList.getEmptyLocaleList()
-                AppLanguage.ENGLISH -> LocaleList.forLanguageTags(AppLanguage.ENGLISH.storageValue)
-                AppLanguage.SIMPLIFIED_CHINESE -> LocaleList.forLanguageTags(AppLanguage.SIMPLIFIED_CHINESE.storageValue)
-            }
-            return true
+            return Api33.applySelection(context, language)
         }
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_LANGUAGE, language.storageValue)
-            .commit()
+        prefs(context).edit().putString(KEY_LANGUAGE, language.storageValue).commit()
         return true
     }
 
-    fun requiresManualRecreate(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+    fun recreateIfNeeded(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            context.findActivity()?.recreate()
+        }
+    }
 
     fun wrapContext(base: Context): Context {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return base
@@ -135,5 +126,40 @@ object AppLocale {
             setLayoutDirection(locale)
         }
         return base.createConfigurationContext(config)
+    }
+
+    private tailrec fun Context.findActivity(): Activity? = when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private object Api33 {
+        private fun manager(context: Context): LocaleManager? =
+            context.getSystemService(LocaleManager::class.java)
+
+        fun selectedLanguage(context: Context): AppLanguage {
+            val locales = manager(context)?.applicationLocales
+            return if (locales == null || locales.isEmpty) {
+                AppLanguage.SYSTEM
+            } else {
+                parseLocaleManagerTag(locales.toLanguageTags())
+            }
+        }
+
+        fun systemLocales(context: Context): LocaleList =
+            manager(context)?.systemLocales?.takeUnless { it.isEmpty }
+                ?: Resources.getSystem().configuration.locales
+
+        fun applySelection(context: Context, language: AppLanguage): Boolean {
+            val manager = manager(context) ?: return false
+            manager.applicationLocales = if (language == AppLanguage.SYSTEM) {
+                LocaleList.getEmptyLocaleList()
+            } else {
+                LocaleList.forLanguageTags(language.storageValue)
+            }
+            return true
+        }
     }
 }

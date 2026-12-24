@@ -89,9 +89,7 @@ object AppResources {
             name.endsWith(".json") &&
             !name.contains('/') &&
             !name.contains('\\') &&
-            !name.contains('\u0000') &&
-            name != "." &&
-            name != ".."
+            !name.contains('\u0000')
 
     private fun copyAtomically(
         openAsset: (String) -> InputStream,

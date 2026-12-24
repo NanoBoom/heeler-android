@@ -1,6 +1,5 @@
 package dev.heeler.android.core
 
-import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,10 +93,4 @@ object HostHelpers {
         o.optString("name"), o.optString("displayPath"), o.optString("count"),
         o.optJSONArray("folders").items(::folder), o.optJSONArray("files").strings(),
     )
-
-    /**
-     * Copies the APK's resources (`helper.zlib` and `i18n` JSON files) to where
-     * Swift reads them (`resourcesDir` in the start config).
-     */
-    fun extractResources(context: Context): String = AppResources.extractResources(context)
 }

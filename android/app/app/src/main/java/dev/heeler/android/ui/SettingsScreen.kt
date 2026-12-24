@@ -1,8 +1,5 @@
 package dev.heeler.android.ui
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -11,7 +8,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,21 +52,12 @@ private fun AppLanguage.labelRes(): Int = when (this) {
     AppLanguage.SIMPLIFIED_CHINESE -> R.string.language_simplified_chinese
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
 @Composable
 private fun rememberSelectedLanguage(): MutableState<AppLanguage> {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val state = remember { mutableStateOf(AppLocale.selectedLanguage(context)) }
-    LaunchedEffect(configuration, context) {
-        state.value = AppLocale.selectedLanguage(context)
-    }
+    val state = remember(configuration, context) { mutableStateOf(AppLocale.selectedLanguage(context)) }
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -129,15 +116,10 @@ fun LanguageScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var selected by rememberSelectedLanguage()
     var switching by remember { mutableStateOf(false) }
-    val options = listOf(
-        Triple(AppLanguage.SYSTEM, R.string.language_follow_system, "language-option-system"),
-        Triple(AppLanguage.ENGLISH, R.string.language_english, "language-option-en"),
-        Triple(AppLanguage.SIMPLIFIED_CHINESE, R.string.language_simplified_chinese, "language-option-zh-Hans"),
-    )
 
     GroupedScreen(stringResource(R.string.settings_language), snackbar, navigation = { BackButton(onBack) }) {
         Section {
-            options.forEachIndexed { index, (language, labelRes, tag) ->
+            AppLanguage.entries.forEachIndexed { index, language ->
                 if (index > 0) RowSeparator(start = 16.dp)
                 CardRow(
                     onClick = {
@@ -150,9 +132,7 @@ fun LanguageScreen(onBack: () -> Unit) {
                                 val changed = AppLocale.applySelection(context, language)
                                 selected = AppLocale.selectedLanguage(context)
                                 if (changed) {
-                                    if (AppLocale.requiresManualRecreate()) {
-                                        context.findActivity()?.recreate()
-                                    }
+                                    AppLocale.recreateIfNeeded(context)
                                 } else {
                                     AppState.syncLocaleIfNeeded(context)
                                 }
@@ -163,13 +143,13 @@ fun LanguageScreen(onBack: () -> Unit) {
                             }
                         }
                     },
-                    modifier = Modifier.testTag(tag),
+                    modifier = Modifier.testTag("language-option-${language.storageValue}"),
                     trailing = {
                         if (language == selected) {
                             Icon(Glyphs.Checkmark, null, Modifier.size(20.dp), tint = ios.accent)
                         }
                     },
-                ) { Text(stringResource(labelRes), style = IosType.body, color = ios.label) }
+                ) { Text(stringResource(language.labelRes()), style = IosType.body, color = ios.label) }
             }
         }
     }

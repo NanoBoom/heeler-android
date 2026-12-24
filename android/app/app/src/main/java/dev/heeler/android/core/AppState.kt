@@ -100,8 +100,7 @@ object AppState : HeelerListener {
     /** Output that came before its view was bound, kept until it is. */
     private val early = mutableMapOf<Int, MutableList<ByteArray>>()
     private var started = false
-    @Volatile
-    private var coreStarted = false
+    /** Effective locale last synced to the core; null until [HeelerCore.start] succeeds. */
     @Volatile
     private var lastSyncedLocale: String? = null
     private val localeSwitchInFlight = AtomicInteger(0)
@@ -171,7 +170,6 @@ object AppState : HeelerListener {
             _core.value = CoreState.Fatal(CoreFatalReason.CoreStart(code))
             return
         }
-        coreStarted = true
         lastSyncedLocale = effectiveLocale
         NetworkMonitor(context) { send("network.path", it) }.start()
         Bonjour.install(context)
@@ -179,7 +177,7 @@ object AppState : HeelerListener {
 
     /** Sends `app.locale` when the effective locale changed since the last sync. */
     fun syncLocaleIfNeeded(context: Context) {
-        if (!coreStarted) return
+        if (lastSyncedLocale == null) return
         val effective = AppLocale.effectiveLanguageTag(context)
         syncLocaleIfNeeded(effective) { locale ->
             send("app.locale", JSONObject().put("locale", locale))
@@ -187,7 +185,8 @@ object AppState : HeelerListener {
     }
 
     internal fun syncLocaleIfNeeded(effectiveLocale: String, dispatch: (String) -> Unit): Boolean {
-        if (!coreStarted || localeSwitchInFlight.get() > 0 || effectiveLocale == lastSyncedLocale) return false
+        val synced = lastSyncedLocale ?: return false
+        if (localeSwitchInFlight.get() > 0 || effectiveLocale == synced) return false
         lastSyncedLocale = effectiveLocale
         dispatch(effectiveLocale)
         return true
@@ -202,11 +201,7 @@ object AppState : HeelerListener {
         localeTag: String,
         requester: suspend (String, JSONObject) -> JSONObject,
     ) {
-        val previous = lastSyncedLocale
-        if (!coreStarted) {
-            lastSyncedLocale = localeTag
-            return
-        }
+        val previous = lastSyncedLocale ?: return
         localeSwitchInFlight.incrementAndGet()
         lastSyncedLocale = localeTag
         try {
@@ -223,10 +218,9 @@ object AppState : HeelerListener {
         }
     }
 
-    internal fun setLocaleStateForTest(coreStarted: Boolean, lastSyncedLocale: String?) {
-        this.coreStarted = coreStarted
-        this.lastSyncedLocale = lastSyncedLocale
-        this.localeSwitchInFlight.set(0)
+    internal fun setSyncedLocaleForTest(locale: String?) {
+        lastSyncedLocale = locale
+        localeSwitchInFlight.set(0)
     }
 
     /** Sends a command and waits for its reply's `result`; throws [BridgeException] on `ok: false`. */

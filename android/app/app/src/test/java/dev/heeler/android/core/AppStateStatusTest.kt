@@ -19,7 +19,7 @@ class AppStateStatusTest {
     @After
     fun clearState() {
         AppState.warnings.value.keys.toList().forEach(AppState::dismissWarning)
-        AppState.setLocaleStateForTest(coreStarted = false, lastSyncedLocale = null)
+        AppState.setSyncedLocaleForTest(null)
     }
     @Test
     fun fatalReasonFormatsLocalizedFallbackMessages() {
@@ -164,7 +164,7 @@ class AppStateStatusTest {
         assertFalse(AppState.syncLocaleIfNeeded("zh-Hans") { sent += it })
         assertTrue(sent.isEmpty())
 
-        AppState.setLocaleStateForTest(coreStarted = true, lastSyncedLocale = "en")
+        AppState.setSyncedLocaleForTest("en")
         assertFalse(AppState.syncLocaleIfNeeded("en") { sent += it })
         assertTrue(sent.isEmpty())
 
@@ -177,7 +177,7 @@ class AppStateStatusTest {
 
     @Test
     fun setLocaleUpdatesSyncedLocaleAndRollsBackOnFailure() = runBlocking {
-        AppState.setLocaleStateForTest(coreStarted = true, lastSyncedLocale = "en")
+        AppState.setSyncedLocaleForTest("en")
         val requests = mutableListOf<Pair<String, String>>()
 
         AppState.setLocale("zh-Hans") { cmd, args ->
@@ -202,7 +202,7 @@ class AppStateStatusTest {
 
     @Test
     fun setLocaleKeepsTargetOnCancellationAndBlocksCompetingSyncWhileInFlight() = runBlocking {
-        AppState.setLocaleStateForTest(coreStarted = true, lastSyncedLocale = "en")
+        AppState.setSyncedLocaleForTest("en")
         val entered = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<JSONObject>()
         val inFlight = async {
